@@ -13,8 +13,8 @@ const DATEIEN = [
   'css/style.css',
   'js/app.js', 'js/bot.js', 'js/cards.js', 'js/engine.js', 'js/klang.js', 'js/net.js', 'js/qr.js', 'js/sprache.js',
   'js/ui-basis.js', 'js/ui-besetzen.js', 'js/ui-einsteiger.js', 'js/ui-gespraech.js', 'js/ui-regeln.js', 'js/ui-spiellauf.js', 'js/ui-tisch.js',
-  'fonts/fraktur.woff2', 'fonts/kreide.woff2',
-  'img/holz.webp', 'img/karten/rueckseite.webp', ...KARTEN,
+  'fonts/kreide.woff2',
+  'img/holz.webp', 'img/logo-mucken.svg', 'img/logo-zum-mucken.svg', 'img/karten/rueckseite.webp', ...KARTEN,
   'img/symbole/favicon.svg', 'img/symbole/favicon-32.png', 'img/symbole/icon-192.png', 'img/symbole/icon-512.png',
   'img/symbole/icon-maskable-512.png', 'img/symbole/apple-touch-icon.png',
 ];

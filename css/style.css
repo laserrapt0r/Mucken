@@ -1,11 +1,6 @@
 /* Mucken – Wirtshausoptik. Keine externen Ressourcen. */
 
 @font-face {
-  font-family: 'Fraktur';
-  src: url('../fonts/fraktur.woff2') format('woff2');
-  font-display: swap;
-}
-@font-face {
   font-family: 'Kreide';
   src: url('../fonts/kreide.woff2') format('woff2');
   font-weight: 400 700;
@@ -93,14 +88,29 @@ button:disabled { cursor: default; }
   border-bottom: 0.0625rem solid rgba(255, 210, 150, 0.12);
 }
 .kopf-logo {
-  font-family: 'Fraktur', serif; font-size-adjust: none;
-  font-size: 1.7rem;
-  line-height: 1;
+  display: flex;
+  align-items: center;
   color: var(--gold-hell);
   background: none;
   border: 0;
   padding: 0.2rem 0.3rem;
-  text-shadow: 0 0.125rem 0 rgba(0, 0, 0, 0.6);
+  filter: drop-shadow(0 0.125rem 0 rgba(0, 0, 0, 0.6));
+}
+/* Schriftzüge als Grafik (Fraktur nur hier): Maske in der Textfarbe, Schatten am Elternelement. */
+.logo-bild {
+  display: block;
+  background-color: currentColor;
+  -webkit-mask: no-repeat center / contain;
+  mask: no-repeat center / contain;
+}
+.logo-mucken { height: 1.75rem; aspect-ratio: 6390 / 1498; -webkit-mask-image: url('../img/logo-mucken.svg'); mask-image: url('../img/logo-mucken.svg'); }
+.logo-zum-mucken {
+  height: clamp(2.2rem, min(11vw, 10dvh), 6.5rem);
+  aspect-ratio: 10833 / 1756;
+  max-width: 100%;
+  margin: 0 auto;
+  -webkit-mask-image: url('../img/logo-zum-mucken.svg');
+  mask-image: url('../img/logo-zum-mucken.svg');
 }
 .kopf-nav { display: flex; gap: 0.4rem; }
 .kopf-link {
@@ -141,7 +151,7 @@ button:disabled { cursor: default; }
 
 .brett {
   position: relative;
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   font-size: 1.4rem;
   line-height: 1.1;
   color: #fde9b8;
@@ -246,11 +256,9 @@ button:disabled { cursor: default; }
   text-align: center;
 }
 .schild-titel {
-  font-family: 'Fraktur', serif; font-size-adjust: none;
-  font-size: clamp(2.2rem, min(11vw, 10dvh), 6.5rem);
-  line-height: 1.05;
+  display: block;
   color: var(--gold-hell);
-  text-shadow: 0 0.1875rem 0 #4a2a12, 0 0.375rem 0.875rem rgba(0, 0, 0, 0.7);
+  filter: drop-shadow(0 0.1875rem 0 #4a2a12) drop-shadow(0 0.375rem 0.875rem rgba(0, 0, 0, 0.7));
 }
 
 @keyframes schaukeln {
@@ -362,7 +370,7 @@ button:disabled { cursor: default; }
 .tafel-untertitel { margin: 0; flex: 1 1 14rem; }
 .tafel-titel {
   margin: 0 0 0.4rem;
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   font-weight: normal;
   font-size: clamp(1.6rem, min(5vw, 5.4dvh), 2.8rem);
   line-height: 1.1;
@@ -628,7 +636,7 @@ button:disabled { cursor: default; }
   border: 0;
   border-bottom: 0.125rem dotted rgba(29, 61, 107, 0.6);
   color: #1d3d6b;
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   font-size: 1.2rem;
   padding: 0;
   border-radius: 0;
@@ -660,7 +668,7 @@ button:disabled { cursor: default; }
     inset 0 0 0 0.1875rem #fbf6ea,
     inset 0 0 0 0.25rem rgba(29, 61, 107, 0.4),
     0 0.1875rem 0.4375rem rgba(0, 0, 0, 0.55);
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   text-shadow: none;
 }
 .deckel-name {
@@ -1037,7 +1045,7 @@ button:disabled { cursor: default; }
   -webkit-user-drag: none;
 }
 .eck {
-  /* Wie von Hand nachgetragen: Kreide-Schrift (die Seite nutzt nur Fraktur und Kreide) in der
+  /* Wie von Hand nachgetragen: Kreide-Schrift in der
      Druckfarbe der Holzschnitte, ohne Kästchen; ein Hof in Papierfarbe hält das Zeichen über dem
      Bild lesbar. Keine Fraktur: dort sehen sich A und U zu ähnlich. Gegenüber steht es auf dem Kopf. */
   position: absolute;
@@ -1113,7 +1121,7 @@ button:disabled { cursor: default; }
 }
 .stand-titel {
   margin: 0 0 0.3rem;
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   font-weight: normal;
   font-size: 1.6rem;
   text-align: center;
@@ -1191,7 +1199,7 @@ button:disabled { cursor: default; }
   font-size: 0.95rem;
   line-height: 1.35;
 }
-.einladung h3 { margin: 0 0 0.25rem; font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: 1.4rem; line-height: 1.15; }
+.einladung h3 { margin: 0 0 0.25rem; font-family: var(--lese-schrift); font-weight: normal; font-size: 1.4rem; line-height: 1.15; }
 .einladung ol { margin: 0; padding-left: 1.3rem; }
 .einladung li { margin-bottom: 0.35rem; }
 .einladung li:last-child { margin-bottom: 0; }
@@ -1250,7 +1258,7 @@ button:disabled { cursor: default; }
 }
 .abrechnung h2 {
   margin: 0 0 0.3rem;
-  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-family: var(--lese-schrift);
   font-weight: normal;
   font-size: 2.3rem;
   line-height: 1.1;
@@ -1262,7 +1270,7 @@ button:disabled { cursor: default; }
 .abrechnung-zeilen td { padding: 0.05rem 0.6rem; }
 .abrechnung-zeilen td:last-child { text-align: right; }
 .abrechnung-zeilen tr.summe td { border-top: 0.125rem solid var(--kreide); font-weight: 700; }
-.abrechnung .bobbl-meldung { font-family: 'Fraktur', serif; font-size-adjust: none; font-size: 1.7rem; color: var(--gold-hell); }
+.abrechnung .bobbl-meldung { font-family: var(--lese-schrift); font-size: 1.7rem; color: var(--gold-hell); }
 .abrechnung .brett { margin-top: 0.8rem; }
 @keyframes einblenden { from { opacity: 0; } }
 @keyframes herein { from { translate: 0 1.875rem; opacity: 0; } }
@@ -1376,8 +1384,8 @@ button:disabled { cursor: default; }
 .hilfe-reiter .papier-knopf[aria-selected='true'] { background: var(--tinte); color: var(--papier); }
 .hilfe-inhalt { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-right: 0.3rem; }
 .hilfe-teil { padding-top: 0.2rem; }
-.hilfe h2 { font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: clamp(1.6rem, 4.5dvh, 2.2rem); margin: 0; line-height: 1.2; }
-.hilfe h3 { font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: 1.45rem; margin: 0.7rem 0 0.1rem; line-height: 1.2; color: #5a2a10; break-after: avoid; }
+.hilfe h2 { font-family: var(--lese-schrift); font-weight: normal; font-size: clamp(1.6rem, 4.5dvh, 2.2rem); margin: 0; line-height: 1.2; }
+.hilfe h3 { font-family: var(--lese-schrift); font-weight: normal; font-size: 1.45rem; margin: 0.7rem 0 0.1rem; line-height: 1.2; color: #5a2a10; break-after: avoid; }
 .hilfe p, .hilfe li { margin: 0.25rem 0; }
 .hilfe-karten { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.3rem 0 0.5rem; break-inside: avoid; }
 .hilfe-karten .karte { --w: clamp(1.625rem, min(5vw, 6dvh), 3.125rem); }
@@ -1661,7 +1669,7 @@ button:disabled { cursor: default; }
 kbd { padding: 0 0.3em; border: 0.0625rem solid currentColor; border-radius: 0.25rem; font-family: inherit; font-size: 0.9em; }
 
 /* Dialoge und Erklärtexte in einer ruhigen Leseschrift: die Kreide-Handschrift
-   bleibt dem Spieltisch vorbehalten, Überschriften behalten die Fraktur. */
+   bleibt dem Spieltisch vorbehalten. */
 :root { --lese-schrift: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', 'Noto Serif', 'DejaVu Serif', serif; }
 :is(.tafel-form, .abrechnung-tafel, .name-dialog, .hilfe, .einladung, .begriff-tipp),
 :is(.tafel-form, .abrechnung-tafel, .name-dialog, .hilfe, .einladung) :is(input, select, textarea, button:not(.brett), .modus, .kreide-knopf, .papier-knopf) {
@@ -1669,7 +1677,7 @@ kbd { padding: 0 0.3em; border: 0.0625rem solid currentColor; border-radius: 0.2
   font-size-adjust: 0.44;
 }
 
-/* Fraktur nur noch im Schriftzug „Mucken“: Knöpfe und Überschriften in der Leseschrift. */
+/* Knöpfe und Überschriften in der Leseschrift (fett). */
 .brett, .tafel-titel, .deckel-platz input[type='text'], .deckel, .stand-titel,
 .einladung h3, .abrechnung h2, .abrechnung .bobbl-meldung, .hilfe h2, .hilfe h3 {
   font-family: var(--lese-schrift);

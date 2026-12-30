@@ -6,6 +6,7 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 
 ### Geändert
 - Beim Austeilen kommen die Karten ungeordnet in die Hand, so wie sie fallen; erst danach ordnen sie sich sichtbar ein.
+- Der Schriftzug „Mucken“ ist jetzt eine Grafik; die Frakturschrift wird nicht mehr geladen (schnellerer Start).
 
 ## 0.3.3 – 30.12.2026
 

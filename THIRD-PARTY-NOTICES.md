@@ -13,11 +13,11 @@ Der eigene Programmcode von Mucken steht unter der MIT-Lizenz (siehe [LICENSE](L
 
 Die Gemeinfreiheit gilt für die Kartenbilder. Die Nennung von Hersteller und Sammlung ist rechtlich nicht vorgeschrieben, erfolgt hier aber aus Respekt vor Werk und Sammlung.
 
-## Schrift „Mucken Fraktur“ (`fonts/fraktur.woff2`), abgeleitet von UnifrakturMaguntia
+## Schriftzug „Mucken“ (`img/logo-mucken.svg`, `img/logo-zum-mucken.svg`), gesetzt aus UnifrakturMaguntia
 
-- Original: UnifrakturMaguntia, Copyright © 2010 j. „mach“ wust, mit dem reservierten Schriftnamen (Reserved Font Name) „UnifrakturMaguntia“; Copyright © 2009 Peter Wiegel
+- Schrift: UnifrakturMaguntia, Copyright © 2010 j. „mach“ wust, mit dem reservierten Schriftnamen (Reserved Font Name) „UnifrakturMaguntia“; Copyright © 2009 Peter Wiegel
 - Lizenz: SIL Open Font License 1.1, vollständiger Text in [fonts/OFL-UnifrakturMaguntia.txt](fonts/OFL-UnifrakturMaguntia.txt)
-- Geändert: auf die benötigten Zeichen verkleinert (Subset) und als WOFF2 gespeichert. Weil die Lizenz den Namen „UnifrakturMaguntia“ für geänderte Fassungen reserviert, heißt diese Fassung „Mucken Fraktur“. Copyright- und Lizenzeinträge in der Schriftdatei sind unverändert. Die geänderte Fassung steht wie das Original unter der OFL 1.1.
+- Die beiden Schriftzüge sind mit der Schrift gesetzt und als Umrisse in SVG-Grafiken gespeichert; die Schriftdatei selbst wird nicht mehr mitgeliefert.
 
 ## Schrift Caveat (`fonts/kreide.woff2`)
 

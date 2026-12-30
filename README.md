@@ -109,7 +109,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/ui-gespraech.js` | Sprüche und Chat |
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, App-Symbole (`img/symbole/`) |
-| `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
+| `fonts/` | Caveat (als `kreide.woff2`) mit Lizenztexten; der Schriftzug in `img/logo-*.svg` ist aus UnifrakturMaguntia gesetzt |
 | `tests/` | Engine-, Bot-, Netz- und QR-Tests sowie Browser-Test |
 
 ### Veröffentlichen auf GitHub Pages
