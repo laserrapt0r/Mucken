@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## Unveröffentlicht
+
+### Neu
+- **Wiedereinstieg nach Verbindungsabbruch:** Der Gastgeber hält den Platz drei Minuten frei, das Spiel wartet dort. Am Bierdeckel stehen Restzeit, „Neu einladen“ (Link für genau diesen Platz) und „Bot“. Der Mitspieler kommt auch nach dem Neuladen der Seite mit seiner Hand zurück; ein geheimer Platz-Schlüssel verhindert, dass ein fremdes Gerät den Platz ohne Zustimmung übernimmt.
+- Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ohne neue Codes.
+- **TURN-Server** (Relay) für schwierige Netze frei eintragbar, beim Gastgeber und beim Gast. Nicht voreingestellt, Zugangsdaten reisen nicht in der Einladung mit, das Passwort wird nicht gespeichert. Scheitert eine Verbindung ohne Relay, nennt die Meldung TURN als Ausweg.
+
+### Behoben
+- Browser ohne „deflate-raw“ (ältere Safari) erzeugen wieder lesbare Codes statt eines Fehlers.
+
+### Tests
+- Browser-Test: Wiedereinstieg nach Neuladen, Abweisung eines fremden Geräts, ICE-Neustart und WebKit gegen Chromium in beiden Rollen.
+
 ## 0.3.3 – 30.12.2026
 
 ### Geändert

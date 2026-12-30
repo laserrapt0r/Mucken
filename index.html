@@ -254,9 +254,15 @@
       </div>
 
       <details class="tafel-details" id="stun-details">
-        <summary>Verbindung über das Internet (STUN-Server)</summary>
+        <summary>Verbindung über das Internet (STUN/TURN)</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun" placeholder="leer = nur im selben WLAN" autocomplete="off" spellcheck="false"></label>
         <p class="kreide-klein">Damit Mitspieler sich über das Internet verbinden können, nennt ein STUN-Server jedem Gerät seine öffentliche Adresse. Voreingestellt ist der frei nutzbare Server von Cloudflare; er sieht dabei die IP-Adressen der Mitspieler, mehr nicht. Die Gäste übernehmen den Eintrag automatisch aus der Einladung. Leer lassen: ohne fremden Server, dann klappt es nur im selben WLAN – und auch dort nicht in jedem.</p>
+        <label class="zeile">TURN-Server <input type="text" id="turn" placeholder="freiwillig, z. B. turn:relay.example.org:3478" autocomplete="off" spellcheck="false"></label>
+        <span class="turn-zugang">
+          <label class="zeile">Benutzer <input type="text" id="turn-user" autocomplete="off" spellcheck="false"></label>
+          <label class="zeile">Passwort <input type="password" id="turn-pass" autocomplete="off"></label>
+        </span>
+        <p class="kreide-klein">Nur für schwierige Netze (etwa beide im Mobilfunk): Ein eigener TURN-Server leitet die verschlüsselten Spieldaten weiter. Die Zugangsdaten reisen nicht in der Einladung mit; das Passwort wird nicht gespeichert.</p>
       </details>
 
       <p id="lobby-error" class="fehler" role="alert"></p>
@@ -296,9 +302,14 @@
       </ol>
       <p id="guest-status" class="kreide-status" aria-live="polite"></p>
       <details class="tafel-details">
-        <summary>Eigener STUN-Server (meist nicht nötig)</summary>
+        <summary>Eigener STUN-/TURN-Server (meist nicht nötig)</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun-gast" placeholder="wie beim Gastgeber" autocomplete="off" spellcheck="false"></label>
         <p class="kreide-klein">Leer lassen: Es gilt der STUN-Server aus der Einladung. Der Server sieht dabei eure IP-Adressen.</p>
+        <label class="zeile">TURN-Server <input type="text" id="turn-gast" placeholder="freiwillig" autocomplete="off" spellcheck="false"></label>
+        <span class="turn-zugang">
+          <label class="zeile">Benutzer <input type="text" id="turn-gast-user" autocomplete="off" spellcheck="false"></label>
+          <label class="zeile">Passwort <input type="password" id="turn-gast-pass" autocomplete="off"></label>
+        </span>
       </details>
       <p id="guest-error" class="fehler" role="alert"></p>
     </section>

@@ -1,10 +1,10 @@
 // Tisch besetzen, Einladungen, Zuschauer und Beitreten über das Netz. Alle Texte über textContent (kein innerHTML).
 import { Game, checkView } from './engine.js';
-import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, STUN_MUSTER, cleanChat, nurLokal } from './net.js';
+import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, SCHLUESSEL_MUSTER, STUN_MUSTER, cleanChat, gleicherSchluessel, neuerSchluessel, nurLokal, turnEintrag } from './net.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
 import { SPRUECHE } from './sprache.js';
-import { $, button, el, partyVisible, setText, showScreen, state, zurueckZumTisch } from './ui-basis.js';
+import { $, PLATZ_KEY, button, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { apply, refresh } from './ui-spiellauf.js';
 import { SPRUCH_ABSTAND, chatErlaubt, sprichAmTisch, spruchErlaubt, zeigeChat, zeigeSpruch } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus } from './ui-tisch.js';
@@ -22,6 +22,7 @@ export function setMode(mode) {
     state.host.closeAll();
     state.host = null;
     state.inviteSeat = null;
+    netzAufraeumen();
   }
   state.mode = mode;
   setText('lobby-error', '');
@@ -43,6 +44,8 @@ export function setMode(mode) {
 export function seatStatus(i) {
   if (state.mode !== 'host' || i === 0) return null;
   const t = state.seatTypes[i];
+  if (state.ungeprueft.has(i)) return { text: 'prüft den Platz-Schlüssel …', ok: false };
+  if (state.gehalten[i] && !state.host?.isPending(i)) return { text: 'weg, Platz frei gehalten', ok: false };
   if (state.host?.isPending(i)) return { text: t === 'bot' ? 'Bot spielt, Einladung offen' : 'Einladung offen', ok: false };
   if (t === 'bot') return { text: 'Bot spielt', ok: true };
   if (state.host?.isOpen(i)) return { text: 'verbunden!', ok: true };
@@ -107,6 +110,9 @@ export function changeSeatType(i, select) {
   state.seatTypes[i] = select.value;
   if (select.value === 'bot') {
     state.host?.closeSeat(i);
+    delete state.gehalten[i];
+    pruefungAbbrechen(i);
+    delete state.schluessel[i];
     if (state.inviteSeat === i) {
       state.inviteSeat = null;
       $('einladung').hidden = true;
@@ -116,11 +122,11 @@ export function changeSeatType(i, select) {
   if (state.game) refresh(); // Zug neu bewerten, falls der Platz gerade dran ist
 }
 
-// Getrennte Gäste übernehmen Bots, bevor eine Runde weiterläuft.
+// Getrennte Gäste übernehmen Bots, bevor eine Runde weiterläuft. Frei gehaltene Plätze warten.
 export function substituteDisconnected() {
   if (state.mode !== 'host') return;
   for (let seat = 1; seat < 4; seat++) {
-    if (state.seatTypes[seat] === 'remote' && !state.host?.isOpen(seat)) {
+    if (state.seatTypes[seat] === 'remote' && !state.host?.isOpen(seat) && !state.gehalten[seat]) {
       state.seatTypes[seat] = 'bot';
       state.substituted.add(seat);
     }
@@ -188,6 +194,12 @@ export function stunServers(inputId) {
   return url && STUN_MUSTER.test(url) ? [{ urls: url }] : [];
 }
 
+// TURN-Eintrag aus den Feldern (Präfix „turn“ bzw. „turn-gast“); wirft bei ungültigen Angaben.
+export function turnServers(prefix) {
+  const e = turnEintrag($(prefix).value, $(`${prefix}-user`).value, $(`${prefix}-pass`).value);
+  return e ? [e] : [];
+}
+
 export async function startInvite(seat) {
   if (state.inviteBusy) return; // Doppelklick: erst die laufende Einladung fertig erzeugen
   setText('lobby-error', '');
@@ -195,10 +207,11 @@ export async function startInvite(seat) {
     state.host = new Host({ iceServers: [], onMessage: onHostMessage, onStatus: onHostStatus });
   }
   const host = state.host;
-  host.iceServers = stunServers('stun'); // bei jeder Einladung neu, damit ein geleertes Feld sofort wirkt
   state.inviteBusy = true;
-  setText('lobby-error', 'Einladung wird erzeugt …');
   try {
+    // bei jeder Einladung neu, damit ein geändertes Feld sofort wirkt
+    host.iceServers = [...stunServers('stun'), ...turnServers('turn')];
+    setText('lobby-error', 'Einladung wird erzeugt …');
     const code = await host.createInvite(seat);
     if (state.host !== host) return; // inzwischen verlassen
     setText('lobby-error', '');
@@ -229,9 +242,11 @@ export async function startInvite(seat) {
 export async function applyAnswer() {
   if (!state.host) return setText('lobby-error', 'Erst eine Einladung erzeugen.');
   try {
-    const { seat, name, nurMdns } = await state.host.acceptAnswer($('answer-code').value.trim());
+    const { seat, name, nurMdns, ohneRelay } = await state.host.acceptAnswer($('answer-code').value.trim());
     state.nurMdns ??= {};
     state.nurMdns[seat] = nurMdns;
+    state.ohneRelay ??= {};
+    state.ohneRelay[seat] = ohneRelay;
     // Der Gast nennt seinen Namen selbst; in einer laufenden Partie bleiben die Namen fest.
     if (seat >= ERSTER_ZUSCHAUER) state.zuschauer[seat] = { name: name || 'Zuschauer', verbunden: false };
     else if (name && !partyVisible()) state.names[seat] = name;
@@ -287,6 +302,8 @@ export function tauscheSitze(a, b) {
   if (partyVisible() || a === 0 || b === 0) return;
   [state.names[a], state.names[b]] = [state.names[b], state.names[a]];
   [state.seatTypes[a], state.seatTypes[b]] = [state.seatTypes[b], state.seatTypes[a]];
+  [state.schluessel[a], state.schluessel[b]] = [state.schluessel[b], state.schluessel[a]];
+  for (const x of [a, b]) if (!state.schluessel[x]) delete state.schluessel[x];
   state.host?.tauscheSitze(a, b);
   if (state.inviteSeat === a) state.inviteSeat = b;
   else if (state.inviteSeat === b) state.inviteSeat = a;
@@ -298,8 +315,12 @@ export function tauscheSitze(a, b) {
 // Haben beide Seiten nur mDNS-Adressen ausgetauscht, ist die wahrscheinlichste Ursache der Router.
 export const MDNS_URSACHE = 'Die Geräte haben nur verdeckte WLAN-Adressen (mDNS) ausgetauscht und sich darüber nicht gefunden. Viele Router lassen das zwischen zwei Geräten nicht durch (Mesh, Gastnetz, „Geräte voneinander abschirmen“). Abhilfe: unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen. Am Handy die Mucken-Seite bis zum Austeilen möglichst nicht verlassen.';
 export const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide Seiten denselben STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
+// Waren nur direkte Adressen im Spiel (kein Relay), hilft in schwierigen Netzen ein TURN-Server.
+export const TURN_HINWEIS = 'Ausweg: unter „Verbindung über das Internet“ einen TURN-Server (Relay) eintragen.';
+export const TURN_HINWEIS_GAST = 'Ausweg: ein TURN-Server (Relay), beim Gastgeber oder unten bei dir eingetragen.';
 
-// Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, übernimmt ein Bot.
+// Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, bleibt sein Platz
+// eine Weile frei (siehe platzHalten); erst danach übernimmt ein Bot.
 export function onHostStatus(seat, status) {
   if (state.mode !== 'host') return;
   if (seat >= ERSTER_ZUSCHAUER) return zuschauerStatus(seat, status);
@@ -308,27 +329,154 @@ export function onHostStatus(seat, status) {
     $('einladung').hidden = true;
     setText('lobby-error', status === 'verbunden'
       ? ''
-      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${state.nurMdns?.[seat] ? MDNS_URSACHE : `${URSACHEN} Bitte neu einladen.`}`);
+      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${state.nurMdns?.[seat] ? MDNS_URSACHE : `${URSACHEN}${state.ohneRelay?.[seat] ? ` ${TURN_HINWEIS}` : ''} Bitte neu einladen.`}`);
   }
-  if (state.game) {
-    if (status === 'getrennt' && state.seatTypes[seat] === 'remote') {
-      state.seatTypes[seat] = 'bot'; // gilt auch nach Rundenende, damit die nächste Runde nicht hängt
-      state.substituted.add(seat);
-      if (state.game.phase !== 'fertig') {
-        state.game.history.push({ type: 'info', text: `${state.names[seat]} ist weg. Ein Bot übernimmt den Platz.` });
-        refresh();
-      }
-    } else if (status === 'verbunden' && state.substituted.has(seat)) {
-      state.seatTypes[seat] = 'remote';
-      state.substituted.delete(seat);
-      state.game.history.push({ type: 'info', text: `${state.names[seat]} ist wieder da.` });
-      refresh();
+  if (status === 'verbunden') {
+    // Während einer Partie kommt auf einen schon vergebenen Platz nur, wer dessen Schlüssel hat.
+    if (state.game && state.schluessel[seat]) pruefungStarten(seat);
+    else {
+      schluesselGeben(seat);
+      platzFreigeben(seat);
     }
+  } else {
+    pruefungAbbrechen(seat);
+    if (state.game && state.seatTypes[seat] === 'remote') platzHalten(seat);
   }
   buildSeatPlan();
 }
 
+// ---------- Platz-Schlüssel (Gastgeber) ----------
+// Jeder Mitspieler bekommt beim Beitritt einen geheimen Schlüssel. Kommt er nach einem Abbruch
+// zurück, schickt sein Gerät den Schlüssel als „hallo“; erst dann bekommt er seine Karten.
+
+const PRUEF_MS = 5000; // so lange wartet der Gastgeber auf das „hallo“ des Gastes
+
+function schluesselGeben(seat) {
+  state.schluessel[seat] = neuerSchluessel();
+  state.host?.send(seat, { type: 'platz', schluessel: state.schluessel[seat] });
+}
+
+// Darf dieser Platz Ansichten bekommen und Züge schicken?
+export function freigegeben(seat) {
+  return !!state.host?.isOpen(seat) && !state.ungeprueft.has(seat);
+}
+
+function pruefungStarten(seat) {
+  pruefungAbbrechen(seat);
+  state.ungeprueft.set(seat, setTimeout(() => fremdesGeraet(seat), PRUEF_MS));
+}
+
+function pruefungAbbrechen(seat) {
+  clearTimeout(state.ungeprueft.get(seat));
+  state.ungeprueft.delete(seat);
+}
+
+function schluesselPruefen(seat, msg) {
+  if (!state.ungeprueft.has(seat)) return;
+  if (!gleicherSchluessel(msg.schluessel, state.schluessel[seat])) return fremdesGeraet(seat);
+  pruefungAbbrechen(seat);
+  platzFreigeben(seat);
+  buildSeatPlan();
+}
+
+// Ohne passenden Schlüssel (anderes Gerät, privater Modus, alte Version) entscheidet der Gastgeber.
+function fremdesGeraet(seat) {
+  if (!state.ungeprueft.has(seat)) return;
+  pruefungAbbrechen(seat);
+  const name = state.names[seat];
+  const ja = window.confirm(`Ein Gerät ohne den Platz-Schlüssel von ${name} will auf diesen Platz. Zulassen? Es bekommt dann die Karten von ${name}.`);
+  if (state.mode !== 'host' || !state.host?.isOpen(seat)) return; // inzwischen getrennt
+  if (ja) {
+    schluesselGeben(seat);
+    platzFreigeben(seat);
+  } else {
+    state.host.closeSeat(seat);
+    setText('lobby-error', `Fremdes Gerät abgewiesen. Der Platz von ${name} bleibt frei.`);
+  }
+  buildSeatPlan();
+}
+
+// Verbunden und (falls nötig) geprüft: Der Gast sitzt wieder auf seinem Platz.
+function platzFreigeben(seat) {
+  const warWeg = !!state.gehalten[seat] || state.substituted.has(seat);
+  delete state.gehalten[seat];
+  if (state.substituted.has(seat)) {
+    state.seatTypes[seat] = 'remote';
+    state.substituted.delete(seat);
+  }
+  if (!state.game) return;
+  if (warWeg) state.game.history.push({ type: 'info', text: `${state.names[seat]} ist wieder da.` });
+  refresh();
+  // Der Gastgeber hat neu eingeladen: zurück an den Tisch, sobald der Gast wieder sitzt.
+  if (warWeg && state.screen === 'besetzen' && state.inviteSeat === null) zurueckZumTisch();
+}
+
+// ---------- Platz frei halten (Gastgeber) ----------
+// Bricht ein Mitspieler während der Partie ab, wartet das Spiel an seinem Platz bis zu HALTE_MS.
+// Der Gastgeber kann am Bierdeckel neu einladen oder sofort einen Bot übernehmen lassen.
+
+export const HALTE_MS = 180000;
+let halteUhr = null;
+
+function platzHalten(seat) {
+  if (state.gehalten[seat]) return; // läuft schon (z. B. eine neue Einladung ist gescheitert)
+  state.gehalten[seat] = Date.now() + HALTE_MS;
+  if (state.game.phase !== 'fertig') {
+    state.game.history.push({ type: 'info', text: `${state.names[seat]} ist weg. Der Platz bleibt ${Math.round(HALTE_MS / 60000)} Minuten frei.` });
+  }
+  halteUhr ??= setInterval(halteUhrTick, 1000);
+  refresh();
+}
+
+// Restzeit als „m:ss“.
+export function restzeit(seat) {
+  const s = Math.max(0, Math.ceil(((state.gehalten[seat] ?? 0) - Date.now()) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function halteUhrTick() {
+  const jetzt = Date.now();
+  for (const [s, bis] of Object.entries(state.gehalten)) if (jetzt >= bis) botUebernimmt(Number(s));
+  for (const e of document.querySelectorAll('[data-halte-platz]')) e.textContent = restzeit(Number(e.dataset.haltePlatz));
+  if (!Object.keys(state.gehalten).length) {
+    clearInterval(halteUhr);
+    halteUhr = null;
+  }
+}
+
+// Frist abgelaufen oder vom Gastgeber gewählt: Ein Bot spielt weiter, neu einladen geht trotzdem.
+export function botUebernimmt(seat) {
+  if (!state.gehalten[seat]) return;
+  delete state.gehalten[seat];
+  if (!state.game || state.seatTypes[seat] !== 'remote' || freigegeben(seat)) return;
+  state.seatTypes[seat] = 'bot';
+  state.substituted.add(seat);
+  if (state.game.phase !== 'fertig') state.game.history.push({ type: 'info', text: `Ein Bot übernimmt den Platz von ${state.names[seat]}.` });
+  refresh();
+  buildSeatPlan();
+}
+
+// Knopf „Neu einladen“ am Bierdeckel: Einladung für genau diesen Platz.
+export function wiedereinladen(seat) {
+  showScreen('besetzen');
+  startInvite(seat);
+}
+
+// Beim Verlassen der Partie oder Moduswechsel: Fristen, Prüfungen und Schlüssel verwerfen.
+export function netzAufraeumen() {
+  clearInterval(halteUhr);
+  halteUhr = null;
+  state.gehalten = {};
+  for (const t of state.ungeprueft.values()) clearTimeout(t);
+  state.ungeprueft.clear();
+  state.schluessel = {};
+}
+
 export function onHostMessage(seat, msg) {
+  if (state.ungeprueft.has(seat)) {
+    if (msg.type === 'hallo') schluesselPruefen(seat, msg);
+    return; // vor der Prüfung zählt nichts anderes
+  }
   if (msg.type === 'action' && state.mode === 'host' && state.game && state.seatTypes[seat] === 'remote') {
     const err = apply(seat, msg.action);
     if (err) state.host.send(seat, { type: 'error', text: err });
@@ -391,7 +539,7 @@ export async function guestAnswer() {
   if (state.game || (state.host?.size ?? 0) > 0) return setText('guest-error', 'Erst die eigene Partie bzw. die offenen Einladungen beenden.');
   try {
     state.guest?.close();
-    state.guest = new Guest({ iceServers: stunServers('stun-gast'), onMessage: onGuestMessage, onStatus: onGuestStatus });
+    state.guest = new Guest({ iceServers: stunServers('stun-gast'), turnServers: turnServers('turn-gast'), onMessage: onGuestMessage, onStatus: onGuestStatus });
     state.mode = 'guest';
     state.tableShown = false;
     state.guestView = null;
@@ -413,14 +561,36 @@ export function onGuestStatus(status) {
   if (status === 'verbunden') {
     state.guestVerbunden = true;
     wachHalten();
+    hallo();
     setText('guest-status', 'Verbunden! Warte, bis der Gastgeber austeilt … Tipp: Seite offen lassen, nicht wegwischen.');
   } else {
     state.guestLost = true;
+    const ohneRelay = state.guest?.ohneRelay && !$('turn-gast').value.trim();
     setText('guest-status', state.guestVerbunden
-      ? 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.'
-      : `Die Verbindung ist nicht zustande gekommen. ${state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? MDNS_URSACHE.replace('unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen', 'den Gastgeber bitten, einen STUN-Server einzutragen und neu einzuladen') : URSACHEN} Bitte um eine neue Einladung.`);
+      ? (state.guestView?.seat != null
+        ? 'Verbindung zum Gastgeber getrennt. Dein Platz bleibt ein paar Minuten frei: den Gastgeber um einen neuen Link bitten.'
+        : 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.')
+      : `Die Verbindung ist nicht zustande gekommen. ${state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? MDNS_URSACHE.replace('unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen', 'den Gastgeber bitten, einen STUN-Server einzutragen und neu einzuladen') : `${URSACHEN}${ohneRelay ? ` ${TURN_HINWEIS_GAST}` : ''}`} Bitte um eine neue Einladung.`);
     if (state.guestView) renderTable(state.guestView, state.guestView.seat ?? 0, true);
   }
+}
+
+// Platz-Schlüssel des Gastes: höchstens einen Tag lang und nur für den Gastgeber mit demselben
+// DTLS-Fingerabdruck, bei dem er ausgegeben wurde.
+const PLATZ_DAUER = 24 * 3600 * 1000;
+
+function gespeicherterPlatz() {
+  const p = storeGet(PLATZ_KEY);
+  if (!p || typeof p !== 'object' || !SCHLUESSEL_MUSTER.test(p.schluessel ?? '') || typeof p.fp !== 'string'
+    || !Number.isFinite(p.zeit) || Date.now() - p.zeit > PLATZ_DAUER) return null;
+  return p;
+}
+
+// Erste Nachricht nach dem Verbinden: den Schlüssel nur an denselben Gastgeber zurückschicken.
+function hallo() {
+  const p = gespeicherterPlatz();
+  const fp = state.guest?.hostFp;
+  state.guest?.send(p && fp && p.fp === fp ? { type: 'hallo', schluessel: p.schluessel } : { type: 'hallo' });
 }
 
 export const GAST_ABSTAND = 40; // ms zwischen zwei gezeichneten Ansichten
@@ -472,6 +642,12 @@ export function onGuestMessage(msg) {
   } else if (msg.type === 'chat') {
     const text = cleanChat(msg.text);
     if (Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < 4 && text && state.guestView && chatErlaubt(msg.seat, 300)) zeigeChat(msg.seat, text);
+  } else if (msg.type === 'platz') {
+    // Neuer Platz-Schlüssel vom Gastgeber: nur lokal speichern, nie anzeigen oder protokollieren.
+    const fp = state.guest?.hostFp;
+    if (fp && typeof msg.schluessel === 'string' && SCHLUESSEL_MUSTER.test(msg.schluessel)) {
+      storeSet(PLATZ_KEY, { fp, schluessel: msg.schluessel, zeit: Date.now() });
+    }
   } else if (msg.type === 'error' && typeof msg.text === 'string') {
     // Höchstens ein Fehlerton je 300 ms, damit eine Flut von Fehlermeldungen nichts lahmlegt.
     const jetzt = performance.now();

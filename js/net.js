@@ -7,15 +7,63 @@ const MAX_CODE = 60000; // Zeichen
 const MAX_MSG = 16384; // Bytes pro Nachricht
 const ICE_TIMEOUT = 10000;
 
-// Zufällige Kennung je Einladung: der Antwortcode muss genau zu dieser Einladung passen.
-function newInviteId() {
-  const b = new Uint8Array(8);
+// Zufallszahlen nur aus crypto.getRandomValues, als Hex-Text.
+function zufallsHex(bytes) {
+  const b = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(b);
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+// Zufällige Kennung je Einladung: der Antwortcode muss genau zu dieser Einladung passen.
+const newInviteId = () => zufallsHex(8);
+
+// ---------- Wiederverbinden: Entwurf ----------
+// 1. Kurzer Aussetzer (Verbindung „disconnected“): Der Gastgeber startet nach kurzer Wartezeit
+//    einen ICE-Neustart und tauscht die neue Verbindungsbeschreibung über den bestehenden
+//    Datenkanal aus (Nachricht „ice“, nur intern in dieser Datei). Das klappt, solange der Kanal
+//    noch Nachrichten durchlässt oder sich der Weg von selbst erholt; ein Code-Austausch entfällt.
+// 2. Endgültig weg („failed“, Seite neu geladen): Der Gastgeber hält den Platz eine Weile frei
+//    (ui-besetzen.js) und kann am Bierdeckel neu einladen. Damit niemand Fremdes den Platz
+//    übernimmt, bekommt jeder Gast beim Beitritt einen geheimen Platz-Schlüssel („platz“), den er
+//    lokal speichert, zusammen mit dem DTLS-Fingerabdruck des Gastgebers. Der Gastgeber benutzt
+//    für alle Einladungen dasselbe Zertifikat; der Gast schickt den Schlüssel („hallo“) deshalb nur
+//    an genau diesen Gastgeber zurück. Fehlt der Schlüssel, entscheidet der Gastgeber per Rückfrage.
+//    Schlüssel reisen nie in den kopierten Codes, nur im verschlüsselten Datenkanal.
+export const SCHLUESSEL_MUSTER = /^[0-9a-f]{32}$/;
+export const neuerSchluessel = () => zufallsHex(16);
+
+// Vergleich ohne frühen Abbruch (gleich lange Hex-Texte).
+export function gleicherSchluessel(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !SCHLUESSEL_MUSTER.test(a) || !SCHLUESSEL_MUSTER.test(b)) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// DTLS-Fingerabdruck einer Verbindungsbeschreibung („sha-256 AB:CD:…“) oder null.
+export function fingerabdruck(sdp) {
+  const m = /^a=fingerprint:([A-Za-z0-9-]{1,16}) ([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){15,63})\s*$/m.exec(String(sdp ?? ''));
+  return m ? `${m[1].toLowerCase()} ${m[2].toUpperCase()}` : null;
+}
+
 // Erlaubte STUN-Adressen: nur stun:/stuns: mit Rechnername und Port, nichts anderes.
 export const STUN_MUSTER = /^stuns?:[A-Za-z0-9.-]{1,80}(:\d{1,5})?$/;
+// TURN (Relay) für schwierige Netze: ebenso streng, dazu höchstens die Wahl des Transports.
+export const TURN_MUSTER = /^turns?:[A-Za-z0-9.-]{1,80}(:\d{1,5})?(\?transport=(udp|tcp))?$/;
+const ZUGANG_MUSTER = /^[\x21-\x7e]{1,256}$/; // Benutzer und Passwort: druckbares ASCII ohne Leerzeichen
+
+// TURN-Eintrag prüfen. Gibt den Eintrag für iceServers zurück, null (leer) oder wirft mit Klartext.
+export function turnEintrag(url, username, credential) {
+  url = String(url ?? '').trim();
+  if (!url) return null;
+  if (!TURN_MUSTER.test(url)) throw new Error('Die TURN-Adresse ist ungültig (Form: turn:server.example:3478).');
+  username = String(username ?? '').trim();
+  credential = String(credential ?? '');
+  if (!ZUGANG_MUSTER.test(username) || !ZUGANG_MUSTER.test(credential)) {
+    throw new Error('Für den TURN-Server bitte Benutzer und Passwort eintragen.');
+  }
+  return { urls: url, username, credential };
+}
 export const ERSTER_ZUSCHAUER = 4; // Plätze 4–6 sind Zuschauer
 export const MAX_PLATZ = 6;
 const MAX_ENTPACKT = 65536; // Bytes: Obergrenze beim Entpacken (gegen „Zip-Bomben“)
@@ -42,11 +90,16 @@ async function toCode(obj) {
   obj = { ...obj, sdp: schlankeSdp(obj.sdp) };
   const bytes = new TextEncoder().encode(JSON.stringify(obj));
   if (typeof CompressionStream !== 'function') return zuBase64url(bytes);
-  const gepackt = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
-  return `z${zuBase64url(new Uint8Array(gepackt))}`;
+  try {
+    const gepackt = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return `z${zuBase64url(new Uint8Array(gepackt))}`;
+  } catch {
+    return zuBase64url(bytes); // Browser kennt „deflate-raw“ nicht (ältere Safari): ungepackt
+  }
 }
 
 async function entpacken(bytes) {
+  if (typeof DecompressionStream !== 'function') throw new Error('kein DecompressionStream');
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const teile = [];
   let laenge = 0;
@@ -151,27 +204,75 @@ export function nurMdnsAdressen(sdp) {
   return kandidaten.length > 0 && kandidaten.every((z) => /\.local \d+ typ host/.test(z));
 }
 
+// Ohne Relay-Kandidaten (TURN) auf beiden Seiten? Scheitert die Verbindung dann, ist ein
+// TURN-Server oft der einzige Ausweg (etwa beide im Mobilfunk). Dient nur für einen Hinweis.
+export function ohneRelay(...sdps) {
+  return sdps.every((s) => !/ typ relay/.test(String(s ?? '')));
+}
+
 // Verbindungsabbruch erkennen (Channel schließt nicht immer sauber).
 // „disconnected“ kann sich von selbst erholen (Netzaussetzer); erst nach einer Karenzzeit als verloren werten.
+// Nach WACKEL_MS ohne Erholung meldet onWackelt (Gastgeber startet dann einen ICE-Neustart).
 const RECOVER_MS = 15000;
+const WACKEL_MS = 2000;
 // Gibt eine Funktion zurück, die die Überwachung beendet (Timer und Handler).
-function watchConnection(pc, onLost) {
+function watchConnection(pc, onLost, onWackelt) {
   let timer = null;
+  let wackel = null;
+  let warVerbunden = false;
   pc.onconnectionstatechange = () => {
     clearTimeout(timer);
+    clearTimeout(wackel);
     timer = null;
-    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') onLost();
-    else if (pc.connectionState === 'disconnected') {
+    wackel = null;
+    const z = pc.connectionState;
+    if (z === 'connected') warVerbunden = true;
+    if (z === 'failed' || z === 'closed') onLost();
+    else if (z === 'disconnected' || (z === 'connecting' && warVerbunden)) {
+      // auch „connecting“ nach einem ICE-Neustart darf nicht ewig hängen
       timer = setTimeout(() => {
         if (pc.connectionState !== 'connected') onLost();
       }, RECOVER_MS);
+      if (z === 'disconnected' && onWackelt) {
+        wackel = setTimeout(() => {
+          if (pc.connectionState === 'disconnected') onWackelt();
+        }, WACKEL_MS);
+      }
     }
   };
   return () => {
     clearTimeout(timer);
+    clearTimeout(wackel);
     timer = null;
     pc.onconnectionstatechange = null;
   };
+}
+
+// Neue Verbindungsbeschreibung beim ICE-Neustart: nur ein Datenkanal, keine Ton- oder Bildspuren.
+export function nurDatenkanal(sdp) {
+  if (typeof sdp !== 'string' || sdp.length > MAX_MSG || !sdp.startsWith('v=0')) return false;
+  const m = sdp.match(/^m=.*$/gm) ?? [];
+  return m.length === 1 && m[0].startsWith('m=application ');
+}
+
+// Lokale Beschreibung setzen und auf das Ende der Adresssuche warten. Die Wächter hängen schon
+// vor dem Setzen, damit ein schneller Abschluss nicht verpasst wird (wichtig beim Neustart).
+async function beschreibenUndSammeln(pc, desc) {
+  let fertig;
+  const ende = new Promise((r) => { fertig = r; });
+  const aufZustand = () => pc.iceGatheringState === 'complete' && fertig();
+  const aufKandidat = (e) => !e.candidate && fertig();
+  pc.addEventListener('icegatheringstatechange', aufZustand);
+  pc.addEventListener('icecandidate', aufKandidat);
+  const t = setTimeout(fertig, ICE_TIMEOUT);
+  try {
+    await pc.setLocalDescription(desc);
+    await ende;
+  } finally {
+    clearTimeout(t);
+    pc.removeEventListener('icegatheringstatechange', aufZustand);
+    pc.removeEventListener('icecandidate', aufKandidat);
+  }
 }
 
 function safeSend(channel, msg) {
@@ -227,9 +328,23 @@ export class Host {
     this.peers = new Map(); // seat -> { pc, channel, open }
   }
 
+  // Ein Zertifikat für alle Einladungen dieses Gastgebers: Der DTLS-Fingerabdruck bleibt gleich,
+  // und Gäste erkennen beim Wiedereinstieg, dass es derselbe Gastgeber ist.
+  zertifikat() {
+    this.zertP ??= (async () => {
+      try {
+        return await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+      } catch {
+        return null; // ohne festes Zertifikat: Wiedereinstieg nur mit Rückfrage beim Gastgeber
+      }
+    })();
+    return this.zertP;
+  }
+
   async createInvite(seat) {
     this.closeSeat(seat);
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    const zert = await this.zertifikat();
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers, ...(zert ? { certificates: [zert] } : {}) });
     const channel = pc.createDataChannel(CHANNEL, { ordered: true });
     const peer = { pc, channel, open: false, inv: newInviteId(), seat };
     this.peers.set(seat, peer);
@@ -251,7 +366,8 @@ export class Host {
     // Während des Wartens neu eingeladen oder geschlossen: dieser Code ist nicht mehr gültig.
     if (this.peers.get(seat) !== peer) throw stale();
     // Der STUN-Server des Gastgebers reist mit, damit Gäste nichts eintragen müssen.
-    const stun = this.iceServers[0]?.urls;
+    // TURN-Zugangsdaten bleiben dagegen auf diesem Gerät.
+    const stun = this.iceServers.find((s) => typeof s.urls === 'string' && STUN_MUSTER.test(s.urls))?.urls;
     return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp, ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
   }
 
@@ -269,7 +385,8 @@ export class Host {
     } catch {
       throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
     }
-    return { seat: peer.seat, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(peer.pc.localDescription?.sdp ?? '') };
+    const eigene = peer.pc.localDescription?.sdp ?? '';
+    return { seat: peer.seat, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(eigene), ohneRelay: ohneRelay(obj.sdp, eigene) };
   }
 
   // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
@@ -285,7 +402,7 @@ export class Host {
       if (this.peers.get(peer.seat) === peer) this.peers.delete(peer.seat);
       this.onStatus?.(peer.seat, 'getrennt');
     };
-    peer.unwatch = watchConnection(peer.pc, lost);
+    peer.unwatch = watchConnection(peer.pc, lost, () => this.iceNeustart(peer.seat));
     peer.channel.onopen = () => {
       peer.open = true;
       this.onStatus?.(peer.seat, 'verbunden');
@@ -293,8 +410,49 @@ export class Host {
     peer.channel.onclose = lost;
     peer.channel.onmessage = (e) => {
       const msg = parseMessage(e.data);
-      if (msg) this.onMessage?.(peer.seat, msg);
+      if (!msg) return;
+      if (msg.type === 'ice') return this.iceAntwort(peer, msg);
+      this.onMessage?.(peer.seat, msg);
     };
+  }
+
+  // ICE-Neustart über den bestehenden Datenkanal (ohne Code-Austausch). Gibt zurück, ob der Gast
+  // die neue Beschreibung beantwortet hat. Nur der Gastgeber beginnt, damit sich nichts kreuzt.
+  async iceNeustart(seat) {
+    const peer = this.peers.get(seat);
+    if (!peer?.open || peer.neustart) return false;
+    peer.neustart = true;
+    const { pc } = peer;
+    try {
+      const offer = await pc.createOffer({ iceRestart: true });
+      await beschreibenUndSammeln(pc, offer);
+      if (peer.lost || !safeSend(peer.channel, { type: 'ice', sdp: pc.localDescription.sdp })) return false;
+      const ok = await new Promise((res) => {
+        peer.neustartFertig = res;
+        setTimeout(() => res(false), ICE_TIMEOUT + 5000);
+      });
+      if (!ok && !peer.lost && pc.signalingState === 'have-local-offer') {
+        await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+      }
+      return ok;
+    } catch {
+      return false;
+    } finally {
+      peer.neustart = false;
+      peer.neustartFertig = null;
+    }
+  }
+
+  async iceAntwort(peer, msg) {
+    const fertig = peer.neustartFertig;
+    if (!fertig || peer.pc.signalingState !== 'have-local-offer' || !nurDatenkanal(msg.sdp)) return;
+    peer.neustartFertig = null;
+    try {
+      await peer.pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+      fertig(true);
+    } catch {
+      fertig(false);
+    }
   }
 
   // Zwei Plätze tauschen (vor Spielbeginn): Verbindungen wandern mit.
@@ -350,8 +508,10 @@ export class Host {
 
 // Gast: nimmt die Einladung an und erzeugt den Antwortcode.
 export class Guest {
-  constructor({ iceServers = [], onMessage, onStatus }) {
+  // iceServers: eigener STUN-Eintrag (leer = den aus der Einladung), turnServers: eigener TURN-Eintrag.
+  constructor({ iceServers = [], turnServers = [], onMessage, onStatus }) {
     this.iceServers = iceServers;
+    this.turnServers = turnServers;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
     this.pc = null;
@@ -362,9 +522,10 @@ export class Guest {
     const { sdp, seat, inv, stun } = await fromCode(code, 'offer');
     this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
+    this.hostFp = fingerabdruck(sdp); // für den Platz-Schlüssel: nur an denselben Gastgeber
     // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung.
-    const iceServers = this.iceServers.length ? this.iceServers : stun ? [{ urls: stun }] : [];
-    this.pc = new RTCPeerConnection({ iceServers });
+    const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stun }] : [];
+    this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers] });
     const pc = this.pc;
     let done = false;
     const lost = () => {
@@ -381,7 +542,9 @@ export class Guest {
       this.channel.onclose = lost;
       this.channel.onmessage = (ev) => {
         const msg = parseMessage(ev.data);
-        if (msg) this.onMessage?.(msg);
+        if (!msg) return;
+        if (msg.type === 'ice') return this.iceAntwort(pc, msg);
+        this.onMessage?.(msg);
       };
     };
     try {
@@ -393,8 +556,24 @@ export class Guest {
       throw new Error('Antwortcode konnte nicht erzeugt werden. Bitte den Einladungscode prüfen.');
     }
     const obj = { t: 'answer', seat, inv, sdp: this.pc.localDescription.sdp };
+    this.ohneRelay = ohneRelay(sdp, obj.sdp);
     if (cleanName(name)) obj.name = cleanName(name);
     return toCode(obj);
+  }
+
+  // ICE-Neustart des Gastgebers beantworten (kommt über den bestehenden Datenkanal).
+  async iceAntwort(pc, msg) {
+    if (this.pc !== pc || this.neustart || pc.signalingState !== 'stable' || !nurDatenkanal(msg.sdp)) return;
+    this.neustart = true;
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+      await beschreibenUndSammeln(pc, await pc.createAnswer());
+      if (this.pc === pc) safeSend(this.channel, { type: 'ice', sdp: pc.localDescription.sdp });
+    } catch {
+      // misslungen: Die Überwachung meldet den Abbruch, falls die Verbindung nicht zurückkommt.
+    } finally {
+      this.neustart = false;
+    }
   }
 
   isOpen() {

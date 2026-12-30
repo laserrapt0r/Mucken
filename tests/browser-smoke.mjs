@@ -2,11 +2,14 @@
 //  1. Ablauf Start → Hausregeln → Tisch besetzen → Austeilen; Ein-Gerät-Partie mit Bots bis zum Rundenende.
 //  2. Mehrgerät: Host und Gast in getrennten Browser-Kontexten, Verbindung über Codes,
 //     danach eine Runde gemeinsam gespielt.
+//  3.–5. Abbruch eines Gastes, Wiedereinstieg nach Neuladen (Platz-Schlüssel), ICE-Neustart,
+//     Platztausch und Zuschauer.
+//  6. WebKit (Safari-Engine) als Gast bzw. Gastgeber gegen Chromium.
 // Aufruf (Beispiel): sh -c 'cd /tmp/pw && npm i playwright-core@1.66.1 && NODE_PATH=/tmp/pw/node_modules node /app/tests/browser-smoke.mjs'
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
 
 const ROOT = process.env.APP_ROOT ?? '/app';
 const SHOTS = process.env.SHOT_DIR ?? null;
@@ -109,7 +112,9 @@ async function playUntilResult(page, { maxSteps = 800, pickMuck = false, shotNam
 }
 
 async function shot(page, name, opts = {}) {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, ...opts }).catch(() => {});
+  // Nicht in WebKit: Dort fügt Playwright fürs Foto ein Stylesheet ein, das die CSP (zu Recht) ablehnt.
+  if (!SHOTS || page.context().browser()?.browserType().name() === 'webkit') return;
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, ...opts }).catch(() => {});
 }
 
 // Alle sichtbaren Kartenbilder müssen geladen sein.
@@ -328,13 +333,13 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
 
 // ---------- 2. Host und Gast über WebRTC ----------
 // Verbindet Gastgeber (Platz 1) und Gast (Platz 2) über Codes und teilt aus.
-async function connectPair() {
-  const hostCtx = await browser.newContext();
-  const guestCtx = await browser.newContext();
+async function connectPair({ hostBrowser = browser, guestBrowser = browser, label = '' } = {}) {
+  const hostCtx = await hostBrowser.newContext();
+  const guestCtx = await guestBrowser.newContext();
   const host = await hostCtx.newPage();
   const guest = await guestCtx.newPage();
-  watchErrors(host, 'host');
-  watchErrors(guest, 'gast');
+  watchErrors(host, `host${label}`);
+  watchErrors(guest, `gast${label}`);
   await toSeating(host);
   await domClick(host.locator('#modus-host'));
   await host.selectOption('#deckel-2 select', 'bot');
@@ -376,6 +381,47 @@ async function connectPair() {
   await guest.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 });
   check(true, 'Gast sieht den Tisch nach dem Austeilen');
   return { hostCtx, guestCtx, host, guest };
+}
+
+// Gast lädt die Seite neu: Gastgeber hält den Platz, lädt am Bierdeckel neu ein, der Gast kommt
+// mit seinem Platz-Schlüssel ohne Rückfrage zurück. Gibt zurück, ob alles geklappt hat.
+async function wiederverbinden(host, guest, label) {
+  const dialoge = [];
+  const merke = (d) => { dialoge.push(d.message()); d.dismiss().catch(() => {}); };
+  host.on('dialog', merke);
+  // Erst fertig austeilen lassen; bis zum ersten Ausspielen bleibt die Hand bei sechs Karten.
+  await guest.waitForFunction(() => document.querySelectorAll('#hand .karte-knopf').length === 6, null, { timeout: 20000 }).catch(() => {});
+  const handVorher = await guest.locator('#hand .karte-knopf').count();
+  const schluessel = await guest.evaluate(() => JSON.parse(localStorage.getItem('mucken.platz.v1') ?? 'null'));
+  check(/^[0-9a-f]{32}$/.test(schluessel?.schluessel ?? '') && /^sha-256 /.test(schluessel?.fp ?? ''), `${label}Gast hat einen Platz-Schlüssel gespeichert`);
+  await guest.reload();
+  await guest.waitForSelector('#screen-start:not([hidden])');
+  const wegDa = await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 }).then(() => true).catch(() => false);
+  check(wegDa, `${label}Gastgeber hält den Platz frei und zeigt „Neu einladen“`);
+  if (!wegDa) { host.off('dialog', merke); return false; }
+  check(/^weg · \d:\d\d$/.test((await host.textContent('#platz-1 .weg-zeile')).trim()), `${label}Restzeit am Bierdeckel`);
+  check(!/Ein Bot übernimmt/.test(await host.textContent('#log')), `${label}Kein Bot springt sofort ein`);
+  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Neu einladen' }));
+  await host.waitForSelector('#screen-besetzen:not([hidden]) #einladung:not([hidden])', { timeout: 20000 });
+  await host.waitForFunction(() => document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
+  const link = await host.inputValue('#invite-code');
+  await guest.goto(link);
+  await guest.waitForSelector('#screen-beitreten:not([hidden])');
+  await domClick(guest.locator('#guest-answer'));
+  await guest.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
+  await host.fill('#answer-code', await guest.inputValue('#guest-answer-out'));
+  await domClick(host.locator('#answer-apply'));
+  const zurueck = await host.waitForFunction(() => /ist wieder da/.test(document.querySelector('#log').textContent), null, { timeout: 20000 }).then(() => true).catch(() => false);
+  check(zurueck, `${label}Gast ist nach dem Neuladen wieder auf seinem Platz`);
+  check(dialoge.length === 0, `${label}Mit Platz-Schlüssel keine Rückfrage beim Gastgeber (${dialoge.length})`);
+  check(await visible(host, '#screen-tisch'), `${label}Gastgeber ist danach wieder am Tisch`);
+  const tisch = await guest.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 }).then(() => true).catch(() => false);
+  await guest.waitForFunction((n) => document.querySelectorAll('#hand .karte-knopf').length === n, handVorher, { timeout: 15000 }).catch(() => {});
+  const handNachher = await guest.locator('#hand .karte-knopf').count();
+  check(tisch && handNachher === handVorher && handNachher > 0, `${label}Gast sieht wieder seine Hand (${handVorher} → ${handNachher} Karten)`);
+  check(!(await visible(host, '#platz-1 .weg-schild')), `${label}Hinweis am Bierdeckel verschwindet`);
+  host.off('dialog', merke);
+  return zurueck && tisch;
 }
 
 {
@@ -420,12 +466,73 @@ async function connectPair() {
 {
   const { hostCtx, guestCtx, host } = await connectPair();
   await guestCtx.close();
-  await host.waitForFunction(() => /Ein Bot übernimmt/.test(document.querySelector('#log').textContent), null, { timeout: 30000 })
-    .then(() => check(true, 'Gastgeber meldet den Abbruch und lässt einen Bot übernehmen'))
+  await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 })
+    .then(() => check(true, 'Gastgeber meldet den Abbruch und hält den Platz frei'))
     .catch(() => check(false, 'Gastgeber meldet den Abbruch nicht'));
+  check(/frei/.test(await host.textContent('#log')), 'Verlauf nennt den frei gehaltenen Platz');
+  check(await fits(host), 'Tisch mit Abbruch-Hinweis scrollt nicht');
+  await shot(host, 'host-platz-frei');
+  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Bot' }));
+  await host.waitForFunction(() => /Ein Bot übernimmt/.test(document.querySelector('#log').textContent), null, { timeout: 5000 })
+    .then(() => check(true, 'Auf Knopfdruck übernimmt ein Bot'))
+    .catch(() => check(false, 'Bot übernimmt nicht'));
   const finished = await playUntilResult(host, { maxSteps: 1500 });
   check(finished, 'Partie endet trotz Abbruch eines Gastes');
   await hostCtx.close();
+}
+
+// ---------- 3b. Wiedereinstieg: Gast lädt neu, fremdes Gerät wird abgewiesen, ICE-Neustart ----------
+{
+  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
+  // Ein fremdes Gerät ohne Schlüssel bekommt den Platz nur mit Zustimmung des Gastgebers.
+  const fremdCtx = await browser.newContext();
+  const fremd = await fremdCtx.newPage();
+  watchErrors(fremd, 'fremd');
+  await guestCtx.close();
+  await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 });
+  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Neu einladen' }));
+  await host.waitForSelector('#screen-besetzen:not([hidden]) #einladung:not([hidden])', { timeout: 20000 });
+  const fremdLink = await host.inputValue('#invite-code');
+  const fremdAntwort = await beitreten(fremd, fremdLink, 'Fremder');
+  let frage = '';
+  host.once('dialog', (d) => { frage = d.message(); d.dismiss(); });
+  await host.fill('#answer-code', fremdAntwort);
+  await domClick(host.locator('#answer-apply'));
+  await host.waitForFunction(() => /abgewiesen/.test(document.querySelector('#lobby-error').textContent), null, { timeout: 20000 })
+    .then(() => check(/Platz-Schlüssel/.test(frage), 'Fremdes Gerät ohne Schlüssel: Rückfrage und Abweisung'))
+    .catch(() => check(false, 'Fremdes Gerät wurde nicht abgewiesen'));
+  check(await fremd.locator('#hand .karte').count() === 0, 'Fremdes Gerät sieht keine Karten');
+  await fremdCtx.close();
+  await domClick(host.locator('#austeilen')); // „Zurück an den Tisch“
+  await host.waitForSelector('#screen-tisch:not([hidden])');
+  await hostCtx.close();
+}
+{
+  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
+  await wiederverbinden(host, guest, '');
+  // ICE-Neustart über den bestehenden Datenkanal (wie bei einem kurzen Aussetzer).
+  const neustart = await host.evaluate(async () => {
+    const { state } = await import('/js/ui-basis.js');
+    const pc = state.host.peers.get(1).pc;
+    const vorher = /a=ice-ufrag:(\S+)/.exec(pc.remoteDescription.sdp)[1];
+    const ok = await state.host.iceNeustart(1);
+    const nachher = /a=ice-ufrag:(\S+)/.exec(pc.remoteDescription.sdp)[1];
+    return { ok, neu: vorher !== nachher };
+  });
+  check(neustart.ok && neustart.neu, `ICE-Neustart ohne Code-Austausch (beantwortet: ${neustart.ok}, neue Zugangsdaten: ${neustart.neu})`);
+  await domClick(guest.locator('#spruch-menue summary'));
+  await guest.fill('#chat-eingabe', 'nach dem Neustart');
+  await domClick(guest.locator('#chat-senden'));
+  await host.waitForFunction(() => /nach dem Neustart/.test(document.querySelector('#chat-verlauf').textContent), null, { timeout: 10000 })
+    .then(() => check(true, 'Datenkanal läuft nach dem ICE-Neustart weiter'))
+    .catch(() => check(false, 'Datenkanal hängt nach dem ICE-Neustart'));
+  await domClick(guest.locator('#spruch-menue summary'));
+  const fertig = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
+  check(fertig[0] && fertig[1], 'Runde nach dem Wiedereinstieg endet bei beiden');
+  await hostCtx.close();
+  await guestCtx.close();
 }
 
 // ---------- 4. Platztausch mit offener Einladung und ein Zuschauer ----------
@@ -483,6 +590,33 @@ async function beitreten(page, link, name) {
     .then(() => check(true, 'Zuschauer sieht die Abrechnung'))
     .catch(() => check(false, 'Zuschauer sieht keine Abrechnung'));
   for (const c of ctxs) await c.close();
+}
+
+// ---------- 6. WebKit (Safari-Engine) gegen Chromium ----------
+// Zwei WebKit-Seiten finden sich im Container nicht: WebKit verdeckt lokale Adressen (mDNS), und
+// ohne Multicast lassen sie sich nicht auflösen. Deshalb je eine Seite WebKit, eine Chromium.
+let wk = null;
+try {
+  wk = await webkit.launch();
+} catch (e) {
+  console.log(`WebKit nicht verfügbar, übersprungen: ${e.message.split('\n')[0]}`);
+}
+if (wk) {
+  {
+    const { hostCtx, guestCtx, host, guest } = await connectPair({ guestBrowser: wk, label: '-wk' });
+    const fertig = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
+    check(fertig[0] && fertig[1], '[WebKit-Gast] Runde mit Chromium-Gastgeber endet bei beiden');
+    await hostCtx.close();
+    await guestCtx.close();
+  }
+  {
+    const { hostCtx, guestCtx, host, guest } = await connectPair({ hostBrowser: wk, label: '-wk2' });
+    await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
+    await wiederverbinden(host, guest, '[WebKit-Gastgeber] ');
+    await hostCtx.close();
+    await guestCtx.close();
+  }
+  await wk.close();
 }
 
 await browser.close();
