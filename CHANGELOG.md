@@ -12,6 +12,8 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 - Beim Austeilen kommen die Karten ungeordnet in die Hand, so wie sie fallen; erst danach ordnen sie sich sichtbar ein.
 - Der Schriftzug „Mucken“ ist jetzt eine Grafik; die Frakturschrift wird nicht mehr geladen (schnellerer Start).
 
+- **Mundart oberfränkischer:** Statuszeilen und Sprüche klingen jetzt nach Oberfranken statt nach Oberbayern (etwa „gsacht“, „is dra“, „Gout gspielt!“, „Massl ghabt“, „Nu a Ründla“).
+
 ### Behoben
 - Wird ein Spiel (etwa Geier) zugeschaltet, springt die Rangfolge nicht mehr auf „Geier über Wenz über Muck“: Das neue Spiel reiht sich nach seinem Wert ein, die bisherige Reihenfolge bleibt.
 

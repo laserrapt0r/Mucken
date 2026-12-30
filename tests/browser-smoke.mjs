@@ -6,7 +6,7 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium } from '/mess/node_modules/playwright-core/index.mjs';
 
 const ROOT = process.env.APP_ROOT ?? '/app';
 const SHOTS = process.env.SHOT_DIR ?? null;
@@ -109,6 +109,28 @@ async function playUntilResult(page, { maxSteps = 800, pickMuck = false, shotNam
   }
   return false;
 }
+
+
+// Keine verwaisten Flug-Kopien, keine versteckten Stichkarten, keine laufende Stich-Bewegung.
+async function keineFluege(page) {
+  return page.evaluate(() => document.querySelectorAll('.flug-karte, .stich-karte.unterwegs').length === 0
+    && document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('#stich, .flug-karte')).length === 0);
+}
+
+// Laufende Flüge markieren; später prüfen, dass genau diese sauber angekommen sind
+// (Bots spielen derweil weiter, neue Flüge sind erlaubt).
+async function markiereFluege(page) {
+  return page.evaluate(() => {
+    document.querySelectorAll('.stich-flug').forEach((n) => { n.dataset.alt = '1'; });
+    window.__alt = [...document.querySelectorAll('#stich .stich-karte.unterwegs')].map((n) => n.dataset.karte);
+    return window.__alt.length;
+  });
+}
+async function markierteAngekommen(page) {
+  return page.evaluate(() => document.querySelectorAll('.stich-flug[data-alt]').length === 0
+    && !window.__alt.some((id) => document.querySelector(`#stich .stich-karte.unterwegs[data-karte="${id}"]`)));
+}
+async function zeitlupe(cdp, rate) { await cdp.send('Animation.setPlaybackRate', { playbackRate: rate }); }
 
 async function shot(page, name, opts = {}) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, ...opts }).catch(() => {});
@@ -220,6 +242,7 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   check(done, `[${size.name}] Ein-Gerät-Runde mit Bots endet mit Abrechnung`);
   if (done) {
     await page.waitForTimeout(2300);
+    check(await keineFluege(page), `[${size.name}] Nach der Runde keine Flug-Elemente und keine laufende Stich-Bewegung`);
     check(await statRunden(page) === 1, `[${size.name}] Statistik zählt die erste Runde genau einmal`);
     const text = await page.textContent('#result');
     check(/für .+\d|nicht gewertet/.test(text), `[${size.name}] Abrechnung vorhanden: „${text.trim().slice(0, 70)}…“`);
@@ -431,6 +454,7 @@ async function connectPair() {
   check(playing[0], 'Gastgeber sieht die Abrechnung der Mehrgeräte-Runde');
   check(playing[1], 'Gast sieht die Abrechnung der Mehrgeräte-Runde');
   await guest.waitForTimeout(2300);
+  check(await keineFluege(host) && await keineFluege(guest), 'Mehrgerät: nach der Runde keine Flug-Elemente');
   await shot(guest, 'gast-abrechnung');
   await hostCtx.close();
   await guestCtx.close();
@@ -506,6 +530,136 @@ async function beitreten(page, link, name) {
   const [rH, rG, rZ] = await Promise.all([host, gast, opa].map(statRunden));
   check(rH === 1 && rG === 1 && rZ === null, `Statistik: Gastgeber und Gast zählen die Runde, der Zuschauer nicht (${rH}/${rG}/${rZ})`);
   for (const c of ctxs) await c.close();
+}
+
+// ---------- 5. Bewegung am Tisch ----------
+{
+  const A = '/mess';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  watchErrors(page, 'anim');
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Animation.enable');
+  await page.goto(URL_APP);
+  await page.waitForSelector('#screen-start:not([hidden])');
+  await domClick(page.locator('#start-schnell'));
+  await nameDialog(page, 'Kunni');
+  await page.waitForSelector('#screen-tisch:not([hidden])');
+  let eigeneGesehen = false; let fremdeGesehen = false; let sweepGesehen = false; let hilfeGetestet = false; let neuGezeichnet = false;
+  let flugMax = 0;
+  for (let i = 0; i < 900; i++) {
+    if (await visible(page, '#result:not([hidden])')) break;
+    const ansage = page.locator('#ansage:not([hidden]) button');
+    if (await ansage.count()) {
+      const labels = await ansage.allTextContents();
+      const pick = labels.find((l) => /^(Gut|Bassd scho|Weiter)$/.test(l)) ?? labels[0];
+      await domClick(ansage.filter({ hasText: new RegExp(`^${pick}$`) }));
+      await page.waitForTimeout(100);
+      continue;
+    }
+    const z = await page.evaluate(() => ({ f: document.querySelectorAll('.stich-flug').length, s: document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('#stich')).length }));
+    flugMax = Math.max(flugMax, z.f);
+    if (z.f && !fremdeGesehen) {
+      fremdeGesehen = true;
+      await zeitlupe(cdp, 0.05);
+      await page.screenshot({ path: `${A}/anim-1-fremde-karte.png` });
+      await zeitlupe(cdp, 1);
+    }
+    if (z.s && !sweepGesehen) {
+      sweepGesehen = true;
+      await zeitlupe(cdp, 0.05);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${A}/anim-3-einsammeln.png` });
+      await zeitlupe(cdp, 1);
+    }
+    const legal = page.locator('#hand .karte-knopf.erlaubt');
+    if (await legal.count()) {
+      if (!eigeneGesehen) {
+        eigeneGesehen = true;
+        await zeitlupe(cdp, 0.05);
+        await domClick(legal);
+        check(await page.locator('.stich-flug').count() >= 1, 'Eigene Karte fliegt (Kopie unterwegs)');
+        await page.waitForTimeout(1500);
+        await page.screenshot({ path: `${A}/anim-2-eigene-karte.png` });
+        await zeitlupe(cdp, 1);
+        await page.waitForTimeout(500);
+      } else if (!neuGezeichnet) {
+        // Neuzeichnen mitten im Flug (Anzeige-Option), dann muss alles sauber ankommen.
+        neuGezeichnet = true;
+        await domClick(legal);
+        await markiereFluege(page);
+        await domClick(page.locator('#opt-eck'));
+        await domClick(page.locator('#opt-eck'));
+        check(await page.evaluate(() => window.__alt.every((id) => document.querySelector(`#stich .stich-karte[data-karte="${id}"]`)?.classList.contains('unterwegs'))), 'Neuzeichnen im Flug: Karte bleibt bis zur Ankunft verborgen');
+        await page.waitForTimeout(500);
+        check(await markierteAngekommen(page), 'Neuzeichnen im Flug: nach der Ankunft nichts übrig');
+      } else if (!hilfeGetestet) {
+        hilfeGetestet = true;
+        await domClick(legal);
+        await domClick(page.locator('#nav-hilfe'));
+        await page.waitForTimeout(600);
+        check(await page.locator('.stich-flug').count() === 0 || !(await page.locator('.stich-flug').first().isVisible()), 'Hilfe mitten im Flug: keine sichtbaren Flug-Elemente');
+        await page.waitForTimeout(400);
+        check(await page.locator('.stich-flug').count() === 0, 'Hilfe: Flug-Kopien sind entfernt');
+        await domClick(page.locator('#nav-tisch'));
+        await page.waitForTimeout(100);
+        check(await page.locator('#stich .stich-karte.unterwegs').count() === 0, 'Zurück am Tisch: alle Stichkarten sichtbar');
+      } else await domClick(legal);
+      continue;
+    }
+    await page.waitForTimeout(40);
+  }
+  check(eigeneGesehen && fremdeGesehen && sweepGesehen, `Bewegung gesehen: eigene ${eigeneGesehen}, fremde ${fremdeGesehen}, Einsammeln ${sweepGesehen} (höchstens ${flugMax} gleichzeitig)`);
+  await page.waitForTimeout(2300);
+  check(await keineFluege(page), 'Schnell-Partie: nach der Runde nichts übrig');
+  // Fenstergröße ändern mitten im Spiel und Partie beenden während einer Bewegung.
+  await domClick(page.locator('#naechste-runde'));
+  for (let i = 0; i < 300; i++) {
+    if (await page.locator('.stich-flug').count()) {
+      await markiereFluege(page);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(500);
+      check(await markierteAngekommen(page), 'Fenstergröße geändert im Flug: nichts übrig');
+      break;
+    }
+    const ansage = page.locator('#ansage:not([hidden]) button');
+    if (await ansage.count()) { const l = await ansage.allTextContents(); await domClick(ansage.filter({ hasText: new RegExp(`^${l.find((x) => /^(Gut|Bassd scho|Weiter)$/.test(x)) ?? l[0]}$`) })); }
+    const legal = page.locator('#hand .karte-knopf.erlaubt');
+    if (await legal.count()) await domClick(legal);
+    await page.waitForTimeout(60);
+  }
+  for (let i = 0; i < 300; i++) {
+    const legal = page.locator('#hand .karte-knopf.erlaubt');
+    if (await legal.count()) {
+      await domClick(legal);
+      page.once('dialog', (d) => d.accept());
+      await domClick(page.locator('#leave'));
+      await page.waitForTimeout(600);
+      check(await keineFluege(page), 'Partie verlassen im Flug: nichts übrig');
+      break;
+    }
+    const ansage = page.locator('#ansage:not([hidden]) button');
+    if (await ansage.count()) { const l = await ansage.allTextContents(); await domClick(ansage.filter({ hasText: new RegExp(`^${l.find((x) => /^(Gut|Bassd scho|Weiter)$/.test(x)) ?? l[0]}$`) })); }
+    await page.waitForTimeout(60);
+  }
+  await ctx.close();
+  // Bewegung reduzieren: keine Flug-Kopien, Stich verschwindet trotzdem.
+  const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const rp = await rctx.newPage();
+  watchErrors(rp, 'anim-reduziert');
+  await rp.addInitScript(() => {
+    window.__flug = 0;
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList?.contains('stich-flug')) window.__flug++; })
+      .observe(document, { childList: true, subtree: true });
+  });
+  await rp.goto(URL_APP);
+  await domClick(rp.locator('#start-schnell'));
+  await nameDialog(rp, 'Kunni');
+  await rp.waitForSelector('#screen-tisch:not([hidden])');
+  const ok = await playUntilResult(rp, { maxSteps: 900 });
+  await rp.waitForTimeout(2000);
+  check(ok && await rp.evaluate(() => window.__flug) === 0 && await keineFluege(rp), 'Bewegung reduzieren: keine fliegenden Karten');
+  await rctx.close();
 }
 
 await browser.close();
