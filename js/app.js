@@ -260,7 +260,7 @@ export function init() {
     });
   });
   $('start-hilfe').addEventListener('click', () => showScreen('hilfe'));
-  $('start-fortsetzen').addEventListener('click', partieFortsetzen);
+  $('start-fortsetzen').addEventListener('click', () => { if (confirmLeave()) partieFortsetzen(); });
   $('start-tisch').addEventListener('click', () => (partyVisible() ? zurueckZumTisch() : showScreen('besetzen')));
   $('nav-home').addEventListener('click', () => showScreen('start'));
   $('nav-tisch').addEventListener('click', zurueckZumTisch);

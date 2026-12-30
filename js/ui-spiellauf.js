@@ -6,7 +6,7 @@ import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { freigegeben, setMode, substituteDisconnected } from './ui-besetzen.js';
 import { botSprueche } from './ui-gespraech.js';
-import { renderTable, resetAni, setStatus, startGeben } from './ui-tisch.js';
+import { renderTable, resetAni, setStatus, startGeben, stichAlsGesehen } from './ui-tisch.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
 import { statistikAnzeigen } from './ui-statistik.js';
 import { leaveGame } from './app.js';
@@ -253,6 +253,7 @@ export function partieFortsetzen() {
   state.revealed = null;
   state.lastViewer = 0;
   resetAni();
+  stichAlsGesehen(state.game.view(null));
   showScreen('tisch');
   refresh();
 }

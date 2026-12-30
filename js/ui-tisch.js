@@ -29,11 +29,35 @@ export function resetAni() {
   ani.timer = null;
   ani.sweepStart = null;
   stopStichFlug();
+  clearTimeout(state.ergebnisFokus);
+  state.gebenStart = null; // neue Partie: wieder richtig austeilen (der Schutz gilt nur schnellen Gastgeber-Ansichten)
+}
+
+// Fortgesetzte Partie: Was schon in der Mitte liegt, gilt als gesehen und fliegt nicht noch einmal herein.
+export function stichAlsGesehen(view) {
+  for (const p of [...view.trick, ...view.vor, ...(view.lastTrick?.plays ?? [])]) ani.seen.add(p.id);
+}
+
+// Tastaturfokus über das Neuzeichnen retten: Knöpfe am Tisch werden jedes Mal neu gebaut.
+function fokusMerken() {
+  const a = document.activeElement;
+  if (!a || a === document.body || !a.closest?.('#screen-tisch') || a.matches('input, textarea, select')) return null;
+  return { karte: a.dataset?.karte ?? null, id: a.id || null, text: a.textContent, box: a.parentElement?.closest('[id]')?.id ?? null };
+}
+
+function fokusZurueck(m) {
+  if (!m || (document.activeElement && document.activeElement !== document.body)) return;
+  let ziel = null;
+  if (m.karte) ziel = document.querySelector(`#hand [data-karte="${CSS.escape(m.karte)}"]`);
+  else if (m.id) ziel = document.getElementById(m.id);
+  else if (m.box) ziel = [...(document.getElementById(m.box)?.querySelectorAll('button, summary') ?? [])].find((b) => b.textContent === m.text);
+  if (ziel && !ziel.disabled && ziel.isConnected) ziel.focus({ preventScroll: true });
 }
 
 export const rel = (seat, viewer) => (seat - viewer + 4) % 4;
 
 export function renderTable(view, viewer, showHand) {
+  const fokus = fokusMerken();
   state.tipp = showHand ? berechneTipp(view) : null;
   if (playSounds(view, viewer) === 'neue-runde') startGeben(view, viewer);
   renderStand(view, viewer);
@@ -46,6 +70,7 @@ export function renderTable(view, viewer, showHand) {
   renderResult(view, viewer);
   if ($('chat-teil').hidden === chatAktiv()) chatAnzeigen();
   ansageFuerBildschirmleser(view);
+  fokusZurueck(fokus);
 }
 
 // Bildschirmleser: jede neu gespielte Karte einmal ansagen („Sepp: Herz-Ass“).
@@ -922,7 +947,17 @@ export function renderResultEnd(box, res, names, wasHidden) {
     const next = button('brett', sag.naechsteRunde(), nextRound);
     next.id = 'naechste-runde';
     box.append(next);
-    if (wasHidden) setTimeout(() => { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }, 1600);
+    if (wasHidden) {
+      // Nur in den Knopf springen, wenn niemand gerade woanders tippt oder bedient (Chat, Anzeige-Haken).
+      clearTimeout(state.ergebnisFokus);
+      state.ergebnisFokus = setTimeout(() => {
+        const knopf = $('naechste-runde');
+        const a = document.activeElement;
+        if (!knopf?.isConnected || (a && a !== document.body && !a.closest('#result'))) return;
+        knopf.focus({ preventScroll: true });
+        knopf.scrollIntoView({ block: 'nearest' });
+      }, 1600);
+    }
   } else {
     box.append(el('p', 'kreide-klein', state.guestLost ? 'Die Verbindung zum Gastgeber ist getrennt.' : 'Der Gastgeber gibt gleich neu.'));
   }
