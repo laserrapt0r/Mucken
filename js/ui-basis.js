@@ -56,7 +56,8 @@ export const state = {
 };
 
 // Zustand der Stich-Animation (rein optisch).
-export const ani = { seen: new Set(), sweepKey: null, swept: null, timer: null };
+// flug: Karten, die gerade in die Mitte gleiten (Karte -> { node, anim }); sweepStart: Beginn des Einsammelns.
+export const ani = { seen: new Set(), sweepKey: null, swept: null, timer: null, flug: new Map(), sweepStart: null };
 
 // ---------- Hilfen ----------
 
