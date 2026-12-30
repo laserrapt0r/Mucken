@@ -852,24 +852,8 @@ button:disabled { cursor: default; }
   box-shadow: 0 0 0 0.1875rem var(--gold-hell), 0 0 1.125rem 0.25rem rgba(255, 200, 80, 0.7);
 }
 
-.stich-karte.neu.pos-0 { animation: kommt-unten 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
-.stich-karte.neu.pos-1 { animation: kommt-links 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
-.stich-karte.neu.pos-2 { animation: kommt-oben 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
-.stich-karte.neu.pos-3 { animation: kommt-rechts 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
-@keyframes kommt-unten { from { transform: translateY(160%); opacity: 0; } }
-@keyframes kommt-links { from { transform: translateX(-220%); opacity: 0; } }
-@keyframes kommt-oben { from { transform: translateY(-160%); opacity: 0; } }
-@keyframes kommt-rechts { from { transform: translateX(220%); opacity: 0; } }
-
-.stich.einsammeln .stich-karte { animation: 0.55s ease-in forwards; }
-.stich.einsammeln[data-zu='0'] .stich-karte { animation-name: zu-unten; }
-.stich.einsammeln[data-zu='1'] .stich-karte { animation-name: zu-links; }
-.stich.einsammeln[data-zu='2'] .stich-karte { animation-name: zu-oben; }
-.stich.einsammeln[data-zu='3'] .stich-karte { animation-name: zu-rechts; }
-@keyframes zu-unten { to { transform: translateY(260%) scale(0.5); opacity: 0; } }
-@keyframes zu-links { to { transform: translateX(-300%) scale(0.5); opacity: 0; } }
-@keyframes zu-oben { to { transform: translateY(-260%) scale(0.5); opacity: 0; } }
-@keyframes zu-rechts { to { transform: translateX(300%) scale(0.5); opacity: 0; } }
+/* Gleiten in die Mitte und Einsammeln laufen per Skript (ui-tisch.js: stichFlug, einsammeln). */
+.stich-karte.unterwegs { visibility: hidden; }
 .stich.eingesammelt .stich-karte { opacity: 0; }
 .stich.zeigen .stich-karte { opacity: 1 !important; animation: none !important; transform: none !important; }
 

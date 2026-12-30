@@ -8,6 +8,7 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 - **Statistik** als Reiter in der Hilfe: Runden gewonnen und verloren, selbst angesagte Spiele je Spielart, Schneider und Schwarz, Kontra & Co., Bobbl, Hänger und bei „um Geld“ der Saldo des eigenen Paares. Gezählt wird jede Runde genau einmal und nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast); am gemeinsamen Gerät und als Zuschauer nicht. Die Werte bleiben auf dem Gerät und lassen sich zurücksetzen.
 
 ### Geändert
+- **Dezente Bewegung am Tisch:** Eine gespielte Karte gleitet jetzt von ihrem Platz (aus der eigenen Hand bzw. vom Kartenfächer des Mitspielers) in die Tischmitte, statt plötzlich zu erscheinen. Ein voller Stich bleibt kurz liegen und gleitet dann zum Platz des Gewinners. Das Spieltempo bleibt gleich; bei „Bewegung reduzieren“ im System entfällt beides.
 - Beim Austeilen kommen die Karten ungeordnet in die Hand, so wie sie fallen; erst danach ordnen sie sich sichtbar ein.
 - Der Schriftzug „Mucken“ ist jetzt eine Grafik; die Frakturschrift wird nicht mehr geladen (schnellerer Start).
 

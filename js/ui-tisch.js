@@ -26,6 +26,8 @@ export function resetAni() {
   ani.sweepKey = null;
   ani.swept = null;
   ani.timer = null;
+  ani.sweepStart = null;
+  stopStichFlug();
 }
 
 export const rel = (seat, viewer) => (seat - viewer + 4) % 4;
@@ -261,8 +263,9 @@ export function renderStich(view, viewer) {
   // Sobald im laufenden Stich eine Karte dazukommt, endet das Zeigen.
   if (state.peekLast && view.trick.length + view.vor.length !== state.peekLaenge) state.peekLast = false;
   if (state.peekLast && view.lastTrick && view.trick.length) {
+    stopStichFlug();
     box.replaceChildren();
-    box.classList.remove('einsammeln', 'eingesammelt');
+    box.classList.remove('eingesammelt');
     box.classList.add('zeigen');
     for (const p of view.lastTrick.plays) {
       const slot = el('div', `stich-karte pos-${rel(p.seat, viewer)}`);
@@ -281,31 +284,44 @@ export function renderStich(view, viewer) {
   const vorSeats = new Set(view.vor.map((p) => p.seat));
   const key = plays.map((p) => p.id).join(',');
 
+  // Herkunft neuer Karten merken, bevor die Hand neu gezeichnet wird (renderHand kommt danach):
+  // die eigene Karte in der Hand bzw. der Kartenfächer am Platz des Mitspielers.
+  const neu = plays.filter((p) => !ani.seen.has(p.id)).map((p) => [p, herkunft(p.id, rel(p.seat, viewer))]);
+
   box.replaceChildren();
-  box.classList.remove('einsammeln', 'eingesammelt');
+  box.classList.remove('eingesammelt');
+  const ids = new Set(plays.map((p) => p.id));
+  for (const id of [...ani.flug.keys()]) if (!ids.has(id)) stopStichFlug(id); // Karte liegt nicht mehr in der Mitte
   for (const p of plays) {
     const k = rel(p.seat, viewer);
     const slot = el('div', `stich-karte pos-${k}`);
-    if (!ani.seen.has(p.id)) slot.classList.add('neu');
+    slot.dataset.karte = p.id;
+    if (ani.flug.has(p.id)) slot.classList.add('unterwegs'); // fliegt noch: erst bei Ankunft zeigen
     if (view.trick.length && vorSeats.has(p.seat)) slot.classList.add('vorgeworfen');
     if (showingLast && p.seat === view.lastTrick.winner) slot.classList.add('sieger');
     slot.append(cardFace(p.id, { eck: state.opt.eck }));
     slot.setAttribute('aria-label', `${view.names[p.seat]}: ${cardLabel(p.id)}`);
     box.append(slot);
   }
-  ani.seen = new Set(plays.map((p) => p.id));
+  ani.seen = ids;
+  for (const [p, f] of neu) stichFlug(p.id, f);
 
   $('zeige-letzten').disabled = !view.lastTrick;
   if (showingLast) {
-    box.dataset.zu = String(rel(view.lastTrick.winner, viewer));
+    const zu = rel(view.lastTrick.winner, viewer);
+    box.dataset.zu = String(zu);
     if (ani.swept === key) {
-      box.classList.add('eingesammelt');
+      // Neu gezeichnet, während eingesammelt wird: dort weitermachen, sonst gleich leer.
+      const lauf = performance.now() - (ani.sweepStart ?? -1e9);
+      if (lauf < STICH_FLUG.geht) einsammeln(key, zu, lauf);
+      else box.classList.add('eingesammelt');
     } else if (ani.sweepKey !== key) {
       clearTimeout(ani.timer);
       ani.sweepKey = key;
       ani.timer = setTimeout(() => {
         ani.swept = key;
-        $('stich').classList.add('einsammeln');
+        ani.sweepStart = performance.now();
+        einsammeln(key, Number($('stich').dataset.zu), 0);
         Klang.play('stich');
       }, SWEEP_DELAY_MS);
     }
@@ -313,6 +329,109 @@ export function renderStich(view, viewer) {
     clearTimeout(ani.timer);
     ani.sweepKey = null;
   }
+}
+
+// ---------- Stich in Bewegung ----------
+// Eine gespielte Karte gleitet von ihrem Platz in die Mitte; ein voller Stich gleitet nach kurzem
+// Liegen zum Platz des Gewinners und verschwindet dort. Rein optisch: Bots und Ablauf warten
+// nicht darauf. Die fliegende Karte ist eine Kopie im Tisch-Bildschirm (die Hand liegt außerhalb
+// des Tisches, der seinen Rand abschneidet); die echte Karte in der Mitte bleibt bis zur Ankunft
+// unsichtbar. Bei „Bewegung reduzieren“ entfällt alles.
+export const STICH_FLUG = { kommt: 320, geht: 380 };
+
+const bewegungAus = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const mitte = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+// Drehung aus der CSS-Eigenschaft „rotate“ der Stichkarte (z. B. „4deg“).
+const winkelVon = (node) => parseFloat(getComputedStyle(node).rotate) || 0;
+
+// Wo kommt die Karte her? Eigene Karte: ihr Knopf in der Hand; sonst der Kartenfächer am Platz.
+export function herkunft(id, k) {
+  if (state.screen !== 'tisch' || state.geben || bewegungAus()) return null;
+  const box = $(`platz-${k}`);
+  const knopf = k === 0 ? $('hand').querySelector(`.karte-knopf[data-karte="${CSS.escape(id)}"] .karte`) : null;
+  const quelle = knopf ?? box?.querySelector('.ruecken .karte:last-child') ?? box?.querySelector('.deckel');
+  const r = quelle?.getBoundingClientRect();
+  if (!r?.width) return null;
+  return { ...mitte(r), w: quelle.classList.contains('karte') ? quelle.offsetWidth : 0 };
+}
+
+// Fliegende Kopie von der Herkunft f zur Stichkarte mit dieser id.
+export function stichFlug(id, f) {
+  if (!f) return;
+  const slot = $('stich').querySelector(`.stich-karte[data-karte="${CSS.escape(id)}"]`);
+  const ziel = slot?.querySelector('.karte');
+  const r = slot?.getBoundingClientRect();
+  if (!ziel || !r.width) return;
+  stopStichFlug(id);
+  const b = mitte(r);
+  const breite = ziel.offsetWidth;
+  const winkel = winkelVon(slot);
+  const s = f.w ? Math.min(1.8, Math.max(0.4, f.w / breite)) : 0.6;
+  const node = el('div', 'flug-karte stich-flug');
+  const karte = cardFace(id, { eck: state.opt.eck });
+  karte.style.setProperty('--w', `${breite}px`);
+  node.append(karte);
+  node.style.left = `${b.x}px`;
+  node.style.top = `${b.y}px`;
+  // In den Tisch-Bildschirm: Wechselt die Ansicht (Hilfe), verschwindet die Kopie mit.
+  $('screen-tisch').append(node);
+  slot.classList.add('unterwegs');
+  const anim = node.animate([
+    { transform: `translate(-50%, -50%) translate(${f.x - b.x}px, ${f.y - b.y}px) rotate(0deg) scale(${s})` },
+    { transform: `translate(-50%, -50%) translate(0px, 0px) rotate(${winkel}deg) scale(1)` },
+  ], { duration: STICH_FLUG.kommt, easing: 'cubic-bezier(0.25, 0.6, 0.3, 1)' });
+  ani.flug.set(id, { node, anim });
+  anim.onfinish = () => {
+    if (ani.flug.get(id)?.anim === anim) stopStichFlug(id);
+  };
+}
+
+// Flug beenden (eine Karte oder alle): Kopie weg, echte Karte zeigen.
+export function stopStichFlug(id) {
+  const ids = id === undefined ? [...ani.flug.keys()] : [id];
+  for (const i of ids) {
+    const f = ani.flug.get(i);
+    if (!f) continue;
+    ani.flug.delete(i);
+    f.anim.onfinish = null;
+    f.anim.cancel();
+    f.node.remove();
+    $('stich')?.querySelector(`.stich-karte[data-karte="${CSS.escape(i)}"]`)?.classList.remove('unterwegs');
+  }
+  if (id === undefined) document.querySelectorAll('.stich-flug').forEach((n) => n.remove());
+}
+
+// Voller Stich: alle Karten gleiten zum Platz des Gewinners (zu = Platz relativ zum Betrachter)
+// und blenden dort aus. lauf: bereits verstrichene Zeit, falls neu gezeichnet wurde.
+export function einsammeln(key, zu, lauf) {
+  const box = $('stich');
+  const slots = [...box.querySelectorAll('.stich-karte')];
+  const platz = $(`platz-${zu}`);
+  const r = (platz?.querySelector('.deckel') ?? platz)?.getBoundingClientRect();
+  if (bewegungAus() || state.screen !== 'tisch' || !slots.length || !r?.width) {
+    box.classList.add('eingesammelt');
+    return;
+  }
+  stopStichFlug(); // eine noch fliegende letzte Karte sofort ablegen
+  const ziel = mitte(r);
+  const anims = slots.map((slot) => {
+    const a = mitte(slot.getBoundingClientRect());
+    const w = winkelVon(slot);
+    // Die Stichkarte ist per CSS um w gedreht: Verschiebung im Bildschirm in ihr Bezugssystem drehen.
+    const weg = `translate(${ziel.x - a.x}px, ${ziel.y - a.y}px)`;
+    const anim = slot.animate([
+      { transform: `rotate(${-w}deg) translate(0px, 0px) rotate(${w}deg) scale(1)`, opacity: 1 },
+      { opacity: 1, offset: 0.55 },
+      { transform: `rotate(${-w}deg) ${weg} rotate(${w}deg) scale(0.45)`, opacity: 0 },
+    ], { duration: STICH_FLUG.geht, easing: 'cubic-bezier(0.45, 0, 0.7, 0.4)', fill: 'forwards' });
+    anim.currentTime = lauf;
+    return anim;
+  });
+  anims[0].onfinish = () => {
+    if (ani.swept !== key || !slots[0].isConnected) return;
+    box.classList.add('eingesammelt');
+    for (const a of anims) a.cancel();
+  };
 }
 
 export function trickPoints(plays) {
