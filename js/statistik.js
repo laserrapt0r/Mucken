@@ -72,10 +72,12 @@ export function rundeZaehlen(stat, view, seat) {
   }
   // Schneider und Schwarz nach dem, was tatsächlich gespielt wurde, und nur, wenn die Hausregel sie kennt.
   const r = view.rules ?? {};
-  // Wie die Abrechnung: erreichte Stufe des Gewinners (beim Muss-Spiel liegt die Schneidergrenze bei 29).
+  // Grenze wie in der Abrechnung: Gewinnt das Paar mit dem Muss-Spiel, gilt Schneider erst bei höchstens 29.
+  // (Nicht res.erreicht: das ist für die Wertung mindestens die angesagte Stufe, auch wenn sie nicht gespielt wurde.)
   const verlierer = 1 - res.winner;
-  const erreicht = Number.isInteger(res.erreicht) ? res.erreicht
-    : r.schwarz?.enabled && res.tricks?.[verlierer] === 0 ? 2 : r.schneider?.enabled && res.points?.[verlierer] <= 30 ? 1 : 0;
+  const muss = res.pflicht && r.pflicht?.gleichstand === 'spieler' && res.declarerWins;
+  const erreicht = r.schwarz?.enabled && res.tricks?.[verlierer] === 0 ? 2
+    : r.schneider?.enabled && res.points?.[verlierer] <= (muss ? 29 : 30) ? 1 : 0;
   if (erreicht === 2) s.schwarz[wo] = plus(s.schwarz[wo]);
   else if (erreicht === 1) s.schneider[wo] = plus(s.schneider[wo]);
   if (Array.isArray(view.kontra?.wer) && view.kontra.wer.includes(seat)) {

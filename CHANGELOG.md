@@ -6,10 +6,10 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 
 ### Behoben
 - **Sicherheit:** Der Platz-Schlüssel geht nur noch an einen Gastgeber mit eindeutigem Verbindungs-Fingerabdruck; ein vorgeschobener fremder Abdruck im Einladungslink bekommt ihn nicht mehr. Nach „Partie fortsetzen“ kommt ein Gerät nur mit Rückfrage auf einen vergebenen Platz. Chat und Sprüche erreichen keine noch ungeprüften Geräte. Unsichtbare Zeichen und übereinandergestapelte Akzente werden aus Chat, Namen und Verlauf entfernt, beim Gast auch in Texten vom Gastgeber.
-- Eine unbeantwortete Zuschauer-Einladung blockiert die Zuschauerplätze nicht mehr; ein Einladungslink trennt einen verbundenen Gast nur nach Rückfrage; „Antwortcode erzeugen“ ist gegen Doppelklick gesperrt; der Offline-Speicher holt nach einem Update keine veralteten Dateien mehr.
-- Die Abrechnung nimmt den Fokus nicht mehr aus dem Chat (ein getipptes „n“ startete sonst die nächste Runde) und scrollt das Ergebnis nicht mehr weg. Der Tastaturfokus übersteht das Neuzeichnen des Tisches und den Bildschirmwechsel.
+- Eine unbeantwortete Zuschauer-Einladung blockiert die Zuschauerplätze nicht mehr; ein Einladungslink trennt einen verbundenen Gast nur nach Rückfrage; „Antwortcode erzeugen“ ist gegen Doppelklick gesperrt; „Partie fortsetzen“ fragt nach, bevor es eine bestehende Verbindung beendet; der Offline-Speicher holt nach einem Update keine veralteten Dateien mehr.
+- Die Abrechnung nimmt den Fokus nicht mehr aus dem Chat (ein getipptes „n“ startete sonst die nächste Runde) und scrollt das Ergebnis nicht mehr weg. Der Tastaturfokus übersteht das Neuzeichnen des Tisches; beim Bildschirmwechsel springt er an die Überschrift des neuen Bildschirms. Hand, Stich, Sprüche und Kartenrücken haben Rollen für Bildschirmleser.
 - Eine gleich nach dem Verlassen begonnene Partie wird wieder richtig ausgeteilt; nach „Partie fortsetzen“ fliegen liegende Stichkarten nicht noch einmal herein.
-- „Weiter“ in der Ansage bleibt auf dem Handy sichtbar, auch mit aufgeklappten Schneider-/Schwarz-Ansagen. Das Platz-frei-Schild liegt über der Ansage und hat größere Knöpfe. Gesperrte Knöpfe sehen gesperrt aus.
+- „Weiter“ in der Ansage bleibt auf dem Handy sichtbar, auch mit aufgeklappten Schneider-/Schwarz-Ansagen. Das Platz-frei-Schild liegt über der Ansage und hat größere Knöpfe. Gesperrte Knöpfe sehen gesperrt aus. Die Spielstand-Tafel ist im Querformat dichter gesetzt und nicht mehr abgeschnitten.
 - Die Abrechnung nennt bei „Kontra übernimmt: nein“ wieder 61 nötige Augen; die Statistik zählt Schneider beim Muss-Spiel wie die Abrechnung.
 - Bots rechnen bei der Ansage nicht mehr mit Schneider- oder Schwarz-Zuschlägen, die die Hausregel abgeschaltet hat.
 - Texte: Lizenzangaben zur Schrift, Erklärung „Augen“, Tastenkürzel, Optionsnamen, README-Angaben zu Bots, Statistik und Tests.
@@ -42,7 +42,7 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 ## 0.3.3 – 30.12.2026
 
 ### Geändert
-- Auch Knöpfe (etwa „Re!“, „Bassd scho“, „Nu a Runde – neu gebn“), Überschriften, Bierdeckel und Spielstand verwenden jetzt die Leseschrift statt der Fraktur. Fraktur bleibt nur im Schriftzug „Mucken“.
+- Auch Knöpfe (etwa „Re!“, „Bassd scho“, „Nu a Ründla – nei gebn“), Überschriften, Bierdeckel und Spielstand verwenden jetzt die Leseschrift statt der Fraktur. Fraktur bleibt nur im Schriftzug „Mucken“.
 
 ## 0.3.2 – 30.12.2026
 
