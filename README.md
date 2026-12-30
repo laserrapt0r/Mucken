@@ -20,14 +20,17 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
 - **Am Tisch:**
   - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten merken, dem Partner sichere Stiche schmieren und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben.
   - Hilfe bei der Ansage: Trumpfzahl je Spiel, die Trümpfe leuchten in der Hand auf.
+  - Für Einsteiger, ohne geübte Spieler zu stören: Fachbegriffe erklären sich auf Antippen, eine gesperrte Karte sagt beim Antippen, warum sie nicht geht, und die Abrechnung nennt die nötigen Augen und den Abstand zum Bobbl. Dazu eine Übungsrunde mit Tipps (abschaltbar).
+  - Tastenkürzel und Ansagen für Bildschirmleser.
   - Austeilen mit Animation und Klängen.
   - Vorwerfen (Karte legen, bevor man dran ist; hier als Hausregel immer erlaubt, in vielen Wirtshäusern ein Regelverstoß).
   - Anzeige des letzten Stichs.
   - Bierdeckel mit Strichliste und Bobbln.
   - Texte auf Hochdeutsch oder Fränkisch, dazu feste Sprüche am Tisch als Sprechblasen.
+  - Namensdialog beim Spielstart und „Schnell losspielen“ gegen drei Bots.
   - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
 - **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
-- **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots.
+- **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots. Mit Chat, bis zu drei Zuschauern und Platztausch vor Spielbeginn.
 - **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
 - **Offline und installierbar:** Nach dem ersten Besuch läuft die Seite auch ohne Internet und lässt sich als App auf den Startbildschirm legen.
 
@@ -64,7 +67,8 @@ Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das
 
 - Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern und ein selbst eingetragener STUN-Server.
 - Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
-- Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird.
+- Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
+- Chat: nur reiner Text (`textContent`), ohne Steuer- und Richtungszeichen, höchstens 140 Zeichen und gedrosselt. Der Gastgeber prüft und verteilt, Gäste prüfen erneut. Wer ihn nicht sehen will, blendet ihn unter „Anzeige“ aus.
 - Die Seite lässt sich nicht in fremden Rahmen (iframes) spielen.
 
 ## Entwicklung
@@ -95,7 +99,14 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/qr.js` | QR-Code-Erzeuger für den Einladungslink (selbst geschrieben) |
 | `js/klang.js` | Klangeffekte per Web Audio |
 | `js/sprache.js` | Sprüche am Tisch, Hochdeutsch oder Fränkisch |
-| `js/app.js` | Oberfläche und Spielablauf |
+| `js/app.js` | Einstieg der Oberfläche: Start, Hilfe, Optionen, Verlassen |
+| `js/ui-basis.js` | gemeinsamer Zustand, Speicher, DOM-Hilfen |
+| `js/ui-regeln.js` | Hausregel-Formular |
+| `js/ui-besetzen.js` | Tisch besetzen, Einladungen, Zuschauer, Beitreten |
+| `js/ui-spiellauf.js` | Spiellauf, Bots, Speichern und Fortsetzen |
+| `js/ui-tisch.js` | Darstellung des Tisches, Austeilen, Tastenkürzel |
+| `js/ui-einsteiger.js` | Namensdialog, Schnellstart, Tipps, Begriffe |
+| `js/ui-gespraech.js` | Sprüche und Chat |
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, Maßkrug, App-Symbole (`img/symbole/`) |
 | `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
@@ -103,7 +114,9 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 
 ### Veröffentlichen auf GitHub Pages
 
-Unter *Settings → Pages* als Quelle „Deploy from a branch“ wählen, dann Branch `main` und Ordner `/ (root)`. Die leere Datei `.nojekyll` muss mit hochgeladen werden.
+Unter *Settings → Pages* als Quelle **„GitHub Actions“** wählen. Dann veröffentlicht der Workflow die Seite erst, wenn Engine- und Browser-Test grün sind. Mit „Deploy from a branch“ (`main`, `/ (root)`) geht es auch, dann aber ohne diese Sperre; die leere Datei `.nojekyll` muss in dem Fall mit hochgeladen werden.
+
+Änderungen stehen in [CHANGELOG.md](CHANGELOG.md), Hinweise zum Mitmachen in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Grenzen
 

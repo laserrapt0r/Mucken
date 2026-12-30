@@ -1,0 +1,763 @@
+// Darstellung des Tisches: Plätze, Stich, Ansage, Hand, Abrechnung, Austeilen, Tastenkürzel. Alle Texte über textContent (kein innerHTML).
+import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, isTrump, parseCard, sortHand } from './engine.js';
+import { cardFace, cardLabel } from './cards.js';
+import { Klang } from './klang.js';
+import { sag, spruchText } from './sprache.js';
+import { $, SWEEP_DELAY_MS, ani, button, contractName, el, euro, geldStand, pairNames, setText, state } from './ui-basis.js';
+import { rulesSummary } from './ui-regeln.js';
+import { humanCount, nextRound, refresh, sendAction } from './ui-spiellauf.js';
+import { begriff, berechneTipp } from './ui-einsteiger.js';
+import { chatAktiv, chatAnzeigen } from './ui-gespraech.js';
+import { rerender } from './app.js';
+
+// ---------- Darstellung: Tisch ----------
+
+export function setStatus(text, mine = false) {
+  const s = $('status');
+  s.textContent = text;
+  s.classList.toggle('du', mine);
+}
+
+export function resetAni() {
+  stopGeben();
+  state.klangVorher = null; // neue Runde oder Partie: Austeilen klingt wieder
+  clearTimeout(ani.timer);
+  ani.seen = new Set();
+  ani.sweepKey = null;
+  ani.swept = null;
+  ani.timer = null;
+}
+
+export const rel = (seat, viewer) => (seat - viewer + 4) % 4;
+
+export function renderTable(view, viewer, showHand) {
+  state.tipp = showHand ? berechneTipp(view) : null;
+  if (playSounds(view, viewer) === 'neue-runde') startGeben(view, viewer);
+  renderStand(view, viewer);
+  for (let k = 0; k < 4; k++) renderSeat(view, (viewer + k) % 4, k, viewer);
+  renderStich(view, viewer);
+  renderStatus(view, viewer, showHand);
+  renderAnsage(view, showHand);
+  renderHand(view, showHand);
+  renderLog(view);
+  renderResult(view, viewer);
+  if ($('chat-teil').hidden === chatAktiv()) chatAnzeigen();
+  ansageFuerBildschirmleser(view);
+}
+
+// Bildschirmleser: jede neu gespielte Karte einmal ansagen („Sepp: Herz-Ass“).
+export function ansageFuerBildschirmleser(view) {
+  const jetzt = view.trick.map((p) => `${p.seat}${p.id}`);
+  const vorher = state.srStich ?? [];
+  // Neuer Stich: Was im alten fehlte, steckt im letzten Stich.
+  const neu = view.trick.filter((p) => !vorher.includes(`${p.seat}${p.id}`));
+  state.srStich = jetzt;
+  if (!neu.length || neu.length > 2) return; // Erstaufbau oder Sprung: nicht alles vorlesen
+  setText('sr-ansage', neu.map((p) => `${view.names[p.seat]}: ${cardLabel(p.id)}`).join('. '));
+}
+
+// ---------- Tastenkürzel am Tisch ----------
+// Nur am Tisch, nicht in Eingabefeldern, nicht mit Strg/Alt/Meta und nicht bei offenem Dialog.
+export function tastenkuerzel(e) {
+  if (state.screen !== 'tisch' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || $('name-dialog').open || !$('cover').hidden || !$('qr-ansicht').hidden) return;
+  const klick = (knopf) => {
+    if (!knopf || knopf.disabled || knopf.closest('[hidden]')) return false;
+    knopf.click();
+    return true;
+  };
+  const taste = e.key.toLowerCase();
+  let ok = false;
+  if (/^[1-6]$/.test(taste)) ok = klick(document.querySelectorAll('#hand .karte-knopf')[Number(taste) - 1]);
+  else if (taste === 'w') ok = klick(document.querySelector('#ansage:not([hidden]) .brett.weiter'));
+  else if (taste === 'k') ok = klick(document.querySelector('#kontra-leiste .kontra-knopf')) || klick([...document.querySelectorAll('#ansage:not([hidden]) .brett:not(.weiter)')].find((b) => /!$/.test(b.textContent)));
+  else if (taste === 'l') ok = klick($('zeige-letzten'));
+  else if (taste === 'v') ok = klick($('zeige-verlauf'));
+  else if (taste === 'n') ok = klick(document.getElementById('naechste-runde'));
+  else if (taste === 's') {
+    $('spruch-menue').open = true;
+    (chatAktiv() && !$('chat-eingabe').closest('[hidden]') ? $('chat-eingabe') : $('spruch-liste').querySelector('button'))?.focus();
+    ok = true;
+  }
+  if (ok) e.preventDefault();
+}
+
+// Klänge aus dem Unterschied zur letzten Ansicht: So klingt es beim Gastgeber, am gemeinsamen
+// Gerät und bei Gästen gleich, und ein bloßes Neuzeichnen (z. B. Anzeige-Optionen) bleibt still.
+export function playSounds(view, viewer) {
+  const prev = state.klangVorher;
+  const now = {
+    runde: `${view.dealer}|${view.einwuerfe}|${view.bobblLost.join()}|${view.scores.join()}`,
+    phase: view.phase,
+    calls: JSON.stringify(view.calls),
+    karten: view.trick.length + view.vor.length + 4 * (view.tricks[0] + view.tricks[1]),
+    kontra: view.kontra.stufe,
+  };
+  state.klangVorher = now;
+  // Neue Runde ausgeteilt
+  if (view.phase === 'ansage' && view.ansage.done === 0 && view.calls.every((c) => c === null)
+    && (!prev || prev.runde !== now.runde || prev.phase !== 'ansage')) {
+    return 'neue-runde'; // Klang und Bild kommen vom Austeilen (startGeben)
+  }
+  if (!prev) return;
+  if (now.calls !== prev.calls && prev.phase === 'ansage') {
+    // Nur ein angesagtes Spiel klingt, „weiter“ bleibt still.
+    const neu = view.calls.some((c, i) => c && c !== 'weiter' && JSON.stringify(c) !== JSON.stringify(JSON.parse(prev.calls)[i]));
+    if (neu) Klang.play('ansage');
+  }
+  if (now.kontra > prev.kontra) Klang.play('klopfen');
+  if (now.karten > prev.karten) Klang.play('karte');
+  if (view.phase === 'fertig' && prev.phase !== 'fertig' && view.result) {
+    const res = view.result;
+    const humanTeams = new Set(state.localTypes.map((t, i) => (t === 'human' ? i % 2 : null)).filter((t) => t !== null));
+    const neutral = state.mode === 'local' && humanTeams.size > 1;
+    if (res.ungewertet) return;
+    // Nach dem Einsammeln des letzten Stichs klingt das Ergebnis.
+    // Per Zeitgeber statt im Voraus eingeplant: Aufstehen oder neues Austeilen bricht ihn ab.
+    const name = neutral || res.winner === viewer % 2 ? 'sieg' : 'nein';
+    clearTimeout(state.ergebnisKlang);
+    state.ergebnisKlang = setTimeout(() => Klang.play(name), SWEEP_DELAY_MS + 300);
+  }
+}
+
+// ---------- Austeilen sichtbar machen ----------
+// Der Geber teilt reihum ab der Vorhand aus, zweimal je drei Karten. Jede Karte fliegt vom Geber
+// zum Platz (bzw. in die eigene Hand) und erscheint dort erst bei der Ankunft. Solange ausgeteilt
+// wird, warten Bots und die Ansage. Bei „Bewegung reduzieren“ entfällt die Animation.
+export const GEBEN = { pakete: 2, proPaket: 3, kartenAbstand: 150, paketAbstand: 560, flug: 420, mischen: 750 };
+
+export function stopGeben() {
+  clearTimeout(state.ergebnisKlang);
+  if (state.geben) for (const t of state.geben.timers) clearTimeout(t);
+  state.geben = null;
+  document.querySelectorAll('.flug-karte').forEach((n) => n.remove());
+}
+
+export function startGeben(view, viewer) {
+  stopGeben();
+  // Eine echte neue Runde kommt nie schneller als das Austeilen selbst. Kommt sie doch
+  // (fehlerhafter oder böswilliger Gastgeber), ohne Animation und Klang weiterzeichnen.
+  const jetzt = performance.now();
+  const zuSchnell = jetzt - (state.gebenStart ?? -1e9) < 2500;
+  state.gebenStart = jetzt;
+  if (zuSchnell) return;
+  if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    Klang.play('mischen');
+    return;
+  }
+  const g = { viewer: viewer ?? 0, dealt: [0, 0, 0, 0], timers: [] };
+  state.geben = g;
+  // Am gemeinsamen Gerät erst austeilen, dann das Gerät weitergeben (Sichtschutz danach).
+  if (state.mode === 'local') $('cover').hidden = true;
+  Klang.play('mischen');
+  const order = [1, 2, 3, 4].map((i) => (view.dealer + i) % 4);
+  let t = GEBEN.mischen;
+  for (let p = 0; p < GEBEN.pakete; p++) {
+    for (const seat of order) {
+      for (let i = 0; i < GEBEN.proPaket; i++) {
+        g.timers.push(setTimeout(() => flyCard(g, view.dealer, seat), t + i * GEBEN.kartenAbstand));
+      }
+      t += GEBEN.paketAbstand;
+    }
+  }
+  g.timers.push(setTimeout(() => {
+    if (state.geben !== g) return;
+    state.geben = null;
+    if (state.mode === 'guest') rerender();
+    else refresh(); // zeichnet neu, zeigt ggf. den Sichtschutz und startet die Bots
+  }, t + GEBEN.flug + 150));
+}
+
+export function flyCard(g, from, to) {
+  if (state.geben !== g) return;
+  if (state.screen !== 'tisch') { g.dealt[to]++; return; } // Tisch nicht sichtbar: still weiterzählen
+  const center = (node) => {
+    const r = node.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+  const seatBox = (seat) => $(`platz-${rel(seat, g.viewer)}`);
+  const src = seatBox(from).querySelector('.deckel') ?? seatBox(from);
+  const k = rel(to, g.viewer);
+  const dst = k === 0 ? $('hand') : (seatBox(to).querySelector('.ruecken') ?? seatBox(to));
+  const a = center(src);
+  const b = center(dst);
+  const fly = el('div', 'flug-karte');
+  fly.append(cardFace(null));
+  fly.style.left = `${a.x}px`;
+  fly.style.top = `${a.y}px`;
+  document.body.append(fly);
+  Klang.play('austeilen');
+  const dreh = (Math.random() - 0.5) * 30;
+  const anim = fly.animate([
+    { transform: 'translate(-50%, -50%) rotate(0deg) scale(0.9)' },
+    { transform: `translate(calc(-50% + ${b.x - a.x}px), calc(-50% + ${b.y - a.y}px)) rotate(${dreh + 360}deg) scale(1)` },
+  ], { duration: GEBEN.flug, easing: 'cubic-bezier(0.25, 0.6, 0.3, 1)' });
+  anim.onfinish = () => {
+    fly.remove();
+    if (state.geben !== g) return;
+    g.dealt[to]++;
+    rerender();
+  };
+}
+
+export function renderSeat(view, seat, k, viewer) {
+  const box = $(`platz-${k}`);
+  box.replaceChildren();
+  box.classList.toggle('dran', view.turn === seat && view.phase !== 'fertig');
+
+  const deckel = el('div', 'deckel');
+  deckel.append(el('span', 'deckel-name', view.names[seat]));
+  const sub = k === 0 ? (state.mode === 'local' && humanCount() > 1 ? 'am Zug' : 'du') : k === 2 ? 'Partner' : 'Gegner';
+  const zuschauer = view.seat === null && state.mode === 'guest';
+  if (!(k === 0 && state.mode === 'local' && humanCount() > 1) && !zuschauer) deckel.append(el('span', 'deckel-zeile', sub));
+  if (view.dealer === seat) deckel.append(el('span', 'rolle geber', 'gibt'));
+  // Kontra-Stufen, die dieser Platz gesagt hat (z. B. „Kontra · Hirsch“)
+  const kw = view.phase !== 'ansage' ? view.kontra.wer.map((x, i) => (x === seat ? KONTRA_NAME[i + 1] : null)).filter(Boolean) : [];
+  const kText = kw.length ? ` · ${kw.join(' · ')}` : '';
+  if (view.contract && view.phase !== 'ansage') {
+    if (view.contract.seat === seat) deckel.append(el('span', 'rolle', `spielt ${view.contract.pflicht ? 'Pflicht-' : ''}${contractName(view.contract)}${kText}`));
+    else if ((view.contract.seat + 2) % 4 === seat) deckel.append(el('span', 'rolle', `spielt mit${kText}`));
+    else if (kw.length) deckel.append(el('span', 'rolle kontra', kw.join(' · ')));
+  }
+  box.append(deckel);
+
+  if (k !== 0) {
+    const backs = el('div', 'ruecken');
+    const n = state.geben ? Math.min(view.handCounts[seat], state.geben.dealt[seat]) : view.handCounts[seat];
+    for (let i = 0; i < n; i++) backs.append(cardFace(null));
+    backs.setAttribute('aria-label', `${view.names[seat]}: ${view.handCounts[seat]} Karten`);
+    box.append(backs);
+  }
+
+  // Ein Spruch am Tisch verdrängt für kurze Zeit die übrigen Sprechblasen.
+  const spruch = state.sprueche[seat];
+  if (spruch) {
+    box.append(el('span', 'sprechblase spruch', spruch.text ?? spruchText(spruch.id)));
+    return;
+  }
+  // Sprechblase während der Ansage
+  if (view.phase === 'ansage' && view.calls) {
+    const c = view.calls[seat];
+    if (c === 'weiter') box.append(el('span', 'sprechblase weiter', 'Weiter!'));
+    else if (c) box.append(el('span', 'sprechblase spiel', `${announceName(c.game, c.level)}!`));
+  }
+  // Während eine Antwort auf Kontra aussteht, ruft der Platz, der zuletzt gedoppelt hat.
+  const kv = view.kontra;
+  if (view.phase === 'spiel' && kv.frage?.art === 'antwort' && kv.wer[kv.wer.length - 1] === seat) {
+    box.append(el('span', 'sprechblase spiel', `${KONTRA_NAME[kv.stufe]}!`));
+  }
+}
+
+export function renderStich(view, viewer) {
+  const box = $('stich');
+  $('zeige-letzten').disabled = !view.lastTrick;
+  // Knopf „letzter Stich“ bei laufendem Stich: kurz den letzten Stich in die Mitte legen.
+  // Sobald im laufenden Stich eine Karte dazukommt, endet das Zeigen.
+  if (state.peekLast && view.trick.length + view.vor.length !== state.peekLaenge) state.peekLast = false;
+  if (state.peekLast && view.lastTrick && view.trick.length) {
+    box.replaceChildren();
+    box.classList.remove('einsammeln', 'eingesammelt');
+    box.classList.add('zeigen');
+    for (const p of view.lastTrick.plays) {
+      const slot = el('div', `stich-karte pos-${rel(p.seat, viewer)}`);
+      if (p.seat === view.lastTrick.winner) slot.classList.add('sieger');
+      slot.append(cardFace(p.id, { eck: state.opt.eck }));
+      slot.setAttribute('aria-label', `${view.names[p.seat]}: ${cardLabel(p.id)}`);
+      box.append(slot);
+    }
+    return;
+  }
+  if (state.peekLast || view.trick.length) box.classList.remove('zeigen');
+  state.peekLast = false;
+  const showingLast = view.trick.length === 0 && !!view.lastTrick && view.phase !== 'ansage';
+  // Vorgeworfene Karten liegen schon offen am Platz ihres Spielers.
+  const plays = view.trick.length ? [...view.trick, ...view.vor] : showingLast ? view.lastTrick.plays : [];
+  const vorSeats = new Set(view.vor.map((p) => p.seat));
+  const key = plays.map((p) => p.id).join(',');
+
+  box.replaceChildren();
+  box.classList.remove('einsammeln', 'eingesammelt');
+  for (const p of plays) {
+    const k = rel(p.seat, viewer);
+    const slot = el('div', `stich-karte pos-${k}`);
+    if (!ani.seen.has(p.id)) slot.classList.add('neu');
+    if (view.trick.length && vorSeats.has(p.seat)) slot.classList.add('vorgeworfen');
+    if (showingLast && p.seat === view.lastTrick.winner) slot.classList.add('sieger');
+    slot.append(cardFace(p.id, { eck: state.opt.eck }));
+    slot.setAttribute('aria-label', `${view.names[p.seat]}: ${cardLabel(p.id)}`);
+    box.append(slot);
+  }
+  ani.seen = new Set(plays.map((p) => p.id));
+
+  $('zeige-letzten').disabled = !view.lastTrick;
+  if (showingLast) {
+    box.dataset.zu = String(rel(view.lastTrick.winner, viewer));
+    if (ani.swept === key) {
+      box.classList.add('eingesammelt');
+    } else if (ani.sweepKey !== key) {
+      clearTimeout(ani.timer);
+      ani.sweepKey = key;
+      ani.timer = setTimeout(() => {
+        ani.swept = key;
+        $('stich').classList.add('einsammeln');
+        Klang.play('stich');
+      }, SWEEP_DELAY_MS);
+    }
+  } else {
+    clearTimeout(ani.timer);
+    ani.sweepKey = null;
+  }
+}
+
+export function trickPoints(plays) {
+  return plays.reduce((sum, p) => sum + POINTS[parseCard(p.id).r], 0);
+}
+
+export function renderStatus(view, viewer, showHand) {
+  if (state.mode === 'guest' && state.guestLost) {
+    return setStatus('Verbindung zum Gastgeber verloren – die Partie ist für dich unterbrochen.');
+  }
+  const names = view.names;
+  const mine = showHand && view.turn !== null && view.turn === view.seat;
+  if (state.geben && view.phase === 'ansage') return setStatus(sag.gibtAus(names[view.dealer]));
+  if (view.phase === 'ansage') {
+    if (mine) return setStatus(''); // die Ansage-Tafel in der Mitte fragt selbst
+    if (view.ansage.pflichtWahl !== null) {
+      return setStatus(sag.mussWaehlen(names[view.turn]));
+    }
+    const ann = view.ansage?.ann;
+    const ein = einwurfFaktor(view);
+    const neu = view.einwuerfe > 0 && !ann ? `${sag.eingeworfen(ein)} ` : '';
+    const prefix = ann ? `${sag.hoechste(announceName(ann.game, ann.level), names[ann.seat])} ` : neu;
+    return setStatus(`${prefix}${sag.ueberlegt(names[view.turn])}`);
+  }
+  if (view.phase === 'spiel' && view.kontra.frage) {
+    if (mine) return setStatus('');
+    const k = view.kontra;
+    const next = KONTRA_NAME[k.stufe + 1];
+    const prefix = k.stufe ? `${names[k.wer[k.stufe - 1]]} sagt ${KONTRA_NAME[k.stufe]}! ` : '';
+    return setStatus(`${prefix}${sag.ueberlegtStufe(names[k.frage.seat], next)}`);
+  }
+  if (view.phase === 'spiel') {
+    // Pflichtspiel: vor der ersten Karte sagen, wer es spielen muss und warum.
+    if (view.contract?.pflicht && !view.lastTrick && view.trick.length === 0) {
+      const p = view.contract.seat === view.seat && showHand ? sag.pflichtDu() : sag.pflichtName(names[view.contract.seat]);
+      return setStatus(`${p}${mine ? ` ${sag.duSpielstAus()}` : ''}`, mine);
+    }
+    if (view.trick.length === 0 && view.lastTrick) {
+      const w = view.lastTrick.winner;
+      const pts = trickPoints(view.lastTrick.plays);
+      const who = w === view.seat ? sag.duStichst(pts) : sag.nameSticht(names[w], pts);
+      return setStatus(`${who}${mine ? ` ${sag.duSpielstAus()}` : ''}`, mine);
+    }
+    if (mine) return setStatus(view.trick.length ? sag.duBistDran() : sag.duSpielstAus(), true);
+    return setStatus(view.trick.length ? sag.nameIstDran(names[view.turn]) : sag.nameSpieltAus(names[view.turn]));
+  }
+  return setStatus('');
+}
+
+export function einwurfFaktor(view) {
+  return view.rules.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
+}
+
+// Beim Zeigen auf einen Ansage-Knopf die Trümpfe dieses Spiels in der eigenen Hand hervorheben.
+export function trumpfVorschau(knopf, g) {
+  const an = () => {
+    for (const k of document.querySelectorAll('#hand .karte-knopf')) {
+      k.classList.toggle('vorschau', isTrump(parseCard(k.dataset.karte), g));
+    }
+  };
+  const aus = () => document.querySelectorAll('#hand .karte-knopf.vorschau').forEach((k) => k.classList.remove('vorschau'));
+  knopf.addEventListener('pointerenter', an);
+  knopf.addEventListener('focus', an);
+  knopf.addEventListener('pointerleave', aus);
+  knopf.addEventListener('blur', aus);
+  knopf.addEventListener('click', aus);
+}
+
+export function renderAnsage(view, showHand) {
+  const box = $('ansage');
+  box.replaceChildren();
+  box.classList.remove('im-spiel');
+  renderKontraKnopf(view, showHand);
+  const kFrage = showHand && view.phase === 'spiel' && view.kontra.frage && view.kontra.frage.seat === view.seat;
+  if (kFrage) return renderKontraFrage(view, box);
+  const myTurn = showHand && !state.geben && view.phase === 'ansage' && view.seat !== null && view.seat === view.turn;
+  box.hidden = !myTurn;
+  if (!myTurn) return;
+  const r = view.rules;
+  const cur = view.ansage.ann;
+  const curRank = cur ? announceRank(r, cur.game, cur.level) : -1;
+  // Freies Pflichtspiel: Wer den Eichel-Ober hat, muss ansagen; „Weiter“ gibt es nicht.
+  const muss = view.ansage.pflichtWahl === view.seat;
+  box.append(el('p', 'ansage-frage', muss
+    ? sag.mussAnsagen()
+    : cur
+      ? sag.gehstDrueber(view.names[cur.seat], announceName(cur.game, cur.level))
+      : sag.wasSpielst()));
+  if (view.einwuerfe > 0 && !cur && !muss) {
+    const ein = einwurfFaktor(view);
+    box.append(el('p', 'kreide-klein ansage-hinweis', sag.eingeworfen(ein)));
+  }
+  // Stärkste Spiele zuerst
+  const games = GAMES.filter((g) => r.games[g].enabled).sort((a, b) => r.order.indexOf(b) - r.order.indexOf(a));
+  const higher = el('details', 'ansage-mehr');
+  higher.open = state.ansageMehrOpen;
+  higher.addEventListener('toggle', () => { state.ansageMehrOpen = higher.open; });
+  higher.append(el('summary', '', 'Schneider oder Schwarz ansagen …'));
+  for (let level = 0; level <= 2; level++) {
+    if (level === 1 && !r.schneider.enabled) continue;
+    if (level === 2 && !r.schwarz.enabled) continue;
+    const row = el('div', 'ansage-reihe');
+    for (const g of games) {
+      if (announceRank(r, g, level) <= curRank) continue;
+      const knopf = button('brett', announceName(g, level), () => sendAction({ type: 'ansage', game: g, level }));
+      trumpfVorschau(knopf, g);
+      if (state.tipp?.art === 'ansage' && state.tipp.game === g && state.tipp.level === level) {
+        knopf.classList.add('tipp');
+        if (level > 0) higher.open = true;
+      }
+      row.append(knopf);
+    }
+    if (!row.childElementCount) continue;
+    if (level === 0) box.append(row);
+    else higher.append(row);
+    // Hilfe bei der Wahl: wie viele Trümpfe die eigene Hand im jeweiligen Spiel hätte.
+    if (level === 0 && view.hand) {
+      const zahl = (g) => view.hand.filter((c) => isTrump(c, g)).length;
+      const text = games.filter((g) => announceRank(r, g, 0) > curRank)
+        .map((g) => `${GAME_NAME[g]} ${zahl(g)}`).join(' · ');
+      if (text) box.append(el('p', 'kreide-klein ansage-hinweis', `Deine Trümpfe: ${text} (Knopf berühren zeigt sie)`));
+    }
+  }
+  if (higher.childElementCount > 1) {
+    // Bei nur Schneider/Schwarz-Möglichkeiten gleich aufklappen
+    if (!box.querySelector('.ansage-reihe')) higher.open = true;
+    box.append(higher);
+  }
+  if (muss) return;
+  const last = el('div', 'ansage-reihe');
+  const weiter = button('brett weiter', 'Weiter', () => sendAction({ type: 'ansage', game: null, level: 0 }));
+  if (state.tipp?.art === 'ansage' && state.tipp.game === null) weiter.classList.add('tipp');
+  last.append(weiter);
+  box.append(last);
+  // Hält ein Gegner die höchste Ansage, kurz sagen, wann Kontra möglich ist: erst wenn die Ansage steht.
+  if (r.kontra.enabled && cur && cur.seat % 2 !== view.seat % 2) {
+    const wann = {
+      'erste-karte': 'vor der ersten Karte wirst du gefragt',
+      'eigene-karte': 'bis zu deiner ersten Karte mit dem Kontra-Knopf',
+      'erster-stich': 'während des ersten Stichs mit dem Kontra-Knopf',
+    }[r.kontra.bis];
+    box.append(el('p', 'kreide-klein ansage-hinweis', `Kontra geht erst, wenn die Ansage steht – ${wann}.`));
+  }
+}
+
+// Offene Kontra-Frage an mich: nächste Stufe sagen oder „Gut“.
+export function renderKontraFrage(view, box) {
+  const k = view.kontra;
+  const c = view.contract;
+  const next = k.stufe + 1;
+  const frage = k.stufe === 0
+    ? sag.gibstKontra(view.names[c.seat], `${c.pflicht ? 'Pflicht-' : ''}${contractName(c)}`)
+    : sag.sagstDu(view.names[k.wer[k.stufe - 1]], KONTRA_NAME[k.stufe], KONTRA_NAME[next]);
+  box.append(el('p', 'ansage-frage', frage));
+  // Gesamtfaktor samt Einwurf, damit die Zahl zur Abrechnung passt.
+  const r = view.rules;
+  const ein = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
+  if (k.stufe || ein > 1) box.append(el('p', 'kreide-klein ansage-hinweis', `Das Spiel zählt jetzt ${ein * 2 ** k.stufe}-fach, mit ${KONTRA_NAME[next]} ${ein * 2 ** next}-fach.`));
+  const row = el('div', 'ansage-reihe');
+  const ja = view.kontra.darf ? button('brett', `${KONTRA_NAME[next]}!`, () => sendAction({ type: 'kontra' })) : null;
+  const nein = button('brett weiter', sag.keinKontra(), () => sendAction({ type: 'gut' }));
+  if (state.tipp?.art === 'kontra') (state.tipp.ja && ja ? ja : nein).classList.add('tipp');
+  if (ja) row.append(ja);
+  row.append(nein);
+  box.append(row);
+  box.classList.add('im-spiel'); // am unteren Tischrand, damit der Stich sichtbar bleibt
+  box.hidden = false;
+}
+
+// Kontra ohne Frage: im erlaubten Zeitraum jederzeit, solange keine Frage offen ist.
+// Am gemeinsamen Gerät bekommen auch die anderen Menschen am Tisch einen eigenen Knopf
+// (mit Namen), damit sie Kontra geben können, ohne am Zug zu sein.
+export function renderKontraKnopf(view, showHand) {
+  const bar = $('kontra-leiste');
+  bar.replaceChildren();
+  const k = view.kontra;
+  if (view.phase !== 'spiel' || k.frage) return;
+  if (showHand && k.darf > 0) {
+    bar.append(button('brett kontra-knopf', `${KONTRA_NAME[k.darf]}!`, () => sendAction({ type: 'kontra' })));
+  }
+}
+
+export function renderHand(view, showHand) {
+  const hand = $('hand');
+  hand.replaceChildren();
+  if (!showHand || !view.hand) {
+    const text = state.mode === 'local' ? 'Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.'
+      : view.seat === null ? 'Du schaust zu.' : '';
+    hand.append(el('p', 'hand-leer', text));
+    return;
+  }
+  const legal = new Set(view.legal);
+  const myTurnPlay = view.phase === 'spiel' && view.turn === view.seat && !view.kontra.frage;
+  // Vorwerfen: Wer noch nicht dran ist, darf nach der ersten Karte im Stich schon legen.
+  const vorLegal = new Set(myTurnPlay ? [] : view.vorLegal);
+  const game = view.contract?.game;
+  // Vor dem Spiel nach Muck-Art sortieren (Ober, Unter, Herz vorn), sonst nach dem stärksten Spiel.
+  const r = view.rules;
+  const preview = r.games.muck.enabled ? 'muck' : r.order[r.order.length - 1];
+  let cards = view.phase === 'ansage' ? sortHand(view.hand, preview) : view.hand;
+  if (state.geben) cards = cards.slice(0, state.geben.dealt[view.seat]); // erst angekommene Karten zeigen
+  for (const c of cards) {
+    const id = c.s + c.r;
+    const ok = myTurnPlay && legal.has(id);
+    const vor = vorLegal.has(id);
+    const b = button('karte-knopf');
+    b.dataset.karte = id;
+    b.append(cardFace(id, { eck: state.opt.eck }));
+    b.setAttribute('aria-label', cardLabel(id) + (ok ? ' – ausspielen' : vor ? ' – vorwerfen' : ''));
+    if (ok) b.classList.add('erlaubt');
+    if (ok && state.tipp?.art === 'karte' && state.tipp.id === id) b.classList.add('tipp');
+    else if (vor) b.classList.add('vorwurf');
+    else if (myTurnPlay || vorLegal.size) b.classList.add('gesperrt');
+    if (state.opt.trumpf && game && view.phase !== 'ansage' && isTrump(c, game)) b.classList.add('trumpf');
+    b.disabled = !ok && !vor && !myTurnPlay;
+    if (ok) b.addEventListener('click', () => sendAction({ type: 'karte', id }));
+    else if (vor) b.addEventListener('click', () => sendAction({ type: 'vor', id }));
+    else if (myTurnPlay) {
+      // Gesperrte Karte: Antippen erklärt kurz in der Statuszeile, warum. Ohne Ton, ohne Fenster.
+      b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => setStatus(warumGesperrt(view)));
+    }
+    hand.append(b);
+  }
+}
+
+export function warumGesperrt(view) {
+  const led = view.trick[0] ? parseCard(view.trick[0].id) : null;
+  const game = view.contract?.game;
+  if (!led || !game) return 'Diese Karte darf jetzt nicht gespielt werden.';
+  const farbe = followSuit(led, game);
+  if (farbe === 'T') return 'Trumpf ist ausgespielt – du musst Trumpf zugeben.';
+  const truempfe = { muck: 'Ober und Unter', wenz: 'Unter', geier: 'Ober' }[game];
+  return `${SUIT_NAME[farbe]} ist ausgespielt – du musst ${SUIT_NAME[farbe]} zugeben (${truempfe} sind Trumpf, nicht ${SUIT_NAME[farbe]}).`;
+}
+
+// Strichliste wie am Stammtisch: je fünf Striche ein Bündel.
+export function tally(n) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.classList.add('strichliste');
+  const shown = Math.min(n, 60);
+  const groups = Math.ceil(shown / 5);
+  const width = Math.max(1, groups * 30);
+  svg.setAttribute('viewBox', `0 0 ${width} 26`);
+  svg.setAttribute('width', String(width));
+  svg.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < shown; i++) {
+    const g = Math.floor(i / 5);
+    const j = i % 5;
+    const line = document.createElementNS(NS, 'line');
+    const x0 = g * 30 + 3;
+    if (j < 4) {
+      const x = x0 + j * 5 + ((i * 7) % 3) * 0.4;
+      line.setAttribute('x1', String(x));
+      line.setAttribute('x2', String(x + 0.8));
+      line.setAttribute('y1', '3');
+      line.setAttribute('y2', '23');
+    } else {
+      line.setAttribute('x1', String(x0 - 2));
+      line.setAttribute('x2', String(x0 + 19));
+      line.setAttribute('y1', '20');
+      line.setAttribute('y2', '6');
+    }
+    svg.append(line);
+  }
+  return svg;
+}
+
+export function renderStand(view, viewer) {
+  const box = $('stand');
+  box.replaceChildren();
+  const r = view.rules;
+  box.append(el('h2', 'stand-titel', `Bobbl bis ${r.bobbl}`));
+  const myTeam = viewer % 2;
+  for (const t of [myTeam, 1 - myTeam]) {
+    const pair = el('div', 'stand-paar');
+    pair.append(el('span', 'stand-zahl', String(view.scores[t])));
+    pair.append(el('div', `stand-namen${t === myTeam ? ' wir' : ''}`, pairNames(t, view.names)));
+    pair.append(tally(view.scores[t]));
+    const b = el('div', 'stand-bobbl');
+    b.append(begriff('Bobbl', 'bobbl'), ': ');
+    if (view.bobblLost[t] === 0) b.append('–');
+    // Bis 8 Bobbl als Kugeln, darüber eine Kugel mit Anzahl (sonst liest man 12 Kugeln + „13“ als 25).
+    if (view.bobblLost[t] <= 8) {
+      for (let i = 0; i < view.bobblLost[t]; i++) b.append(el('span', 'bobbl-kugel'));
+    } else {
+      b.append(el('span', 'bobbl-kugel'), ` × ${view.bobblLost[t]}`);
+    }
+    pair.append(b);
+    if (r.haenger) {
+      const h = el('div', 'stand-bobbl');
+      h.append(begriff('Hänger', 'haenger'), `: ${view.haengerLost[t] || '–'}`);
+      if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl)`);
+      pair.append(h);
+    }
+    box.append(pair);
+  }
+  const geld = geldStand(view, myTeam);
+  if (geld !== null) {
+    const text = geld === 0 ? 'Geld: ausgeglichen'
+      : geld > 0 ? `Geld: ${pairNames(1 - myTeam, view.names)} zahlen ${euro(geld)}`
+        : `Geld: ${pairNames(myTeam, view.names)} zahlen ${euro(-geld)}`;
+    box.append(el('div', 'stand-geld', text));
+  }
+
+  const spiel = el('div', 'stand-spiel');
+  const mult = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
+  if (view.phase === 'ansage') {
+    spiel.append('Ansage läuft');
+    if (view.einwuerfe > 0) spiel.append(el('div', '', `Eingeworfen: ${view.einwuerfe}×${mult > 1 ? ` – zählt ${mult}\u2011fach` : ''}`));
+  } else if (view.contract) {
+    spiel.append(el('strong', '', `${view.contract.pflicht ? 'Pflicht-' : ''}${contractName(view.contract)}`));
+    spiel.append(` – ${pairNames(view.contract.seat % 2, view.names)}`);
+    if (mult > 1) spiel.append(el('div', '', `zählt ${mult}\u2011fach`));
+    if (view.kontra.stufe) spiel.append(el('div', 'stand-kontra', `${KONTRA_NAME[view.kontra.stufe]} – ×${2 ** view.kontra.stufe}`));
+    spiel.append(el('div', '', `Stiche ${view.tricks[myTeam]} : ${view.tricks[1 - myTeam]}`));
+  }
+  box.append(spiel);
+
+  const regeln = el('details', 'stand-regeln');
+  regeln.append(el('summary', '', 'Hausregeln'));
+  const ul = el('ul');
+  for (const line of rulesSummary(r)) ul.append(el('li', '', line));
+  regeln.append(ul);
+  box.append(regeln);
+}
+
+export function renderLog(view) {
+  $('zeige-plaetze').hidden = state.mode !== 'host';
+  const log = $('log');
+  log.replaceChildren();
+  for (const h of view.history.slice().reverse()) {
+    log.append(el('p', h.type === 'ergebnis' ? 'ergebnis' : '', h.text));
+  }
+  log.hidden = !state.logOpen;
+}
+
+export function renderResult(view, viewer) {
+  const wrap = $('result');
+  const box = $('result-tafel');
+  box.replaceChildren();
+  const done = view.phase === 'fertig' && view.result;
+  if (!done) {
+    wrap.hidden = true;
+    return;
+  }
+  const wasHidden = wrap.hidden;
+  wrap.hidden = false;
+  const res = view.result;
+  const r = view.rules;
+  const names = view.names;
+  const myTeam = viewer % 2;
+  // Sitzen Menschen aus beiden Paaren am selben Gerät, gibt es kein „wir“.
+  const humanTeams = new Set(state.localTypes.map((t, i) => (t === 'human' ? i % 2 : null)).filter((t) => t !== null));
+  const neutral = (state.mode === 'local' && humanTeams.size > 1) || view.seat === null;
+  const weWon = res.winner === myTeam;
+  const declName = announceName(res.game, res.level);
+  const d = res.declarerTeam;
+
+  let title = neutral ? sag.paarGewinnt(pairNames(res.winner, names)) : weWon ? sag.gewonnen() : sag.verloren();
+  if (res.ungewertet) title = '60:60 – nicht gewertet';
+  const h = el('h2', neutral || weWon || res.ungewertet ? 'gewonnen' : '', title);
+  h.id = 'result-titel';
+  box.append(h);
+  // Warum gewonnen oder verloren, wo es nicht offensichtlich ist.
+  const kontraGanz = res.kontraStufe > 0 && r.kontra.uebernimmt === 'ganz' && res.level > 0;
+  let why = '';
+  if (res.ungewertet) why = ' – beim Pflichtspiel zählt das nicht';
+  else if (kontraGanz) {
+    // „Kontra übernimmt“ ganz: Das Kontra-Paar musste das angesagte Ziel selbst schaffen.
+    if (res.level === 2) why = res.declarerWins ? ' – nach Kontra reicht ihnen ein Stich' : ' – nach Kontra ohne einen Stich';
+    else why = res.declarerWins ? ' – nach Kontra reichen ihnen mehr als 30 Augen' : ' – nach Kontra höchstens 30 Augen';
+  } else if (!res.declarerWins) {
+    if (res.level === 2) why = ' – die Gegner haben mindestens einen Stich gemacht';
+    else if (res.level === 1) {
+      why = res.pflicht && r.pflicht.gleichstand === 'spieler'
+        ? ' – die Gegner haben 30 Augen oder mehr (Muss-Spiel: höchstens 29)'
+        : ' – die Gegner haben mehr als 30 Augen';
+    }
+    else if (res.points[d] === 60) why = ' – 60 Augen reichen nicht';
+    else {
+      const reicht60 = res.kontraStufe > 0 || (res.pflicht && r.pflicht.gleichstand === 'spieler');
+      why = ` – nötig ${reicht60 ? 'waren 60' : 'waren 61'} Augen`;
+    }
+  } else if (res.level === 0 && res.points[d] === 60) {
+    why = res.kontraStufe ? ' – nach Kontra reichen 60 Augen' : ' – beim Muss-Spiel reichen 60 Augen';
+  }
+  const ausgang = res.ungewertet ? '60:60' : res.declarerWins ? 'gewonnen' : 'verloren';
+  box.append(el('p', '', `${pairNames(d, names)} spielten ${res.pflicht ? 'Pflicht-' : ''}${declName}: ${ausgang}${why}.`));
+  const order = neutral ? [0, 1] : [myTeam, 1 - myTeam];
+  for (const t of order) {
+    const zeile = el('p', 'abrechnung-paar', `${pairNames(t, names)}: ${res.points[t]} `);
+    zeile.append(begriff('Augen', 'augen'), `, ${res.tricks[t]} ${res.tricks[t] === 1 ? 'Stich' : 'Stiche'}`);
+    box.append(zeile);
+  }
+
+  const table = el('table', 'abrechnung-zeilen');
+  const row = (a, b, cls, schluessel) => {
+    const tr = el('tr', cls);
+    const zelle = el('td', '', schluessel ? undefined : a);
+    if (schluessel) zelle.append(begriff(a, schluessel));
+    tr.append(zelle, el('td', '', b));
+    table.append(tr);
+  };
+  // Reihenfolge wie gerechnet: Wert aus der Tabelle × Einwurf × Kontra
+  if (res.ungewertet) {
+    row('Pflichtspiel 60:60', '0', 'summe');
+    box.append(table);
+    return renderResultEnd(box, res, names, wasHidden);
+  }
+  if (res.einPunkt) row(`Pflicht-${declName}`, '1');
+  else {
+    const erreicht = res.erreicht > res.wertAngesagt ? `, ${LEVEL_NAME[res.erreicht]} erreicht` : '';
+    const wer = res.winner === d ? '' : 'Gegner: ';
+    row(`${wer}Wert ${announceName(res.game, res.wertAngesagt)}${erreicht}`, String(res.basis));
+  }
+  if (res.einwurfMult > 1) row('verdoppelt nach Einwurf', `× ${res.einwurfMult}`, '', 'einwurf');
+  if (res.kontraStufe) {
+    row(KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', '), `× ${2 ** res.kontraStufe}`, '', 'kontra');
+  }
+  row(`für ${pairNames(res.winner, names)}`, String(res.value), 'summe');
+  box.append(table);
+  // Wie weit ist es noch bis zum Bobbl? Eine knappe Zeile, nur solange keiner voll ist.
+  if (!res.bobblEnded) {
+    const vorn = view.scores[0] >= view.scores[1] ? 0 : 1;
+    const rest = r.bobbl - view.scores[vorn];
+    if (view.scores[vorn] > 0) {
+      const zeile = el('p', 'abrechnung-paar', `${pairNames(vorn, names)} fehlen noch ${rest} bis zum `);
+      zeile.append(begriff('Bobbl', 'bobbl'), '.');
+      box.append(zeile);
+    }
+  }
+  renderResultEnd(box, res, names, wasHidden);
+}
+
+export function renderResultEnd(box, res, names, wasHidden) {
+  if (res.bobblEnded) {
+    let text = `Bobbl voll! ${pairNames(1 - res.winner, names)} bekommen den Bobbl.`;
+    const view = state.mode === 'guest' ? state.guestView : state.game?.view(null);
+    if (res.haengerEnded) text += ` Damit haben ${pairNames(res.winner, names)} den Hänger gewonnen.`;
+    else if (view?.rules.haenger && view.haengerBobbl[0] === 1 && view.haengerBobbl[1] === 1) text += ' Es geht in den Hänger!';
+    box.append(el('p', 'bobbl-meldung', text));
+  }
+
+  if (state.mode !== 'guest') {
+    const next = button('brett', sag.naechsteRunde(), nextRound);
+    next.id = 'naechste-runde';
+    box.append(next);
+    if (wasHidden) setTimeout(() => { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }, 1600);
+  } else {
+    box.append(el('p', 'kreide-klein', state.guestLost ? 'Die Verbindung zum Gastgeber ist getrennt.' : 'Der Gastgeber gibt gleich neu.'));
+  }
+}

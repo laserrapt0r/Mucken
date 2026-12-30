@@ -1,0 +1,133 @@
+// Gemeinsame Grundlage der Oberfläche: Zustand, Speicher, DOM-Hilfen. Alle Texte über textContent (kein innerHTML).
+import { announceName } from './engine.js';
+import { Host } from './net.js';
+import { refreshSeatingScreen, setMode } from './ui-besetzen.js';
+import { gespeichertePartie, refresh } from './ui-spiellauf.js';
+import { wachHalten } from './app.js';
+
+export const $ = (id) => document.getElementById(id);
+export const STORE_KEY = 'mucken.regeln.v2'; // v2: Werte-Tabelle statt Grundwert und Zuschlag
+export const PARTIE_KEY = 'mucken.partie.v1'; // laufende Partie (Ein-Gerät oder Gastgeber)
+export const OPT_KEY = 'mucken.anzeige.v3'; // v3: Eckzeichen im Druckstil, wieder standardmäßig an
+export const NAME_KEY = 'mucken.name.v1'; // eigener Name, nur in diesem Browser
+export const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
+export const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
+export const KONTRA_BIS_TEXT = {
+  'erste-karte': 'vor der ersten Karte',
+  'eigene-karte': 'bis zur eigenen ersten Karte',
+  'erster-stich': 'während des ersten Stichs',
+};
+export const SWEEP_DELAY_MS = 1300;
+
+export const state = {
+  screen: 'start',
+  backFromHelp: 'start',
+  mode: 'local', // 'local' | 'host' | 'guest'
+  game: null, // Partie bei Ein-Gerät und Host
+  // Sitzarten je Modus: Ein-Gerät human|bot, Host self|remote|bot
+  localTypes: ['human', 'bot', 'bot', 'bot'],
+  hostTypes: ['self', 'remote', 'remote', 'remote'],
+  seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
+  substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
+  names: ['Toni', 'Sepp', 'Vroni', 'Hias'],
+  rules: null,
+  revealed: null, // Ein-Gerät: Sitz, dessen Hand gerade sichtbar ist
+  lastViewer: 0,
+  guestView: null, // Gast: letzte Sicht vom Host
+  tableShown: false, // Gast: Tisch wurde bereits geöffnet
+  inviteSeat: null,
+  botTimer: null,
+  host: null,
+  guest: null,
+  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false },
+  chatLog: [], // letzte Chat-Zeilen { seat, name, text }
+  zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
+  klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
+  geben: null, // läuft das Austeilen? { viewer, dealt: Karten je Sitz, timers }
+  logOpen: false,
+  guestLost: false, // Gast: Verbindung zum Gastgeber verloren
+  inviteBusy: false, // Einladung wird gerade erzeugt
+  ansageMehrOpen: false, // Schneider/Schwarz-Knöpfe aufgeklappt
+  sprueche: [null, null, null, null], // aktive Sprechblasen je Sitz { id, timer }
+  spruchZuletzt: [-1e9, -1e9, -1e9, -1e9], // Zeitpunkt des letzten Spruchs je Sitz (Drossel)
+  spruchStand: null, // letzter Stand für Bot-Sprüche { partie, stufe, fertig }
+};
+
+// Zustand der Stich-Animation (rein optisch).
+export const ani = { seen: new Set(), sweepKey: null, swept: null, timer: null };
+
+// ---------- Hilfen ----------
+
+// Zurück an einen laufenden Tisch (aus Hilfe oder Startseite): einen fälligen Sichtschutz,
+// der außerhalb des Tisches zurückgehalten wurde, jetzt zeigen.
+export function zurueckZumTisch() {
+  showScreen('tisch');
+  if (state.mode === 'local' && state.game && !state.geben) refresh();
+}
+
+export function showScreen(name) {
+  if (!SCREENS.includes(name)) return;
+  if (name === 'hilfe' && state.screen !== 'hilfe') state.backFromHelp = state.screen;
+  state.screen = name;
+  for (const s of SCREENS) $(`screen-${s}`).hidden = s !== name;
+  const atTable = partyVisible();
+  const preparing = !atTable && state.mode === 'host' && (state.host?.size ?? 0) > 0;
+  $('nav-tisch').hidden = !atTable || name === 'tisch';
+  $('start-tisch').hidden = !atTable && !preparing;
+  $('start-tisch').textContent = atTable ? 'Zurück an den Tisch' : 'Zurück zur Einladung';
+  $('start-fortsetzen').hidden = atTable || preparing || !gespeichertePartie();
+  if (name === 'besetzen') refreshSeatingScreen();
+  wachHalten();
+  window.scrollTo(0, 0);
+}
+
+export function setText(id, text) {
+  $(id).textContent = text;
+}
+
+export function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export function button(className, text, onClick) {
+  const b = el('button', className, text);
+  b.type = 'button';
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+
+export const pairNames = (t, names) => `${names[t]} & ${names[t + 2]}`;
+export const euro = (cent) => (cent / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+
+// Geldstand aus Sicht eines Paares: positiv = das andere Paar schuldet ihm Geld.
+export function geldStand(view, team) {
+  const g = view.rules.geld;
+  if (g.art === 'aus') return null;
+  const lost = g.art === 'bobbl' ? view.bobblLost : view.haengerLost;
+  return (lost[1 - team] - lost[team]) * g.cent;
+}
+export const contractName = (c) => announceName(c.game, c.level);
+
+// Läuft eine Partie, zu der man zurückkehren kann?
+export function partyVisible() {
+  return !!state.game || (state.mode === 'guest' && !!state.guestView);
+}
+
+export function storeGet(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function storeSet(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Speicher blockiert (privater Modus o. Ä.): Einstellungen gelten nur für diese Sitzung.
+  }
+}
