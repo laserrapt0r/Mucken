@@ -17,6 +17,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Kontra, Re, Hirsch und Supra mit einstellbarem Zeitpunkt.
   - Drei Vorlagen für den schnellen Start.
 - **Am Tisch:**
+  - Bots, die dem Partner sichere Stiche schmieren.
   - Austeilen mit Animation und Klängen.
   - Vorwerfen (Karte legen, bevor man dran ist; hier als Hausregel immer erlaubt, in vielen Wirtshäusern ein Regelverstoß).
   - Anzeige des letzten Stichs.
@@ -47,9 +48,11 @@ Danach `http://localhost:8000` öffnen. Ein Doppelklick auf `index.html` reicht 
 GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinden. Die Geräte verbinden sich deshalb direkt (WebRTC, DTLS-verschlüsselt):
 
 1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“ und drückt für einen Platz **Einladen**.
-2. Den angezeigten Code schickt er dem Mitspieler, zum Beispiel per Messenger.
-3. Der Mitspieler öffnet die Seite, wählt **Einem Spiel beitreten** und fügt den Code ein. Den Antwortcode schickt er zurück.
-4. Der Gastgeber fügt den Antwortcode ein. Damit ist der Platz besetzt.
+2. Den angezeigten **Einladungslink** schickt er dem Mitspieler, zum Beispiel per Messenger. Der Verbindungscode steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen.
+3. Der Mitspieler öffnet den Link, trägt auf Wunsch seinen Namen ein und drückt **Antwortcode erzeugen**. Den Antwortcode schickt er zurück.
+4. Der Gastgeber fügt den Antwortcode ein. Damit ist der Platz besetzt, und der Name des Mitspielers steht am Tisch.
+
+Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
 Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das Internet braucht es einen STUN-Server. Beide Seiten tragen ihn beim Einladen bzw. Beitreten ein. Der STUN-Server sieht dann die IP-Adressen der Spieler. Ein Relay (TURN) für schwierige Netze ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
 
@@ -62,7 +65,7 @@ Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das
 
 ## Entwicklung
 
-Es gibt keine Abhängigkeiten und keinen Build-Schritt. Die Spiellogik (`js/engine.js`) ist reines JavaScript ohne Browser-APIs und hat Einheitstests:
+Es gibt keine Abhängigkeiten und keinen Build-Schritt. Bei jedem Hochladen laufen Engine-Tests und Browser-Test automatisch über GitHub Actions (`.github/workflows/tests.yml`). Die Spiellogik (`js/engine.js`) ist reines JavaScript ohne Browser-APIs und hat Einheitstests:
 
 ```sh
 node --test tests/engine.test.mjs     # oder: npm test

@@ -807,3 +807,32 @@ test('Vorwerfen: Lücke in der Reihenfolge wartet auf den Spieler dazwischen', (
   g.play(2, 'EK');
   assert.equal(g.trick.length, 0, 'Stich ist voll und abgerechnet');
 });
+
+// Spielstand mitten im Stich für Bot-Tests: Platz 0 hat Muck angesagt und ausgespielt.
+function mittenImStich(trick, hand2, vor = [null, null, null, null]) {
+  const g = gameWithHands([[c('EU')], [c('GU')], hand2.map(c), [c('SU')]]);
+  g.contract = { seat: 0, game: 'muck', level: 0 };
+  g.phase = 'spiel';
+  g.leader = 0;
+  g.trick = trick.map(([seat, id]) => ({ seat, card: c(id) }));
+  g.vor = vor.map((id) => (id ? c(id) : null));
+  return g;
+}
+
+test('Bot schmiert, wenn der Stich des Partners sicher ist', () => {
+  // Eichel-Ober ist der höchste Trumpf: niemand kann ihn mehr schlagen.
+  const g = mittenImStich([[0, 'EO'], [1, 'S9']], ['SA', 'GK', 'E9']);
+  assert.equal(botPlay(g, 2), 'SA');
+});
+
+test('Bot schmiert nicht, wenn der Gegner hinter ihm noch stechen kann', () => {
+  // Schellen-König des Partners kann der Gegner auf Platz 3 noch übertrumpfen.
+  const g = mittenImStich([[0, 'SK'], [1, 'S9']], ['GA', 'G10', 'E9']);
+  assert.equal(botPlay(g, 2), 'E9');
+});
+
+test('Bot schmiert, wenn der Gegner hinter ihm schon vorgeworfen hat', () => {
+  // Platz 3 hat offen die Grün-Neun vorgeworfen: der Stich bleibt beim Partner.
+  const g = mittenImStich([[0, 'SK'], [1, 'S9']], ['GA', 'G10', 'E9'], [null, null, null, 'G9']);
+  assert.equal(botPlay(g, 2), 'GA');
+});

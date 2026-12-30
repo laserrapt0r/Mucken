@@ -259,12 +259,14 @@ async function connectPair() {
   await domClick(host.locator('#deckel-1 button'));
   await host.waitForSelector('#einladung:not([hidden])');
   const offer = await host.inputValue('#invite-code');
-  check(offer.length > 100, `Einladungscode erzeugt (${offer.length} Zeichen)`);
+  check(offer.startsWith(`${URL_APP}#einladung=`) && offer.length > 100, `Einladungslink erzeugt (${offer.length} Zeichen)`);
 
-  await guest.goto(URL_APP);
-  await domClick(guest.locator('#start-beitreten'));
+  // Der Gast öffnet den Link direkt: Beitreten-Seite mit eingetragenem Code, Code verschwindet aus der Adresse.
+  await guest.goto(offer);
   await guest.waitForSelector('#screen-beitreten:not([hidden])');
-  await guest.fill('#offer-code', offer);
+  check((await guest.inputValue('#offer-code')).length > 100, 'Einladungslink füllt den Code beim Gast aus');
+  check(!guest.url().includes('#'), 'Code wird aus der Adresse entfernt');
+  await guest.fill('#gast-name', '  Gretl\u0007 aus Hof  ');
   await domClick(guest.locator('#guest-answer'));
   await guest.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
   check(await visible(guest, '#beitritt-antwort'), 'Antwortcode ist für den Gast sichtbar');
@@ -275,6 +277,7 @@ async function connectPair() {
   await domClick(host.locator('#answer-apply'));
   await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 20000 });
   check(true, 'Gastgeber und Gast sind verbunden (Platz 2)');
+  check(await host.inputValue('#deckel-1 input') === 'Gretl aus Hof', 'Gastname kommt bereinigt beim Gastgeber an');
   await shot(host, 'host-besetzen', { fullPage: true });
 
   await domClick(host.locator('#austeilen'));

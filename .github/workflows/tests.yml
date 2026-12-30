@@ -1,0 +1,38 @@
+# Prüft jede Änderung: Spiellogik (Node) und eine echte Partie im Browser (Playwright).
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Spiellogik
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/engine.test.mjs
+
+  browser:
+    name: Browser-Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --shm-size=1g
+    steps:
+      - uses: actions/checkout@v4
+      - name: Playwright installieren
+        run: mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --silent playwright-core@1.66.1
+      - name: Partie im Browser spielen
+        env:
+          APP_ROOT: ${{ github.workspace }}
+          NODE_PATH: /tmp/pw/node_modules
+        run: cp tests/browser-smoke.mjs /tmp/pw/ && node /tmp/pw/browser-smoke.mjs

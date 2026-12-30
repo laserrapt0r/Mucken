@@ -21,7 +21,27 @@ function toCode(obj) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// Name eines Gastes aus dem Antwortcode: ohne Steuerzeichen, höchstens 20 Zeichen (UTF-16 wie checkView).
+export function cleanName(name) {
+  if (typeof name !== 'string') return '';
+  let out = '';
+  for (const ch of name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim()) {
+    if (out.length + ch.length > 20) break;
+    out += ch;
+  }
+  return out.trim();
+}
+
+// Einladungen werden als Link verschickt (…/#einladung=CODE); Eingabefelder nehmen Link oder Code.
+export const LINK_KEY = 'einladung';
+export function codeFromInput(text) {
+  const t = String(text ?? '').trim();
+  const i = t.indexOf(`#${LINK_KEY}=`);
+  return i >= 0 ? t.slice(i + LINK_KEY.length + 2).trim() : t;
+}
+
 export function fromCode(code, expectType) {
+  code = codeFromInput(code);
   if (typeof code !== 'string' || code.length === 0 || code.length > MAX_CODE) {
     throw new Error('Der Code ist ungültig.');
   }
@@ -44,7 +64,19 @@ export function fromCode(code, expectType) {
   if (typeof obj.inv !== 'string' || !/^[0-9a-f]{16}$/.test(obj.inv)) {
     throw new Error('Der Code ist unvollständig.');
   }
+  obj.name = cleanName(obj.name);
   return obj;
+}
+
+// Enthält eine Verbindungsbeschreibung Adressen über das eigene Netz hinaus (STUN)?
+// Ohne sie klappt die Verbindung nur im selben WLAN/LAN.
+export function nurLokal(code, expectType) {
+  try {
+    const { sdp } = fromCode(code, expectType);
+    return !/typ (srflx|relay)/.test(sdp);
+  } catch {
+    return false;
+  }
 }
 
 // Verbindungsabbruch erkennen (Channel schließt nicht immer sauber).
@@ -162,7 +194,7 @@ export class Host {
     } catch {
       throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
     }
-    return obj.seat;
+    return { seat: obj.seat, name: obj.name };
   }
 
   // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
@@ -234,7 +266,7 @@ export class Guest {
     this.channel = null;
   }
 
-  async answer(code) {
+  async answer(code, name = '') {
     const { sdp, seat, inv } = fromCode(code, 'offer');
     this.close();
     this.pc = new RTCPeerConnection({ iceServers: this.iceServers });
@@ -265,7 +297,9 @@ export class Guest {
     } catch {
       throw new Error('Antwortcode konnte nicht erzeugt werden. Bitte den Einladungscode prüfen.');
     }
-    return toCode({ t: 'answer', seat, inv, sdp: this.pc.localDescription.sdp });
+    const obj = { t: 'answer', seat, inv, sdp: this.pc.localDescription.sdp };
+    if (cleanName(name)) obj.name = cleanName(name);
+    return toCode(obj);
   }
 
   isOpen() {

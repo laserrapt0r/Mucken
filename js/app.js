@@ -5,7 +5,7 @@ import {
 } from './engine.js';
 import { botAnnounce, botPflicht, botPlay, botDouble } from './bot.js';
 import { cardFace, cardLabel, preloadCards } from './cards.js';
-import { Host, Guest } from './net.js';
+import { Host, Guest, LINK_KEY, nurLokal } from './net.js';
 import { Klang } from './klang.js';
 import { sag, setFraenkisch } from './sprache.js';
 
@@ -73,6 +73,7 @@ function showScreen(name) {
   $('start-tisch').hidden = !atTable && !preparing;
   $('start-tisch').textContent = atTable ? 'Zurück an den Tisch' : 'Zurück zur Einladung';
   if (name === 'besetzen') refreshSeatingScreen();
+  wachHalten();
   window.scrollTo(0, 0);
 }
 
@@ -516,6 +517,11 @@ function startHostGame() {
 
 // ---------- Einladungen (Gastgeber) ----------
 
+// Der Code steht hinter „#“: Dieser Teil der Adresse wird nie an den Webserver geschickt.
+function einladungsLink(code) {
+  return `${location.origin}${location.pathname}#${LINK_KEY}=${code}`;
+}
+
 function stunServers(inputId) {
   const url = $(inputId).value.trim();
   return url && /^stuns?:[A-Za-z0-9.\-:]+$/.test(url) ? [{ urls: url }] : [];
@@ -537,10 +543,15 @@ async function startInvite(seat) {
     setText('lobby-error', '');
     state.inviteSeat = seat;
     setText('einladung-titel', `Einladung für ${state.names[seat]}`);
-    $('invite-code').value = code;
+    $('invite-code').value = einladungsLink(code);
+    // Ohne STUN stehen nur lokale Adressen im Code: Das klappt nur im selben Netz.
+    const lokal = nurLokal(code, 'offer');
+    $('invite-hinweis').hidden = !lokal;
+    setText('invite-hinweis', lokal ? 'Hinweis: Dieser Link funktioniert nur, wenn der Mitspieler im selben WLAN ist. Für Mitspieler über das Internet unten einen STUN-Server eintragen und neu einladen.' : '');
     $('answer-code').value = '';
     $('einladung').hidden = false;
     buildSeatPlan();
+    wachHalten();
     $('einladung').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (e) {
     if (state.host === host && !e.stale) setText('lobby-error', e.message);
@@ -553,7 +564,9 @@ async function startInvite(seat) {
 async function applyAnswer() {
   if (!state.host) return setText('lobby-error', 'Erst eine Einladung erzeugen.');
   try {
-    const seat = await state.host.acceptAnswer($('answer-code').value.trim());
+    const { seat, name } = await state.host.acceptAnswer($('answer-code').value.trim());
+    // Der Gast nennt seinen Namen selbst; in einer laufenden Partie bleiben die Namen fest.
+    if (name && !partyVisible()) state.names[seat] = name;
     setText('lobby-error', `Antwort von ${state.names[seat]} übernommen – die Verbindung wird aufgebaut …`);
     $('answer-code').value = '';
   } catch (e) {
@@ -561,6 +574,9 @@ async function applyAnswer() {
   }
   buildSeatPlan();
 }
+
+// Typische Gründe, warum eine Direktverbindung nicht zustande kommt (für Gastgeber und Gast).
+const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide Seiten denselben STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
 
 // Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, übernimmt ein Bot.
 function onHostStatus(seat, status) {
@@ -570,7 +586,7 @@ function onHostStatus(seat, status) {
     $('einladung').hidden = true;
     setText('lobby-error', status === 'verbunden'
       ? ''
-      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. Bitte neu einladen (im selben WLAN? Sonst STUN-Server eintragen).`);
+      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${URSACHEN} Bitte neu einladen.`);
   }
   if (state.game) {
     if (status === 'getrennt' && state.seatTypes[seat] === 'remote') {
@@ -610,7 +626,9 @@ async function copyField(id, okTarget) {
 
 async function shareField(id, errTarget) {
   try {
-    await navigator.share({ text: $(id).value });
+    const wert = $(id).value;
+    const istLink = wert.includes(`#${LINK_KEY}=`);
+    await navigator.share(istLink ? { title: 'Mucken', text: 'Komm an den Mucken-Tisch:', url: wert } : { text: wert });
   } catch (e) {
     if (e?.name !== 'AbortError') setText(errTarget, 'Teilen hat nicht geklappt. Bitte kopieren.');
   }
@@ -630,10 +648,12 @@ async function guestAnswer() {
     state.guestView = null;
     state.guestLost = false;
     resetAni();
-    const code = await state.guest.answer($('offer-code').value.trim());
+    state.guestVerbunden = false;
+    const code = await state.guest.answer($('offer-code').value.trim(), $('gast-name').value);
     $('guest-answer-out').value = code;
     $('beitritt-antwort').hidden = false;
     setText('guest-status', 'Antwortcode an den Gastgeber schicken. Sobald ausgeteilt wird, geht der Tisch auf.');
+    wachHalten();
   } catch (e) {
     setText('guest-error', e.message);
   }
@@ -642,10 +662,14 @@ async function guestAnswer() {
 function onGuestStatus(status) {
   if (state.mode !== 'guest') return;
   if (status === 'verbunden') {
-    setText('guest-status', 'Verbunden! Warte, bis der Gastgeber austeilt …');
+    state.guestVerbunden = true;
+    wachHalten();
+    setText('guest-status', 'Verbunden! Warte, bis der Gastgeber austeilt … Tipp: Seite offen lassen, nicht wegwischen.');
   } else {
     state.guestLost = true;
-    setText('guest-status', 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.');
+    setText('guest-status', state.guestVerbunden
+      ? 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.'
+      : `Die Verbindung ist nicht zustande gekommen. ${URSACHEN} Bitte um eine neue Einladung.`);
     if (state.guestView) renderTable(state.guestView, state.guestView.seat, true);
   }
 }
@@ -1486,6 +1510,7 @@ function renderResultEnd(box, res, names, wasHidden) {
 // ---------- Verlassen ----------
 
 function leaveGame(goHome = true) {
+  queueMicrotask(wachHalten); // nach dem Aufräumen prüfen, ob noch wach gehalten werden muss
   clearTimeout(state.botTimer);
   state.botTimer = null;
   state.game = null;
@@ -1620,6 +1645,45 @@ function eingebettet() {
   p.append(a);
   document.body.replaceChildren(p);
   return true;
+}
+
+// Einladungslink geöffnet: Code übernehmen, auf die Beitreten-Seite gehen und den Code
+// gleich wieder aus der Adresse nehmen (nicht in Lesezeichen oder Verlauf).
+function einladungAusAdresse() {
+  const hash = location.hash;
+  if (!hash.startsWith(`#${LINK_KEY}=`)) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (partyVisible() || (state.host?.size ?? 0) > 0) {
+    setStatus('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.');
+    return;
+  }
+  if (state.guest) leaveGame(false);
+  $('offer-code').value = hash.slice(LINK_KEY.length + 2);
+  $('beitritt-antwort').hidden = true;
+  setText('guest-status', 'Einladung übernommen. Namen eintragen (freiwillig) und „Antwortcode erzeugen“ drücken.');
+  setText('guest-error', '');
+  showScreen('beitreten');
+  $('gast-name').focus();
+}
+
+// Bildschirm wach halten, solange eine Partie läuft oder ein Gast verbunden ist:
+// Ein gesperrtes Handy legt die Seite schlafen und die Verbindung bricht ab.
+let wachSperre = null;
+async function wachHalten() {
+  const noetig = document.visibilityState === 'visible'
+    && (partyVisible() || (state.mode === 'guest' && !!state.guest) || (state.host?.size ?? 0) > 0);
+  if (!noetig) {
+    const s = wachSperre;
+    wachSperre = null;
+    try { await s?.release(); } catch { /* schon frei */ }
+    return;
+  }
+  if (wachSperre && !wachSperre.released) return;
+  try {
+    wachSperre = await navigator.wakeLock?.request('screen') ?? null;
+  } catch {
+    wachSperre = null; // nicht unterstützt oder abgelehnt (z. B. Energiesparmodus)
+  }
 }
 
 function init() {
@@ -1761,6 +1825,9 @@ function init() {
 
   setMode('local');
   showScreen('start');
+  einladungAusAdresse();
+  window.addEventListener('hashchange', einladungAusAdresse);
+  document.addEventListener('visibilitychange', wachHalten);
 }
 
 init();
