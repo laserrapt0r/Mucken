@@ -241,14 +241,6 @@ button:disabled { cursor: default; }
     0 14px 30px rgba(0, 0, 0, 0.7);
   text-align: center;
 }
-.schild-oben, .schild-unten {
-  font-family: 'Kreide', cursive;
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-  font-size: clamp(0.75rem, 1.8vw, 0.95rem);
-  color: var(--gold-hell);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
-}
 .schild-titel {
   font-family: 'Fraktur', serif; font-size-adjust: none;
   font-size: clamp(2.2rem, min(11vw, 10dvh), 6.5rem);
