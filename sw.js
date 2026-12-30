@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
@@ -14,7 +14,7 @@ const DATEIEN = [
   'js/app.js', 'js/bot.js', 'js/cards.js', 'js/engine.js', 'js/klang.js', 'js/net.js', 'js/qr.js', 'js/sprache.js',
   'js/ui-basis.js', 'js/ui-besetzen.js', 'js/ui-einsteiger.js', 'js/ui-gespraech.js', 'js/ui-regeln.js', 'js/ui-spiellauf.js', 'js/ui-tisch.js',
   'fonts/fraktur.woff2', 'fonts/kreide.woff2',
-  'img/holz.webp', 'img/masskrug.svg', 'img/karten/rueckseite.webp', ...KARTEN,
+  'img/holz.webp', 'img/karten/rueckseite.webp', ...KARTEN,
   'img/symbole/favicon.svg', 'img/symbole/favicon-32.png', 'img/symbole/icon-192.png', 'img/symbole/icon-512.png',
   'img/symbole/icon-maskable-512.png', 'img/symbole/apple-touch-icon.png',
 ];

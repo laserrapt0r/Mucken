@@ -33,3 +33,13 @@ test('SDP-Kürzung: TCP-Kandidaten und Zusätze entfallen, UDP bleibt', () => {
   assert.match(kurz, /a=candidate:1 1 udp 2113937151 abc\.local 5000 typ host\r\n$/);
   assert.doesNotMatch(kurz, /tcp|extmap|msid|generation/);
 });
+
+test('STUN-Eintrag in der Einladung: gültige Adresse bleibt, alles andere fällt weg', async () => {
+  const { fromCode } = await import('../js/net.js');
+  const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  assert.equal((await fromCode(code({ ...basis, stun: 'stun:stun.cloudflare.com:3478' }), 'offer')).stun, 'stun:stun.cloudflare.com:3478');
+  for (const boese of ['turn:evil.example:3478', 'stun:a b', 'javascript:alert(1)', 42, `stun:${'a'.repeat(200)}`]) {
+    assert.equal((await fromCode(code({ ...basis, stun: boese }), 'offer')).stun, undefined, String(boese));
+  }
+});

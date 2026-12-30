@@ -4,7 +4,7 @@ import { cardFace, preloadCards } from './cards.js';
 import { LINK_KEY, cleanName } from './net.js';
 import { Klang } from './klang.js';
 import { setFraenkisch } from './sprache.js';
-import { $, NAME_KEY, OPT_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
+import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, refreshRulesForm, rulesNext, writeRulesForm } from './ui-regeln.js';
 import { applyAnswer, copyField, deal, freierZuschauerPlatz, guestAnswer, schliesseQr, setMode, shareField, startInvite, zeigeQr } from './ui-besetzen.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
@@ -358,6 +358,10 @@ export function init() {
   });
   fuelleSpruchMenue();
   begriffeAufbauen();
+  // STUN-Server des Gastgebers: voreingestellt, änderbar, leer = nur im selben WLAN.
+  const stun = storeGet(STUN_KEY);
+  $('stun').value = typeof stun === 'string' ? stun : STANDARD_STUN;
+  $('stun').addEventListener('change', () => storeSet(STUN_KEY, $('stun').value.trim()));
   document.addEventListener('keydown', tastenkuerzel);
   $('opt-tipps').addEventListener('change', () => {
     state.opt.tipps = $('opt-tipps').checked;

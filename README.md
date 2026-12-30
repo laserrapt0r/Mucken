@@ -61,11 +61,11 @@ GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinde
 
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
-Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Dabei tauschen die Browser ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus; manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Dann hilft auch im selben WLAN oft ein STUN-Server. Über das Internet braucht es einen STUN-Server. Beide Seiten tragen ihn beim Einladen bzw. Beitreten ein. Der STUN-Server sieht dann die IP-Adressen der Spieler. Ein Relay (TURN) für schwierige Netze ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
+Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server von Cloudflare (`stun:stun.cloudflare.com:3478`) voreingestellt. Er nennt jedem Gerät seine öffentliche Adresse und sieht dabei die IP-Adressen der Spieler; die Spieldaten selbst laufen direkt zwischen den Geräten. Gäste übernehmen den Eintrag automatisch aus der Einladung. Der Gastgeber kann ihn ändern oder leeren. Ohne STUN-Server klappt die Verbindung nur im selben Netz, und auch dort nicht immer: Die Browser tauschen ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus, und manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Ein Relay (TURN) für schwierige Netze, etwa wenn beide im Mobilfunk sind, ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
 
 ## Sicherheit
 
-- Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern und ein selbst eingetragener STUN-Server.
+- Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern und der STUN-Server (voreingestellt Cloudflare, abschaltbar).
 - Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
 - Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
 - Chat: nur reiner Text (`textContent`), ohne Steuer- und Richtungszeichen, höchstens 140 Zeichen und gedrosselt. Der Gastgeber prüft und verteilt, Gäste prüfen erneut. Wer ihn nicht sehen will, blendet ihn unter „Anzeige“ aus.
@@ -108,7 +108,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/ui-einsteiger.js` | Namensdialog, Schnellstart, Tipps, Begriffe |
 | `js/ui-gespraech.js` | Sprüche und Chat |
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
-| `img/` | Kartenscans (WebP), Holzmaserung, Maßkrug, App-Symbole (`img/symbole/`) |
+| `img/` | Kartenscans (WebP), Holzmaserung, App-Symbole (`img/symbole/`) |
 | `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
 | `tests/` | Engine-, Bot-, Netz- und QR-Tests sowie Browser-Test |
 
@@ -139,4 +139,4 @@ Fremde Bestandteile haben eigene Lizenzen. Die Einzelheiten stehen in [THIRD-PAR
   - Für dieses Projekt wurden sie zugeschnitten und verkleinert.
 - **Schriften:** „Mucken Fraktur“, eine verkleinerte und deshalb umbenannte Fassung von UnifrakturMaguntia, und Caveat (auf die benötigten Zeichen verkleinert), beide unter der SIL Open Font License 1.1.
 - **Klang-Code:** übernommen aus adFreeCell, MIT-Lizenz.
-- **Holzmaserung und Maßkrug:** selbst erstellt, MIT-Lizenz.
+- **Holzmaserung:** selbst erstellt, MIT-Lizenz.

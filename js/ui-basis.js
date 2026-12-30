@@ -10,6 +10,8 @@ export const STORE_KEY = 'mucken.regeln.v2'; // v2: Werte-Tabelle statt Grundwer
 export const PARTIE_KEY = 'mucken.partie.v1'; // laufende Partie (Ein-Gerät oder Gastgeber)
 export const OPT_KEY = 'mucken.anzeige.v3'; // v3: Eckzeichen im Druckstil, wieder standardmäßig an
 export const NAME_KEY = 'mucken.name.v1'; // eigener Name, nur in diesem Browser
+export const STUN_KEY = 'mucken.stun.v1'; // STUN-Eintrag des Gastgebers ('' = keiner)
+export const STANDARD_STUN = 'stun:stun.cloudflare.com:3478'; // frei nutzbarer STUN-Server von Cloudflare
 export const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 export const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
 export const KONTRA_BIS_TEXT = {

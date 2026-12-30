@@ -1,6 +1,6 @@
 // Tisch besetzen, Einladungen, Zuschauer und Beitreten über das Netz. Alle Texte über textContent (kein innerHTML).
 import { Game, checkView } from './engine.js';
-import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, cleanChat, nurLokal } from './net.js';
+import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, STUN_MUSTER, cleanChat, nurLokal } from './net.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
 import { SPRUECHE } from './sprache.js';
@@ -185,7 +185,7 @@ export function einladungsLink(code) {
 
 export function stunServers(inputId) {
   const url = $(inputId).value.trim();
-  return url && /^stuns?:[A-Za-z0-9.\-:]+$/.test(url) ? [{ urls: url }] : [];
+  return url && STUN_MUSTER.test(url) ? [{ urls: url }] : [];
 }
 
 export async function startInvite(seat) {
@@ -209,7 +209,10 @@ export async function startInvite(seat) {
     const lokal = await nurLokal(code, 'offer');
     if (state.host !== host) return;
     $('invite-hinweis').hidden = !lokal;
-    setText('invite-hinweis', lokal ? 'Hinweis: Dieser Link funktioniert nur, wenn der Mitspieler im selben WLAN ist. Für Mitspieler über das Internet unten einen STUN-Server eintragen und neu einladen.' : '');
+    const mitStun = stunServers('stun').length > 0;
+    setText('invite-hinweis', !lokal ? '' : mitStun
+      ? 'Hinweis: Der STUN-Server war nicht erreichbar. Dieser Link funktioniert deshalb nur im selben WLAN. Netz prüfen oder unten einen anderen STUN-Server eintragen und neu einladen.'
+      : 'Hinweis: Ohne STUN-Server funktioniert dieser Link nur, wenn der Mitspieler im selben WLAN ist.');
     $('answer-code').value = '';
     $('einladung').hidden = false;
     buildSeatPlan();
@@ -293,7 +296,7 @@ export function tauscheSitze(a, b) {
 
 // Typische Gründe, warum eine Direktverbindung nicht zustande kommt (für Gastgeber und Gast).
 // Haben beide Seiten nur mDNS-Adressen ausgetauscht, ist die wahrscheinlichste Ursache der Router.
-export const MDNS_URSACHE = 'Die Geräte haben nur verdeckte WLAN-Adressen (mDNS) ausgetauscht und sich darüber nicht gefunden. Viele Router lassen das zwischen zwei Geräten nicht durch (Mesh, Gastnetz, „Geräte voneinander abschirmen“). Abhilfe: unten bei „Verbindung klappt nicht?“ auf beiden Seiten denselben STUN-Server eintragen, z. B. stun:stun.l.google.com:19302, und neu einladen. Am Handy die Mucken-Seite bis zum Austeilen möglichst nicht verlassen.';
+export const MDNS_URSACHE = 'Die Geräte haben nur verdeckte WLAN-Adressen (mDNS) ausgetauscht und sich darüber nicht gefunden. Viele Router lassen das zwischen zwei Geräten nicht durch (Mesh, Gastnetz, „Geräte voneinander abschirmen“). Abhilfe: unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen. Am Handy die Mucken-Seite bis zum Austeilen möglichst nicht verlassen.';
 export const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide Seiten denselben STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
 
 // Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, übernimmt ein Bot.
@@ -415,7 +418,7 @@ export function onGuestStatus(status) {
     state.guestLost = true;
     setText('guest-status', state.guestVerbunden
       ? 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.'
-      : `Die Verbindung ist nicht zustande gekommen. ${state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? MDNS_URSACHE.replace('unten bei „Verbindung klappt nicht?“', 'beim Beitreten') : URSACHEN} Bitte um eine neue Einladung.`);
+      : `Die Verbindung ist nicht zustande gekommen. ${state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? MDNS_URSACHE.replace('unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen', 'den Gastgeber bitten, einen STUN-Server einzutragen und neu einzuladen') : URSACHEN} Bitte um eine neue Einladung.`);
     if (state.guestView) renderTable(state.guestView, state.guestView.seat ?? 0, true);
   }
 }

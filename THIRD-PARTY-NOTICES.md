@@ -56,7 +56,6 @@ SOFTWARE.
 ## Eigene Grafiken
 
 - `img/holz.webp` (Holzmaserung): programmgesteuert erzeugt, keine fremde Vorlage.
-- `img/masskrug.svg` (Maßkrug): selbst gezeichnet.
 - `img/symbole/` (App-Symbole und Favicon): selbst gezeichnet.
 
 Sie stehen unter der MIT-Lizenz des Projekts. Der QR-Code-Erzeuger (`js/qr.js`) ist ebenfalls selbst geschrieben.

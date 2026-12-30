@@ -229,23 +229,28 @@ export function renderSeat(view, seat, k, viewer) {
     box.append(backs);
   }
 
-  // Ein Spruch am Tisch verdrängt für kurze Zeit die übrigen Sprechblasen.
+  // Höchstens eine Sprechblase je Platz. Ein Spruch am Tisch verdrängt kurz die übrigen.
+  let blase = null;
   const spruch = state.sprueche[seat];
-  if (spruch) {
-    box.append(el('span', 'sprechblase spruch', spruch.text ?? spruchText(spruch.id)));
-    return;
-  }
-  // Sprechblase während der Ansage
-  if (view.phase === 'ansage' && view.calls) {
-    const c = view.calls[seat];
-    if (c === 'weiter') box.append(el('span', 'sprechblase weiter', 'Weiter!'));
-    else if (c) box.append(el('span', 'sprechblase spiel', `${announceName(c.game, c.level)}!`));
-  }
-  // Während eine Antwort auf Kontra aussteht, ruft der Platz, der zuletzt gedoppelt hat.
   const kv = view.kontra;
-  if (view.phase === 'spiel' && kv.frage?.art === 'antwort' && kv.wer[kv.wer.length - 1] === seat) {
-    box.append(el('span', 'sprechblase spiel', `${KONTRA_NAME[kv.stufe]}!`));
+  if (spruch) blase = { art: 'spruch', text: spruch.text ?? spruchText(spruch.id), schluessel: `spruch${spruch.timer}` };
+  else if (view.phase === 'ansage' && view.calls?.[seat]) {
+    const c = view.calls[seat];
+    blase = c === 'weiter' ? { art: 'weiter', text: 'Weiter!' } : { art: 'spiel', text: `${announceName(c.game, c.level)}!` };
+  } else if (view.phase === 'spiel' && kv.frage?.art === 'antwort' && kv.wer[kv.wer.length - 1] === seat) {
+    // Während eine Antwort auf Kontra aussteht, ruft der Platz, der zuletzt gedoppelt hat.
+    blase = { art: 'spiel', text: `${KONTRA_NAME[kv.stufe]}!` };
   }
+  // Der Tisch wird oft neu gezeichnet (beim Austeilen nach jeder Karte). Eine Blase, die schon
+  // stand, darf dabei nicht erneut aufpoppen – sonst blinkt sie.
+  state.blasen ??= [null, null, null, null];
+  const schluessel = blase ? (blase.schluessel ?? `${blase.art}:${blase.text}`) : null;
+  if (blase) {
+    const span = el('span', `sprechblase ${blase.art}`, blase.text);
+    if (state.blasen[seat] === schluessel) span.classList.add('stehend');
+    box.append(span);
+  }
+  state.blasen[seat] = schluessel;
 }
 
 export function renderStich(view, viewer) {
@@ -517,9 +522,9 @@ export function renderHand(view, showHand) {
     b.append(cardFace(id, { eck: state.opt.eck }));
     b.setAttribute('aria-label', cardLabel(id) + (ok ? ' – ausspielen' : vor ? ' – vorwerfen' : ''));
     if (ok) b.classList.add('erlaubt');
-    if (ok && state.tipp?.art === 'karte' && state.tipp.id === id) b.classList.add('tipp');
     else if (vor) b.classList.add('vorwurf');
     else if (myTurnPlay || vorLegal.size) b.classList.add('gesperrt');
+    if (ok && state.tipp?.art === 'karte' && state.tipp.id === id) b.classList.add('tipp');
     if (state.opt.trumpf && game && view.phase !== 'ansage' && isTrump(c, game)) b.classList.add('trumpf');
     b.disabled = !ok && !vor && !myTurnPlay;
     if (ok) b.addEventListener('click', () => sendAction({ type: 'karte', id }));

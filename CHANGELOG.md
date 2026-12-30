@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.3.1 – 30.12.2026
+
+### Behoben
+- Spielbare Karten wurden am Zug fälschlich abgedunkelt (seit 0.3.0).
+- Sprechblasen blinkten beim Neuzeichnen des Tisches (etwa beim Austeilen) immer wieder auf.
+
+### Geändert
+- **STUN-Server voreingestellt** (Cloudflare, änderbar, leer = nur im selben WLAN). Gäste übernehmen ihn automatisch aus der Einladung, damit das Spiel über das Internet ohne Einstellungen klappt.
+- Der Maßkrug auf dem Tisch ist weg; die Kontra-Knöpfe sitzen jetzt in der Tischecke.
+
 ## 0.3.0 – 30.12.2026
 
 ### Neu

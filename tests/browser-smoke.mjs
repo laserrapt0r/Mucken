@@ -92,6 +92,8 @@ async function playUntilResult(page, { maxSteps = 800, pickMuck = false, shotNam
     }
     const legal = page.locator('#hand .karte-knopf.erlaubt');
     if (await legal.count()) {
+      // Spielbare Karten dürfen nie abgedunkelt sein.
+      if (await page.locator('#hand .karte-knopf.erlaubt.gesperrt').count()) failures.push('Spielbare Karte ist abgedunkelt (erlaubt und gesperrt)');
       if (SHOTS && shotName && !shotTaken && (await page.locator('#stich .stich-karte').count()) >= 2) {
         shotTaken = true;
         await page.waitForTimeout(400);
@@ -270,6 +272,9 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await domClick(page.locator('#spruch-menue summary'));
   await domClick(page.locator('#spruch-liste button').first());
   check(await visible(page, '#platz-0 .sprechblase.spruch'), `[${size.name}] Spruch erscheint am eigenen Platz`);
+  await domClick(page.locator('#opt-eck')); // zeichnet den Tisch neu
+  check(await visible(page, '#platz-0 .sprechblase.spruch.stehend'), `[${size.name}] Spruch blinkt beim Neuzeichnen nicht erneut auf`);
+  await domClick(page.locator('#opt-eck'));
   check(!(await page.locator('#spruch-menue').evaluate((d) => d.open)), `[${size.name}] Spruch-Menü schließt nach der Wahl`);
   await domClick(page.locator('#nav-hilfe'));
   await page.waitForSelector('#screen-hilfe:not([hidden])');
@@ -342,6 +347,8 @@ async function connectPair() {
   check(await fits(host), 'QR-Ansicht scrollt nicht');
   await domClick(host.locator('#qr-zu'));
   check(!(await visible(host, '#qr-ansicht')), 'QR-Ansicht schließt');
+  const stunImLink = await host.evaluate(async (l) => (await (await import('/js/net.js')).fromCode(l, 'offer')).stun, offer);
+  check(stunImLink === 'stun:stun.cloudflare.com:3478', `Einladung bringt den voreingestellten STUN-Server mit (${stunImLink})`);
   check(offer.startsWith(`${URL_APP}#einladung=z`) && offer.length > 100, `Gepackter Einladungslink erzeugt (${offer.length} Zeichen)`);
 
   // Der Gast öffnet den Link direkt: Beitreten-Seite mit eingetragenem Code, Code verschwindet aus der Adresse.

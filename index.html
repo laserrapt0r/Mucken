@@ -254,9 +254,9 @@
       </div>
 
       <details class="tafel-details" id="stun-details">
-        <summary>Verbindung klappt nicht? Oder Mitspieler außerhalb eures WLANs?</summary>
-        <label class="zeile">STUN-Server <input type="text" id="stun" placeholder="leer lassen" autocomplete="off" spellcheck="false"></label>
-        <p class="kreide-klein">Ohne Eintrag klappt die Verbindung nur im selben Netz (z. B. alle im Wirtshaus-WLAN). Manche WLANs lassen aber nicht zu, dass sich zwei Geräte darin finden. Ein STUN-Server (z. B. stun:stun.l.google.com:19302) hilft dann oft, und auch über das Internet; er sieht dabei die IP-Adressen der Mitspieler. Beide Seiten müssen denselben Eintrag nutzen.</p>
+        <summary>Verbindung über das Internet (STUN-Server)</summary>
+        <label class="zeile">STUN-Server <input type="text" id="stun" placeholder="leer = nur im selben WLAN" autocomplete="off" spellcheck="false"></label>
+        <p class="kreide-klein">Damit Mitspieler sich über das Internet verbinden können, nennt ein STUN-Server jedem Gerät seine öffentliche Adresse. Voreingestellt ist der frei nutzbare Server von Cloudflare; er sieht dabei die IP-Adressen der Mitspieler, mehr nicht. Die Gäste übernehmen den Eintrag automatisch aus der Einladung. Leer lassen: ohne fremden Server, dann klappt es nur im selben WLAN – und auch dort nicht in jedem.</p>
       </details>
 
       <p id="lobby-error" class="fehler" role="alert"></p>
@@ -296,9 +296,9 @@
       </ol>
       <p id="guest-status" class="kreide-status" aria-live="polite"></p>
       <details class="tafel-details">
-        <summary>Verbindung klappt nicht? Oder über das Internet?</summary>
-        <label class="zeile">STUN-Server <input type="text" id="stun-gast" placeholder="leer lassen" autocomplete="off" spellcheck="false"></label>
-        <p class="kreide-klein">Nur nötig, wenn der Gastgeber auch einen eingetragen hat. Der Server sieht dabei eure IP-Adressen.</p>
+        <summary>Eigener STUN-Server (meist nicht nötig)</summary>
+        <label class="zeile">STUN-Server <input type="text" id="stun-gast" placeholder="wie beim Gastgeber" autocomplete="off" spellcheck="false"></label>
+        <p class="kreide-klein">Leer lassen: Es gilt der STUN-Server aus der Einladung. Der Server sieht dabei eure IP-Adressen.</p>
       </details>
       <p id="guest-error" class="fehler" role="alert"></p>
     </section>
@@ -318,7 +318,6 @@
         <div class="platz pos-2" id="platz-2"></div>
         <div class="platz pos-3" id="platz-3"></div>
         <div class="stich" id="stich" aria-label="Stich in der Tischmitte"></div>
-        <img class="krug" src="img/masskrug.svg" alt="" aria-hidden="true">
         <p class="tisch-meldung" id="status" aria-live="polite"></p>
         <div class="platz pos-0" id="platz-0"></div>
         <div class="ansage" id="ansage" hidden></div>
@@ -331,7 +330,7 @@
         <button type="button" id="zeige-verlauf" class="brett brett-mini" aria-expanded="false" aria-controls="log">Verlauf</button>
         <button type="button" id="zeige-plaetze" class="brett brett-mini" hidden>Mitspieler</button>
         <details class="anzeige spruch-menue" id="spruch-menue">
-          <summary class="brett brett-mini" id="spruch-knopf">Sagen</summary>
+          <summary class="brett brett-mini" id="spruch-knopf">Spruch</summary>
           <div class="anzeige-inhalt sagen-inhalt">
             <div class="chat-teil" id="chat-teil" hidden>
               <ol class="chat-verlauf" id="chat-verlauf" aria-live="polite" aria-label="Chat"></ol>

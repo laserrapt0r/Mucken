@@ -14,6 +14,8 @@ function newInviteId() {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+// Erlaubte STUN-Adressen: nur stun:/stuns: mit Rechnername und Port, nichts anderes.
+export const STUN_MUSTER = /^stuns?:[A-Za-z0-9.-]{1,80}(:\d{1,5})?$/;
 export const ERSTER_ZUSCHAUER = 4; // Plätze 4–6 sind Zuschauer
 export const MAX_PLATZ = 6;
 const MAX_ENTPACKT = 65536; // Bytes: Obergrenze beim Entpacken (gegen „Zip-Bomben“)
@@ -127,6 +129,7 @@ export async function fromCode(code, expectType) {
     throw new Error('Der Code ist unvollständig.');
   }
   obj.name = cleanName(obj.name);
+  if (typeof obj.stun !== 'string' || !STUN_MUSTER.test(obj.stun)) delete obj.stun;
   return obj;
 }
 
@@ -247,7 +250,9 @@ export class Host {
     }
     // Während des Wartens neu eingeladen oder geschlossen: dieser Code ist nicht mehr gültig.
     if (this.peers.get(seat) !== peer) throw stale();
-    return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp });
+    // Der STUN-Server des Gastgebers reist mit, damit Gäste nichts eintragen müssen.
+    const stun = this.iceServers[0]?.urls;
+    return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp, ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
   }
 
   // Die Zuordnung läuft über die Einladungskennung: Wurden die Plätze inzwischen getauscht,
@@ -354,10 +359,12 @@ export class Guest {
   }
 
   async answer(code, name = '') {
-    const { sdp, seat, inv } = await fromCode(code, 'offer');
+    const { sdp, seat, inv, stun } = await fromCode(code, 'offer');
     this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
-    this.pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung.
+    const iceServers = this.iceServers.length ? this.iceServers : stun ? [{ urls: stun }] : [];
+    this.pc = new RTCPeerConnection({ iceServers });
     const pc = this.pc;
     let done = false;
     const lost = () => {
