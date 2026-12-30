@@ -203,6 +203,9 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   // Vorlage mit Geier wählen, Geier-Wert ändern
   await domClick(page.locator('[data-vorlage="geier"]'));
   check(await page.isChecked('#g-geier'), `[${size.name}] Vorlage „Muck, Wenz & Geier“ setzt Geier`);
+  check(await page.locator('[data-vorlage="geier"]').evaluate((b) => b.classList.contains('aktiv')),
+    `[${size.name}] Gewählte Vorlage ist markiert`);
+  check(await page.inputValue('#erhoehen') === 'jedes', `[${size.name}] Erhöhen: Vorgabe „jedes höhere Spiel“`);
   await page.fill('#w-geier-00', '3');
   check(await page.inputValue('#w-geier-01') === '4' && await page.inputValue('#w-geier-22') === '9',
     `[${size.name}] Grundwert +1: die übrigen Geier-Werte wandern mit`);

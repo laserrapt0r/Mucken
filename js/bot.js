@@ -2,7 +2,7 @@
 // offen liegende und schon gefallene Karten (game.stiche, game.trick, game.vor), die Ansagen und den
 // Kontra-Stand. Fremde Hände (game.hands anderer Plätze) lesen sie nie.
 import {
-  GAMES, POINTS, TRUMP_ORDER, announceRank, cardId, cardPoints, followSuit, fullDeck, isTrump, legalCards, levelsOf,
+  GAMES, POINTS, TRUMP_ORDER, announceRank, cardId, spielErlaubt, cardPoints, followSuit, fullDeck, isTrump, legalCards, levelsOf,
   parseCard, strength, tableValue, teamOf, trickWinner,
 } from './engine.js';
 
@@ -165,7 +165,7 @@ export function botAnnounce(game, seat, opts) {
   const partnerSchwach = game.calls[(seat + 2) % 4] === 'weiter' ? 0.03 : 0;
   const laune = rauschen(pr);
   const ok = (k) => {
-    if (k.rank <= ueber) return false;
+    if (k.rank <= ueber || !spielErlaubt(r, game.eigenes[seat], k.game)) return false;
     const normal = !ann && game.ansageTurn === 3 ? G.letzter : G.normal;
     const grenze = k.level === 2 ? G.schwarz : k.level === 1 ? G.schneider : normal;
     return k.p + laune >= Math.max(grenze, partnerHaelt ? G.partner : 0) + partnerSchwach;

@@ -1,5 +1,5 @@
 // Darstellung des Tisches: Plätze, Stich, Ansage, Hand, Abrechnung, Austeilen, Tastenkürzel. Alle Texte über textContent (kein innerHTML).
-import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, isTrump, parseCard, sortHand } from './engine.js';
+import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, spielErlaubt, isTrump, parseCard, sortHand } from './engine.js';
 import { cardFace, cardLabel } from './cards.js';
 import { Klang } from './klang.js';
 import { sag, spruchText } from './sprache.js';
@@ -585,7 +585,9 @@ export function renderAnsage(view, showHand) {
     box.append(el('p', 'kreide-klein ansage-hinweis', sag.eingeworfen(ein)));
   }
   // Stärkste Spiele zuerst
-  const games = GAMES.filter((g) => r.games[g].enabled).sort((a, b) => r.order.indexOf(b) - r.order.indexOf(a));
+  // Mit der Hausregel „nur das eigene Spiel“ bleibt, wer schon angesagt hat, bei seinem Spiel.
+  const eigenes = view.ansage.eigenes?.[view.seat] ?? null;
+  const games = GAMES.filter((g) => r.games[g].enabled && spielErlaubt(r, eigenes, g)).sort((a, b) => r.order.indexOf(b) - r.order.indexOf(a));
   const higher = el('details', 'ansage-mehr');
   higher.open = state.ansageMehrOpen;
   higher.addEventListener('toggle', () => { state.ansageMehrOpen = higher.open; });

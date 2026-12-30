@@ -923,3 +923,72 @@ test('Rangfolge: neues Spiel reiht sich nach seinem Wert ein, Bisheriges bleibt'
   assert.deepEqual(sinnvolleRangfolge(g, 'wenz,muck,geier'), ['muck', 'geier']);
   assert.deepEqual(sinnvolleRangfolge(structuredClone(DEFAULT_RULES.games), ''), ['wenz', 'muck']);
 });
+
+test('Hausregel „Beim Erhöhen“: nur das eigene Spiel oder jedes höhere', () => {
+  const mitGeier = (erhoehen) => {
+    const r = rules({ erhoehen });
+    r.games = structuredClone(DEFAULT_RULES.games);
+    r.games.geier.enabled = true;
+    r.order = ['geier', 'wenz', 'muck'];
+    return new Game(r, ['A', 'B', 'C', 'D'], { dealer: 3, rng: seeded(12) });
+  };
+  const runde = (g) => {
+    g.announce(0, 'wenz');
+    g.announce(1, 'muck');
+    g.announce(2, null);
+    g.announce(3, null);
+    assert.equal(g.phase, 'ansage');
+    assert.equal(g.turnSeat, 0);
+  };
+  const eigen = mitGeier('eigenes');
+  runde(eigen);
+  assert.throws(() => eigen.announce(0, 'geier', 1), /eigene Spiel \(Wenz\)/);
+  assert.deepEqual(eigen.view(0).ansage.eigenes, ['wenz', 'muck', null, null]);
+  checkView(JSON.parse(JSON.stringify(eigen.view(0))));
+  eigen.announce(0, 'wenz', 1); // Schneider-Wenz darf er
+  assert.throws(() => eigen.announce(1, 'wenz', 2), /eigene Spiel \(Muck\)/);
+  eigen.announce(1, 'muck', 2);
+  assert.equal(eigen.phase, 'spiel'); // Schwarz-Muck ist das Höchste
+  // Wer noch nichts angesagt hat, wählt frei.
+  const frei = mitGeier('eigenes');
+  runde(frei);
+  frei.announce(0, 'wenz', 1);
+  frei.announce(1, null);
+  frei.announce(2, 'geier', 2);
+  assert.equal(frei.ann.game, 'geier');
+  // Vorgabe: jedes höhere Spiel.
+  const jedes = mitGeier('jedes');
+  runde(jedes);
+  jedes.announce(0, 'geier', 1);
+  assert.equal(jedes.ann.game, 'geier');
+  assert.deepEqual(validateRules(rules({ erhoehen: 'manchmal' })), ['Ungültige Regel fürs Erhöhen.']);
+  assert.equal(DEFAULT_RULES.erhoehen, 'jedes');
+});
+
+test('Bots halten sich an „nur das eigene Spiel“', () => {
+  for (let i = 0; i < 300; i++) {
+    const r = rules({ erhoehen: 'eigenes' });
+    r.games = structuredClone(DEFAULT_RULES.games);
+    r.games.geier.enabled = true;
+    r.order = ['geier', 'wenz', 'muck'];
+    const g = new Game(r, ['A', 'B', 'C', 'D'], { dealer: i % 4, rng: seeded(1000 + i) });
+    while (g.phase === 'ansage') {
+      const s = g.turnSeat;
+      const a = g.pflichtWahl === s ? botPflicht(g, s) : botAnnounce(g, s, { stufe: 'stammtisch' });
+      g.announce(s, a?.game ?? null, a?.level ?? 0); // würfe bei einer unerlaubten Ansage
+      if (g.phase !== 'ansage') break;
+    }
+  }
+});
+
+test('Spielstand von vor der Regel „Beim Erhöhen“ lässt sich fortsetzen', () => {
+  const g = new Game(rules(), ['A', 'B', 'C', 'D'], { dealer: 3, rng: seeded(5) });
+  g.announce(0, 'wenz');
+  const alt = g.toJSON();
+  delete alt.rules.erhoehen;
+  delete alt.eigenes;
+  const neu = Game.fromJSON(alt);
+  assert.equal(neu.rules.erhoehen, 'jedes');
+  assert.deepEqual(neu.eigenes, [null, null, null, null]);
+  neu.announce(1, 'muck');
+});

@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.4.4 – 30.12.2026
+
+### Neu
+- Hausregel „Beim Erhöhen“: „jedes höhere Spiel“ (Vorgabe, wie bisher) oder „nur das eigene Spiel“ – dann darf, wer schon angesagt hat, nur sein Spiel mit Schneider oder Schwarz erhöhen. Bots und Ansage-Knöpfe beachten die Regel; ältere Spielstände laufen mit „jedes höhere Spiel“ weiter.
+
+### Behoben
+- Die gewählte Regel-Vorlage wird wieder markiert.
+
 ## 0.4.3 – 30.12.2026
 
 ### Behoben

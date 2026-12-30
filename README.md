@@ -14,6 +14,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Wertung einer verlorenen Ansage und die Bobbl-Grenze.
   - Verhalten bei „alle weiter“: einwerfen oder ein Pflichtspiel. Das Pflichtspiel kann fest oder frei wählbar sein, als Muss-Spiel gelten oder nur einen Punkt zählen.
   - Ob man den eigenen Partner überbieten darf.
+  - Ob man beim Erhöhen das Spiel wechseln darf oder bei seinem eigenen bleibt.
   - Kontra, Re, Hirsch und Supra mit einstellbarem Zeitpunkt.
   - Hänger (wer zuerst zwei Bobbl gewinnt) und auf Wunsch eine Geld-Abrechnung pro Bobbl oder pro Hänger.
   - Drei Vorlagen für den schnellen Start.

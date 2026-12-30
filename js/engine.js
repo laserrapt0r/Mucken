@@ -50,6 +50,9 @@ export const DEFAULT_RULES = {
   verloren: 'grundwert',
   // Startet auch das Überbieten durch den eigenen Partner eine neue Ansagerunde? (Quelle: „auch der eigene Partner“)
   partnerAbnehmen: true,
+  // Beim Überbieten: 'jedes' = jedes höhere Spiel (wie beim Schafkopf), 'eigenes' = wer schon angesagt hat,
+  // darf nur sein eigenes Spiel höher ansagen (Schneider/Schwarz). Keine Mucken-Quelle regelt das ausdrücklich.
+  erhoehen: 'jedes',
   bobbl: 21, // Punktelimit, ab dem ein Bobbl entschieden ist (21 oder 31)
   allPass: 'einwerfen', // 'einwerfen' oder 'pflicht'
   // Pflichtspiel des Eichel-Ober-Besitzers: spiel = festes Spiel oder 'frei' (er wählt selbst);
@@ -77,6 +80,9 @@ export const MAX_CENT = 10000;
 export const PFLICHT_SPIELE = [...GAMES, 'frei'];
 export const GLEICHSTAND = ['gegner', 'spieler', 'ungewertet'];
 export const UEBERNIMMT = ['aus', 'gleichstand', 'ganz'];
+export const ERHOEHEN = ['jedes', 'eigenes'];
+// Darf ein Platz mit seinem bisherigen Spiel (null = noch nichts angesagt) dieses Spiel ansagen?
+export const spielErlaubt = (rules, eigenes, game) => rules.erhoehen !== 'eigenes' || eigenes == null || eigenes === game;
 
 // Stufen, die in einer Regel überhaupt vorkommen können (0 immer, 1/2 nur wenn eingeschaltet).
 export const levelsOf = (rules) => [0, 1, 2].filter((l) => l === 0 || (l === 1 ? rules.schneider.enabled : rules.schwarz.enabled));
@@ -134,6 +140,7 @@ export function validateRules(rules) {
   if (!sameSet) errors.push('Die Rangfolge muss genau die aktiven Spiele enthalten.');
   if (!['grundwert', 'angesagt'].includes(rules.verloren)) errors.push('Ungültige Regel für verlorene Ansagen.');
   if (typeof rules.partnerAbnehmen !== 'boolean') return ['Die Regeln sind unvollständig.'];
+  if (!ERHOEHEN.includes(rules.erhoehen)) errors.push('Ungültige Regel fürs Erhöhen.');
   if (![21, 31].includes(rules.bobbl)) errors.push('Bobbl-Limit muss 21 oder 31 sein.');
   if (!['einwerfen', 'pflicht'].includes(rules.allPass)) errors.push('Ungültige Regel für „alle passen“.');
   if (typeof rules.einwurfVerdoppelt !== 'boolean') return ['Die Regeln sind unvollständig.'];
@@ -279,6 +286,7 @@ export class Game {
     this.passesSinceBid = 0; // „weiter“ seit der letzten Ansage
     this.ann = null; // höchste bisherige Ansage {seat, game, level}
     this.pflichtWahl = null; // Sitz, der beim freien Pflichtspiel ein Spiel ansagen muss
+    this.eigenes = [null, null, null, null]; // erstes in dieser Runde angesagtes Spiel je Platz (Regel „erhoehen“)
     this.contract = null;
     this.trick = [];
     this.vor = [null, null, null, null]; // vorgeworfene Karten im laufenden Stich (noch nicht an der Reihe)
@@ -338,6 +346,10 @@ export class Game {
       if (this.ann && rank <= announceRank(r, this.ann.game, this.ann.level)) {
         throw new Error('Ansage muss über der bisherigen liegen.');
       }
+      if (!spielErlaubt(r, this.eigenes[seat], game)) {
+        throw new Error(`Beim Erhöhen nur das eigene Spiel (${GAME_NAME[this.eigenes[seat]]}).`);
+      }
+      this.eigenes[seat] ??= game;
       // Eine bisherige Ansage wurde überboten („abgenommen“). Ob das auch beim eigenen Partner
       // eine neue Ansagerunde auslöst, ist Hausregel.
       if (this.ann && (r.partnerAbnehmen || teamOf(this.ann.seat) !== teamOf(seat))) this.overridden = true;
@@ -641,6 +653,9 @@ export class Game {
   static fromJSON(daten, rng = secureRng) {
     if (!daten || typeof daten !== 'object' || daten.v !== SPEICHER_VERSION) throw new Error('Spielstand passt nicht.');
     const { v, ...felder } = structuredClone(daten);
+    // Spielstände von vor 0.4.4 kennen die Regel „erhoehen“ noch nicht: Sie spielten mit „jedes“.
+    if (felder.rules && typeof felder.rules === 'object' && !('erhoehen' in felder.rules)) felder.rules.erhoehen = 'jedes';
+    if (!('eigenes' in felder)) felder.eigenes = [null, null, null, null];
     if (validateRules(felder.rules).length) throw new Error('Spielstand: Regeln ungültig.');
     const g = Object.assign(Object.create(Game.prototype), felder, { rng });
     const karten = [
@@ -672,7 +687,7 @@ export class Game {
       haengerBobbl: this.haengerBobbl.slice(),
       haengerLost: this.haengerLost.slice(),
       ansage: this.phase === 'ansage'
-        ? { turn: this.turnSeat, ann: this.ann, done: this.ansageTurn, pflichtWahl: this.pflichtWahl }
+        ? { turn: this.turnSeat, ann: this.ann, done: this.ansageTurn, pflichtWahl: this.pflichtWahl, eigenes: this.eigenes.slice() }
         : null,
       contract: this.contract,
       turn: this.turnSeat,
@@ -778,6 +793,7 @@ export function checkView(v) {
     const a = v.ansage;
     if (!a || !isSeat(a.turn) || a.turn !== v.turn || !isInt(a.done, 4)) bad('Ansagerunde');
     if (a.ann !== null && (!isSeat(a.ann?.seat) || !activeGame(a.ann?.game) || !isInt(a.ann?.level, 2))) bad('bisherige Ansage');
+    if (!Array.isArray(a.eigenes) || a.eigenes.length !== 4 || a.eigenes.some((g) => g !== null && !activeGame(g))) bad('eigene Spiele');
     if (a.pflichtWahl !== null && (!isSeat(a.pflichtWahl) || a.pflichtWahl !== a.turn || a.ann !== null
       || v.rules.allPass !== 'pflicht' || v.rules.pflicht.spiel !== 'frei')) bad('Pflichtwahl');
   }

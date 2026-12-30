@@ -37,6 +37,7 @@ Stand: 29.12.2026. Die Quellen sind Wikipedia-Artikel und ein Schafkopf-Regelwer
 - Werte-Tabelle je Spiel (angesagt × erreicht); ändert man den Wert „gewonnen“, wandern die übrigen Werte der Zeile mit
 - Verlorene Ansage: Gegner bekommen den Wert eines normalen Spiels oder den angesagten Wert (Hausregel)
 - Partner-Überbieten startet eine neue Ansagerunde oder nicht (Hausregel)
+- Beim Erhöhen jedes höhere Spiel oder nur das eigene (Hausregel). Keine Mucken-Quelle regelt das ausdrücklich; in den Wikipedia-Beispielen bleibt jeder bei seinem Spiel, beim Schafkopf (pagat.com) darf man jedes höhere Spiel ansagen. Vorgabe daher „jedes höhere Spiel“.
 - Bobbl-Limit 21 oder 31
 - Einwerfen oder Pflichtspiel, Einwurf mit Verdopplung; Pflichtspiel fest oder nach Wahl, auf Wunsch nur 1 Punkt, 60:60 für Gegner, Pflichtspieler (Muss-Spiel) oder ungewertet
 - Kontra, Re, Hirsch, Supra (Quellen nennen auch „Sup“): jede Stufe verdoppelt. Umgesetzt als Hausregel: höchste Stufe und Zeitpunkt für Kontra (Fragerunde vor der ersten Karte, bis zur eigenen ersten Karte oder während des ersten Stichs) einstellbar; weitere Stufen jeweils als sofortige Antwort der anderen Partei.

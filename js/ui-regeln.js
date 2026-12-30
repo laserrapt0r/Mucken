@@ -82,6 +82,7 @@ export function readRulesForm() {
     schwarz: { enabled: $('schwarz-on').checked },
     verloren: $('verloren').value,
     partnerAbnehmen: $('partner-abnehmen').checked,
+    erhoehen: $('erhoehen').value,
     bobbl: Number($('bobbl').value),
     haenger: $('haenger-on').checked,
     geld: { art: $('geld-art').value, cent: Number($('geld-cent').value) },
@@ -111,6 +112,7 @@ export function writeRulesForm(r) {
   $('schwarz-on').checked = r.schwarz.enabled;
   $('verloren').value = r.verloren;
   $('partner-abnehmen').checked = r.partnerAbnehmen;
+  $('erhoehen').value = r.erhoehen;
   $('bobbl').value = String(r.bobbl);
   $('haenger-on').checked = r.haenger;
   $('geld-art').value = r.geld.art;
@@ -173,10 +175,15 @@ export function refreshRulesForm(r = readRulesForm()) {
   markVorlage();
 }
 
+// Vergleich unabhängig von der Reihenfolge der Schlüssel (Formular und Vorgaben listen sie verschieden).
+const geordnet = (x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, geordnet(x[k])]))
+  : Array.isArray(x) ? x.map(geordnet) : x);
+
 export function markVorlage() {
-  const now = JSON.stringify(readRulesForm());
+  const now = JSON.stringify(geordnet(readRulesForm()));
   for (const b of document.querySelectorAll('[data-vorlage]')) {
-    b.classList.toggle('aktiv', JSON.stringify(VORLAGEN[b.dataset.vorlage]()) === now);
+    b.classList.toggle('aktiv', JSON.stringify(geordnet(VORLAGEN[b.dataset.vorlage]())) === now);
   }
 }
 
@@ -231,7 +238,7 @@ export function rulesSummary(r) {
     + `, 60:60 ${{ gegner: 'Gegner', spieler: 'Pflichtspieler', ungewertet: 'ungewertet' }[p.gleichstand]}`;
   return [
     games + (stufen.length ? ` (angesagt: normal/${stufen.join('/')})` : ''),
-    orderLabel(r.order) + (r.partnerAbnehmen ? '' : ', Partner nimmt nicht ab'),
+    orderLabel(r.order) + (r.partnerAbnehmen ? '' : ', Partner nimmt nicht ab') + (r.erhoehen === 'eigenes' ? ', erhöhen nur im eigenen Spiel' : ''),
     stufen.length ? '' : 'ohne Schneider und Schwarz',
     `verloren: Gegner kriegen ${r.verloren === 'angesagt' ? 'den angesagten Wert' : 'den normalen Wert'}`,
     `Bobbl bei ${r.bobbl}${r.haenger ? ', mit Hänger' : ''}`,
