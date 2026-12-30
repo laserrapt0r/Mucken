@@ -543,6 +543,7 @@ export class Guest {
     this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
     this.hostFp = fingerabdruck(sdp); // für den Platz-Schlüssel: nur an denselben Gastgeber
+    this.zuschauer = seat >= ERSTER_ZUSCHAUER; // nur für die Anzeige; die Rechte vergibt der Gastgeber
     // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung.
     const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stun }] : [];
     this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers] });

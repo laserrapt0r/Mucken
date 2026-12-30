@@ -171,7 +171,9 @@ export function startHostGame() {
     if (state.seatTypes[i] === 'remote' && !state.host?.isOpen(i)) missing.push(state.names[i]);
   }
   if (missing.length) {
-    setText('lobby-error', `Noch nicht verbunden: ${missing.join(', ')}. Einladen oder den Platz einem Bot geben.`);
+    const zuschauer = Object.values(state.zuschauer).filter((z) => z.verbunden).map((z) => z.name);
+    setText('lobby-error', `Noch nicht verbunden: ${missing.join(', ')}. Einladen oder den Platz einem Bot geben.${zuschauer.length
+      ? ` Nur als Zuschauer verbunden: ${zuschauer.join(', ')}. Zum Mitspielen beim Platz auf „Einladen“ drücken und diesen Link schicken.` : ''}`);
     return;
   }
   setText('lobby-error', '');
@@ -218,7 +220,7 @@ export async function startInvite(seat) {
     if (state.host !== host) return; // inzwischen verlassen
     setText('lobby-error', '');
     state.inviteSeat = seat;
-    setText('einladung-titel', seat >= ERSTER_ZUSCHAUER ? 'Einladung für einen Zuschauer' : `Einladung für ${state.names[seat]}`);
+    setText('einladung-titel', seat >= ERSTER_ZUSCHAUER ? 'Einladung für einen Zuschauer (spielt nicht mit)' : `Einladung für ${state.names[seat]}`);
     $('invite-code').value = einladungsLink(code);
     // Ohne STUN stehen nur lokale Adressen im Code: Das klappt nur im selben Netz.
     const lokal = await nurLokal(code, 'offer');
@@ -330,9 +332,15 @@ export const TURN_HINWEIS_GAST = 'Ausweg: ein TURN-Server (Relay), beim Gastgebe
 export function onHostStatus(seat, status) {
   if (state.mode !== 'host') return;
   if (seat >= ERSTER_ZUSCHAUER) return zuschauerStatus(seat, status);
-  if (state.inviteSeat === seat) {
+  const angezeigt = state.inviteSeat === seat;
+  if (angezeigt) {
     state.inviteSeat = null;
     $('einladung').hidden = true;
+  }
+  // Auch wenn gerade eine andere Einladung angezeigt wird: ein gescheiterter Platz wird gemeldet.
+  const wartete = status !== 'verbunden' && state.screen === 'besetzen' && !state.gehalten[seat] && !partyVisible();
+  if (!angezeigt && wartete && state.schluessel[seat]) setText('lobby-error', `${state.names[seat]} ist nicht mehr verbunden. Bitte neu einladen.`);
+  else if (angezeigt || wartete) {
     setText('lobby-error', status === 'verbunden'
       ? ''
       : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${state.nurMdns?.[seat] ? MDNS_URSACHE : `${URSACHEN}${state.ohneRelay?.[seat] ? ` ${TURN_HINWEIS}` : ''} Bitte neu einladen.`}`);
@@ -560,7 +568,9 @@ export async function guestAnswer() {
     const code = await state.guest.answer($('offer-code').value.trim(), $('gast-name').value);
     $('guest-answer-out').value = code;
     $('beitritt-antwort').hidden = false;
-    setText('guest-status', 'Antwortcode an den Gastgeber schicken. Sobald ausgeteilt wird, geht der Tisch auf.');
+    setText('guest-status', state.guest.zuschauer
+      ? 'Das ist eine Einladung zum Zuschauen: Du siehst den Tisch, spielst aber nicht mit. Antwortcode an den Gastgeber schicken.'
+      : 'Antwortcode an den Gastgeber schicken. Sobald ausgeteilt wird, geht der Tisch auf.');
     wachHalten();
   } catch (e) {
     setText('guest-error', e.message);
@@ -576,7 +586,9 @@ export function onGuestStatus(status) {
     state.guestVerbunden = true;
     wachHalten();
     hallo();
-    setText('guest-status', 'Verbunden! Warte, bis der Gastgeber austeilt … Tipp: Seite offen lassen, nicht wegwischen.');
+    setText('guest-status', state.guest?.zuschauer
+      ? 'Verbunden – als Zuschauer (du spielst nicht mit). Zum Mitspielen braucht es vom Gastgeber den Link über „Einladen“ beim Platz. Tipp: Seite offen lassen.'
+      : 'Verbunden! Warte, bis der Gastgeber austeilt … Tipp: Seite offen lassen, nicht wegwischen.');
   } else {
     state.guestLost = true;
     const ohneRelay = state.guest?.ohneRelay && !$('turn-gast').value.trim();

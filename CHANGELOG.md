@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.4.3 – 30.12.2026
+
+### Behoben
+- Zuschauer- und Mitspieler-Einladung waren leicht zu verwechseln: Der Gast sieht jetzt, wenn er nur als Zuschauer eingeladen bzw. verbunden ist, und der Gastgeber bekommt beim Austeilen einen Hinweis, wenn jemand nur als Zuschauer statt auf dem Platz sitzt.
+- Scheitert die Verbindung zu einem Platz, während gerade eine andere Einladung angezeigt wird, meldet der Gastgeber das jetzt auch.
+
 ## 0.4.2 – 30.12.2026
 
 ### Neu
