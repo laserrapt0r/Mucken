@@ -88,6 +88,17 @@ export function showScreen(name) {
   if (name === 'besetzen') refreshSeatingScreen();
   wachHalten();
   window.scrollTo(0, 0);
+  // Tastatur und Bildschirmleser: Steht der Fokus nicht schon im neuen Bildschirm, geht er an dessen
+  // Überschrift (am Tisch an die Hand bzw. bleibt, wo er ist).
+  const box = $(`screen-${name}`);
+  const a = document.activeElement;
+  if (name !== 'tisch' && !(a && a !== document.body && box.contains(a)) && !document.querySelector('dialog[open]')) {
+    const ziel = box.querySelector('h1, h2');
+    if (ziel) {
+      if (!ziel.hasAttribute('tabindex')) ziel.setAttribute('tabindex', '-1');
+      ziel.focus({ preventScroll: true });
+    }
+  }
 }
 
 export function setText(id, text) {

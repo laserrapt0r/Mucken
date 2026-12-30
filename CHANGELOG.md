@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## Unveröffentlicht
+
+### Behoben
+- **Sicherheit:** Der Platz-Schlüssel geht nur noch an einen Gastgeber mit eindeutigem Verbindungs-Fingerabdruck; ein vorgeschobener fremder Abdruck im Einladungslink bekommt ihn nicht mehr. Nach „Partie fortsetzen“ kommt ein Gerät nur mit Rückfrage auf einen vergebenen Platz. Chat und Sprüche erreichen keine noch ungeprüften Geräte. Unsichtbare Zeichen und übereinandergestapelte Akzente werden aus Chat, Namen und Verlauf entfernt, beim Gast auch in Texten vom Gastgeber.
+- Eine unbeantwortete Zuschauer-Einladung blockiert die Zuschauerplätze nicht mehr; ein Einladungslink trennt einen verbundenen Gast nur nach Rückfrage; „Antwortcode erzeugen“ ist gegen Doppelklick gesperrt; der Offline-Speicher holt nach einem Update keine veralteten Dateien mehr.
+- Die Abrechnung nimmt den Fokus nicht mehr aus dem Chat (ein getipptes „n“ startete sonst die nächste Runde) und scrollt das Ergebnis nicht mehr weg. Der Tastaturfokus übersteht das Neuzeichnen des Tisches und den Bildschirmwechsel.
+- Eine gleich nach dem Verlassen begonnene Partie wird wieder richtig ausgeteilt; nach „Partie fortsetzen“ fliegen liegende Stichkarten nicht noch einmal herein.
+- „Weiter“ in der Ansage bleibt auf dem Handy sichtbar, auch mit aufgeklappten Schneider-/Schwarz-Ansagen. Das Platz-frei-Schild liegt über der Ansage und hat größere Knöpfe. Gesperrte Knöpfe sehen gesperrt aus.
+- Die Abrechnung nennt bei „Kontra übernimmt: nein“ wieder 61 nötige Augen; die Statistik zählt Schneider beim Muss-Spiel wie die Abrechnung.
+- Bots rechnen bei der Ansage nicht mehr mit Schneider- oder Schwarz-Zuschlägen, die die Hausregel abgeschaltet hat.
+- Texte: Lizenzangaben zur Schrift, Erklärung „Augen“, Tastenkürzel, Optionsnamen, README-Angaben zu Bots, Statistik und Tests.
+
 ## 0.4.0 – 30.12.2026
 
 ### Neu

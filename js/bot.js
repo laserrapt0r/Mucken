@@ -123,8 +123,14 @@ function chancen(hand, g, vorhand) {
 function erwartung(r, g, level, ch) {
   const w = r.games[g].werte;
   const verlust = r.verloren === 'angesagt' ? w[['normal', 'schneider', 'schwarz'][level]][0] : w.normal[0];
-  if (level === 0) return ch.p * w.normal[0] + ch.pS * (w.normal[1] - w.normal[0]) - (1 - ch.p) * verlust;
-  if (level === 1) return ch.pS * w.schneider[0] + ch.pW * (w.schneider[1] - w.schneider[0]) - (1 - ch.pS) * verlust;
+  // Zuschläge nur für Stufen, die die Hausregel kennt (gesperrte Tabellenzellen zählen nicht).
+  const mitS = r.schneider.enabled;
+  const mitW = r.schwarz.enabled;
+  if (level === 0) {
+    const zuschlag = mitS ? ch.pS * (w.normal[1] - w.normal[0]) : mitW ? ch.pW * (w.normal[2] - w.normal[0]) : 0;
+    return ch.p * w.normal[0] + zuschlag - (1 - ch.p) * verlust;
+  }
+  if (level === 1) return ch.pS * w.schneider[0] + (mitW ? ch.pW * (w.schneider[1] - w.schneider[0]) : 0) - (1 - ch.pS) * verlust;
   return ch.pW * w.schwarz[0] - (1 - ch.pW) * verlust;
 }
 

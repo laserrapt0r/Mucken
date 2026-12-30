@@ -269,6 +269,7 @@ export function renderSeat(view, seat, k, viewer) {
     const backs = el('div', 'ruecken');
     const n = state.geben ? Math.min(view.handCounts[seat], state.geben.dealt[seat]) : view.handCounts[seat];
     for (let i = 0; i < n; i++) backs.append(cardFace(null));
+    backs.setAttribute('role', 'img');
     backs.setAttribute('aria-label', `${view.names[seat]}: ${view.handCounts[seat]} Karten`);
     box.append(backs);
   }
@@ -310,6 +311,7 @@ export function renderStich(view, viewer) {
     box.classList.add('zeigen');
     for (const p of view.lastTrick.plays) {
       const slot = el('div', `stich-karte pos-${rel(p.seat, viewer)}`);
+      slot.setAttribute('role', 'img');
       if (p.seat === view.lastTrick.winner) slot.classList.add('sieger');
       slot.append(cardFace(p.id, { eck: state.opt.eck }));
       slot.setAttribute('aria-label', `${view.names[p.seat]}: ${cardLabel(p.id)}`);
@@ -336,6 +338,7 @@ export function renderStich(view, viewer) {
   for (const p of plays) {
     const k = rel(p.seat, viewer);
     const slot = el('div', `stich-karte pos-${k}`);
+    slot.setAttribute('role', 'img');
     slot.dataset.karte = p.id;
     if (ani.flug.has(p.id)) slot.classList.add('unterwegs'); // fliegt noch: erst bei Ankunft zeigen
     if (view.trick.length && vorSeats.has(p.seat)) slot.classList.add('vorgeworfen');
@@ -607,7 +610,7 @@ export function renderAnsage(view, showHand) {
     box.append(higher);
   }
   if (muss) return;
-  const last = el('div', 'ansage-reihe');
+  const last = el('div', 'ansage-reihe ansage-weiter');
   const weiter = button('brett weiter', 'Weiter', () => sendAction({ type: 'ansage', game: null, level: 0 }));
   if (state.tipp?.art === 'ansage' && state.tipp.game === null) weiter.classList.add('tipp');
   last.append(weiter);
@@ -954,8 +957,7 @@ export function renderResultEnd(box, res, names, wasHidden) {
         const knopf = $('naechste-runde');
         const a = document.activeElement;
         if (!knopf?.isConnected || (a && a !== document.body && !a.closest('#result'))) return;
-        knopf.focus({ preventScroll: true });
-        knopf.scrollIntoView({ block: 'nearest' });
+        knopf.focus({ preventScroll: true }); // nicht hinscrollen: das Ergebnis oben bleibt sichtbar
       }, 1600);
     }
   } else {

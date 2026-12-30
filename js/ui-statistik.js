@@ -55,6 +55,7 @@ export function statistikEinrichten() {
     if (!window.confirm('Die Statistik auf diesem Gerät löschen? Das lässt sich nicht rückgängig machen.')) return;
     statistikLoeschen();
     statistikAnzeigen();
+    document.getElementById('reiter-statistik')?.focus(); // der Knopf ist jetzt gesperrt: Fokus nicht verlieren
   });
   statistikAnzeigen();
 }
