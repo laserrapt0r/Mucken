@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.3.3 – 30.12.2026
+
+### Geändert
+- Auch Knöpfe (etwa „Re!“, „Bassd scho“, „Nu a Runde – neu gebn“), Überschriften, Bierdeckel und Spielstand verwenden jetzt die Leseschrift statt der Fraktur. Fraktur bleibt nur im Schriftzug „Mucken“.
+
 ## 0.3.2 – 30.12.2026
 
 ### Geändert

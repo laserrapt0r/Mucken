@@ -1668,3 +1668,11 @@ kbd { padding: 0 0.3em; border: 0.0625rem solid currentColor; border-radius: 0.2
   font-family: var(--lese-schrift);
   font-size-adjust: 0.44;
 }
+
+/* Fraktur nur noch im Schriftzug „Mucken“: Knöpfe und Überschriften in der Leseschrift. */
+.brett, .tafel-titel, .deckel-platz input[type='text'], .deckel, .stand-titel,
+.einladung h3, .abrechnung h2, .abrechnung .bobbl-meldung, .hilfe h2, .hilfe h3 {
+  font-family: var(--lese-schrift);
+  font-size-adjust: 0.44;
+  font-weight: bold;
+}
