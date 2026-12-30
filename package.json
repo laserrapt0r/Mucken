@@ -1,6 +1,6 @@
 {
   "name": "mucken",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Das bayerisch-fränkische Kartenspiel Mucken im Browser, mit Hausregeln und Mehrspieler ohne Server",
   "license": "MIT",
   "private": true,

@@ -557,7 +557,7 @@ export function tally(n) {
   const groups = Math.ceil(shown / 5);
   const width = Math.max(1, groups * 30);
   svg.setAttribute('viewBox', `0 0 ${width} 26`);
-  svg.setAttribute('width', String(width));
+  svg.style.width = `${width / 16}rem`; // wächst wie alles andere mit der Grundschrift
   svg.setAttribute('aria-hidden', 'true');
   for (let i = 0; i < shown; i++) {
     const g = Math.floor(i / 5);

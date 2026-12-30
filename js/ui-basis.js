@@ -31,7 +31,7 @@ export const state = {
   hostTypes: ['self', 'remote', 'remote', 'remote'],
   seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
   substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
-  names: ['Toni', 'Sepp', 'Vroni', 'Hias'],
+  names: ['Toni', 'Sepp', 'Vroni', 'Klaus'],
   rules: null,
   revealed: null, // Ein-Gerät: Sitz, dessen Hand gerade sichtbar ist
   lastViewer: 0,

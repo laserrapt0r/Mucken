@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.3.2 – 30.12.2026
+
+### Geändert
+- **Große Bildschirme:** Ab etwa 1600×900 wächst alles mit (bei 4K rund doppelt so groß), Tisch und Tafeln nutzen den Platz. Handys und Tablets bleiben unverändert.
+- **Lesbarere Dialoge:** Hausregeln, Tisch besetzen, Beitreten, Hilfe, Namensdialog, Abrechnung und Erklärungen stehen in einer ruhigen Leseschrift; die Kreide-Handschrift bleibt dem Spieltisch.
+- Der Mitspieler „Hias“ heißt jetzt „Klaus“.
+
 ## 0.3.1 – 30.12.2026
 
 ### Behoben
