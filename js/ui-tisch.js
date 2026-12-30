@@ -766,7 +766,7 @@ export function renderStand(view, viewer) {
     if (r.haenger) {
       const h = el('div', 'stand-bobbl');
       h.append(begriff('Hänger', 'haenger'), `: ${view.haengerLost[t] || '–'}`);
-      if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl)`);
+      if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl gewonnen)`);
       pair.append(h);
     }
     box.append(pair);
@@ -855,11 +855,11 @@ export function renderResult(view, viewer) {
     }
     else if (res.points[d] === 60) why = ' – 60 Augen reichen nicht';
     else {
-      const reicht60 = res.kontraStufe > 0 || (res.pflicht && r.pflicht.gleichstand === 'spieler');
+      const reicht60 = (res.kontraStufe > 0 && r.kontra.uebernimmt !== 'aus') || (res.pflicht && r.pflicht.gleichstand === 'spieler');
       why = ` – nötig ${reicht60 ? 'waren 60' : 'waren 61'} Augen`;
     }
   } else if (res.level === 0 && res.points[d] === 60) {
-    why = res.kontraStufe ? ' – nach Kontra reichen 60 Augen' : ' – beim Muss-Spiel reichen 60 Augen';
+    why = res.kontraStufe && r.kontra.uebernimmt !== 'aus' ? ' – nach Kontra reichen 60 Augen' : ' – beim Muss-Spiel reichen 60 Augen';
   }
   const ausgang = res.ungewertet ? '60:60' : res.declarerWins ? 'gewonnen' : 'verloren';
   box.append(el('p', '', `${pairNames(d, names)} spielten ${res.pflicht ? 'Pflicht-' : ''}${declName}: ${ausgang}${why}.`));

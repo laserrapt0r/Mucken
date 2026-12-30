@@ -86,7 +86,7 @@ export const BEGRIFFE = {
   schneider: 'Schneider: Die Verlierer haben höchstens 30 Augen. Das zählt mehr als ein einfaches Spiel.',
   schwarz: 'Schwarz: Die Verlierer haben keinen einzigen Stich gemacht.',
   kontra: 'Kontra verdoppelt das Spiel. Darauf kann Re folgen, dann Hirsch und Supra – jede Stufe verdoppelt noch einmal.',
-  augen: 'Augen sind die Kartenpunkte: Ass 11, Zehn 10, König 4, Ober 3, Unter 2, Neun 0 – zusammen 120. Gewonnen hat, wer mehr als 60 hat.',
+  augen: 'Augen sind die Kartenpunkte: Ass 11, Zehn 10, König 4, Ober 3, Unter 2, Neun 0 – zusammen 120. Das Paar mit dem Spiel braucht mehr als 60; bei 60:60 gewinnen meist die Gegner.',
 };
 
 export function begriff(wort, schluessel) {

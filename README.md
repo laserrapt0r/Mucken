@@ -18,7 +18,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Hänger (wer zuerst zwei Bobbl gewinnt) und auf Wunsch eine Geld-Abrechnung pro Bobbl oder pro Hänger.
   - Drei Vorlagen für den schnellen Start.
 - **Am Tisch:**
-  - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten und Fehlfarben merken, dem Partner sichere Stiche schmieren, die letzten Stiche durchrechnen und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben. Zwei Spielstärken: „wie am Stammtisch“ und „gemütlich, mit Fehlern“.
+  - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten und Fehlfarben merken, dem Partner sichere Stiche schmieren, die letzten Stiche durchrechnen und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben. Zwei Spielstärken: „wie am Stammtisch“ und „gemütlich, mit Fehlern“ (merkt sich nur den letzten Stich, rechnet nicht voraus und greift ab und zu daneben).
   - Hilfe bei der Ansage: Trumpfzahl je Spiel, die Trümpfe leuchten in der Hand auf.
   - Für Einsteiger, ohne geübte Spieler zu stören: Fachbegriffe erklären sich auf Antippen, eine gesperrte Karte sagt beim Antippen, warum sie nicht geht, und die Abrechnung nennt die nötigen Augen und den Abstand zum Bobbl. Dazu eine Übungsrunde mit Tipps (abschaltbar).
   - Tastenkürzel und Ansagen für Bildschirmleser.
@@ -29,7 +29,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Texte auf Hochdeutsch oder Fränkisch, dazu feste Sprüche am Tisch als Sprechblasen.
   - Namensdialog beim Spielstart und „Schnell losspielen“ gegen drei Bots.
   - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
-  - Kleine Statistik in der Hilfe (Reiter „Statistik“): Runden, gewonnene eigene Ansagen je Spiel, Schneider/Schwarz, Kontra, Bobbl und Geld. Gezählt wird nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast), nicht beim gemeinsamen Gerät oder als Zuschauer. Sie bleibt im Browser und wird nie übertragen.
+  - Kleine Statistik in der Hilfe (Reiter „Statistik“): Runden, gewonnene eigene Ansagen je Spiel, Schneider/Schwarz, Kontra, Bobbl, Hänger und Geld. Gezählt wird nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast), nicht beim gemeinsamen Gerät oder als Zuschauer. Sie bleibt im Browser und wird nie übertragen.
 - **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
 - **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots. Mit Chat, bis zu drei Zuschauern und Platztausch vor Spielbeginn.
 - **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
@@ -116,7 +116,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, App-Symbole (`img/symbole/`) |
 | `fonts/` | Caveat (als `kreide.woff2`) mit Lizenztexten; der Schriftzug in `img/logo-*.svg` ist aus UnifrakturMaguntia gesetzt |
-| `tests/` | Engine-, Bot-, Netz- und QR-Tests, Browser-Test und Stärkemessung der Bots (`bot-staerke.mjs`) |
+| `tests/` | Engine-, Bot-, Netz-, QR- und Statistik-Tests, Browser-Test und Stärkemessung der Bots (`bot-staerke.mjs`) |
 
 ### Veröffentlichen auf GitHub Pages
 
@@ -126,7 +126,7 @@ Unter *Settings → Pages* als Quelle **„GitHub Actions“** wählen. Dann ver
 
 ## Grenzen
 
-- Die Bots spielen bis zu den letzten vier Karten nach Faustregeln und gefallenen Karten, erst danach rechnen sie voraus; geübte Spieler schlagen sie. Die Stärke misst `node tests/bot-staerke.mjs`.
+- Die Bots der Stufe „wie am Stammtisch“ spielen bis zu den letzten vier Karten nach Faustregeln und gefallenen Karten und rechnen erst danach voraus; „gemütlich“ rechnet nie voraus. Geübte Spieler schlagen beide. Die Stärke misst `node tests/bot-staerke.mjs`.
 - Nicht umgesetzte Regelvarianten (u. a. Auskarten) stehen in [RECHERCHE.md](RECHERCHE.md).
 
 ## KI-Hinweis
@@ -143,6 +143,6 @@ Fremde Bestandteile haben eigene Lizenzen. Die Einzelheiten stehen in [THIRD-PAR
   - Die Scans stammen aus Wikimedia Commons (Dateien `SPKW-Q9072-K278-*`).
   - Sie sind gemeinfrei (Public Domain Mark 1.0).
   - Für dieses Projekt wurden sie zugeschnitten und verkleinert.
-- **Schriften:** „Mucken Fraktur“, eine verkleinerte und deshalb umbenannte Fassung von UnifrakturMaguntia, und Caveat (auf die benötigten Zeichen verkleinert), beide unter der SIL Open Font License 1.1.
+- **Schriften:** Caveat (als `kreide.woff2`, auf die benötigten Zeichen verkleinert), SIL Open Font License 1.1. Der Schriftzug „Mucken“ (`img/logo-*.svg`) ist aus UnifrakturMaguntia gesetzt und als Umrisse gespeichert, ebenfalls SIL Open Font License 1.1; die Schriftdatei selbst wird nicht mitgeliefert.
 - **Klang-Code:** übernommen aus adFreeCell, MIT-Lizenz.
 - **Holzmaserung:** selbst erstellt, MIT-Lizenz.

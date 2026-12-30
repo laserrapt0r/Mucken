@@ -15,7 +15,7 @@ export const sag = {
   // Ansage
   wasSpielst: () => t('Was spielst du?', 'Wos spielst’n?'),
   gehstDrueber: (name, spiel) => t(`${name} hat ${spiel} angesagt. Gehst du drüber?`, `${name} hat an ${spiel} gsacht. Gehst drüber?`),
-  mussAnsagen: () => t('Alle weiter – du hast den Eichel-Ober und musst ein Spiel ansagen.', 'Alle weiter – du hast’n Eichel-Ober, etz mussd wos ansogn.'),
+  mussAnsagen: () => t('Alle weiter – du hast den Eichel-Ober und musst ein Spiel ansagen.', 'Alle weiter – du hast’n Eichel-Ober, etz mussd wos ansachn.'),
   eingeworfen: (faktor) => t(
     `Eingeworfen und neu gegeben${faktor > 1 ? ` – das Spiel zählt ${faktor}\u2011fach` : ''}.`,
     `Eigschmissn und nei gebn${faktor > 1 ? ` – des Spiel zählt ${faktor}\u2011fach` : ''}.`,
@@ -29,7 +29,7 @@ export const sag = {
   gibtAus: (name) => t(`${name} gibt aus …`, `${name} gibt aus …`),
   ueberlegt: (name) => t(`${name} überlegt …`, `${name} überlechd …`),
   ueberlegtStufe: (name, next) => t(`${name} überlegt: ${next}?`, `${name} überlechd: ${next}?`),
-  mussWaehlen: (name) => t(`Alle weiter – ${name} hat den Eichel-Ober und muss ein Spiel ansagen …`, `Alle weiter – ${name} hat’n Eichel-Ober und muss wos ansogn …`),
+  mussWaehlen: (name) => t(`Alle weiter – ${name} hat den Eichel-Ober und muss ein Spiel ansagen …`, `Alle weiter – ${name} hat’n Eichel-Ober und muss wos ansachn …`),
   pflichtDu: () => t('Alle weiter – Pflichtspiel: Du hast den Eichel-Ober.', 'Alle weiter – Pflichtspiel: Du hast’n Eichel-Ober.'),
   pflichtName: (name) => t(`Alle weiter – Pflichtspiel: ${name} hat den Eichel-Ober.`, `Alle weiter – Pflichtspiel: ${name} hat’n Eichel-Ober.`),
   duStichst: (augen) => t(`Du stichst (${augen} Augen).`, `Dei Stich (${augen} Augen).`),
@@ -39,9 +39,9 @@ export const sag = {
   nameIstDran: (name) => t(`${name} ist dran.`, `${name} is dra.`),
   nameSpieltAus: (name) => t(`${name} spielt aus.`, `${name} spielt raus.`),
   // Ergebnis
-  gewonnen: () => t('Gewonnen!', 'Gwonna!'),
+  gewonnen: () => t('Gewonnen!', 'Gwunna!'),
   verloren: () => t('Verloren!', 'Verlorn!'),
-  paarGewinnt: (paar) => t(`${paar} gewinnen`, `${paar} ham gwonna`),
+  paarGewinnt: (paar) => t(`${paar} gewinnen`, `${paar} ham gwunna`),
   naechsteRunde: () => t('Nächste Runde – neu geben', 'Nu a Ründla – nei gebn'),
   // Sichtschutz am gemeinsamen Gerät
   weitergeben: (name) => t(`Gerät an ${name} weitergeben. Nur ${name} darf jetzt hinschauen.`, `Gib’s Gerät an ${name} weiter. Nur ${name} derf etz hieguckn.`),

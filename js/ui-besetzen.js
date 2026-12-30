@@ -316,7 +316,7 @@ export function tauscheSitze(a, b) {
 // Typische Gründe, warum eine Direktverbindung nicht zustande kommt (für Gastgeber und Gast).
 // Haben beide Seiten nur mDNS-Adressen ausgetauscht, ist die wahrscheinlichste Ursache der Router.
 export const MDNS_URSACHE = 'Die Geräte haben nur verdeckte WLAN-Adressen (mDNS) ausgetauscht und sich darüber nicht gefunden. Viele Router lassen das zwischen zwei Geräten nicht durch (Mesh, Gastnetz, „Geräte voneinander abschirmen“). Abhilfe: unten bei „Verbindung über das Internet“ einen STUN-Server eintragen (voreingestellt: stun:stun.cloudflare.com:3478) und neu einladen. Am Handy die Mucken-Seite bis zum Austeilen möglichst nicht verlassen.';
-export const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide Seiten denselben STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
+export const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann braucht jede Seite einen STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
 // Waren nur direkte Adressen im Spiel (kein Relay), hilft in schwierigen Netzen ein TURN-Server.
 export const TURN_HINWEIS = 'Ausweg: unter „Verbindung über das Internet“ einen TURN-Server (Relay) eintragen.';
 export const TURN_HINWEIS_GAST = 'Ausweg: ein TURN-Server (Relay), beim Gastgeber oder unten bei dir eingetragen.';
