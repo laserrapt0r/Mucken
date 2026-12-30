@@ -5,9 +5,9 @@ import { cardFace, preloadCards } from './cards.js';
 import { LINK_KEY, cleanName } from './net.js';
 import { Klang } from './klang.js';
 import { setFraenkisch } from './sprache.js';
-import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
+import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, TURN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, refreshRulesForm, rulesNext, writeRulesForm } from './ui-regeln.js';
-import { applyAnswer, copyField, deal, freierZuschauerPlatz, guestAnswer, schliesseQr, setMode, shareField, startInvite, zeigeQr } from './ui-besetzen.js';
+import { applyAnswer, copyField, deal, freierZuschauerPlatz, guestAnswer, netzAufraeumen, schliesseQr, setMode, shareField, startInvite, zeigeQr } from './ui-besetzen.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
 import { begriffeAufbauen, frageName, nameUebernehmen, schnellLosspielen, uebungsrunde } from './ui-einsteiger.js';
 import { chatAnzeigen, chatSenden, fuelleSpruchMenue, loescheSprueche } from './ui-gespraech.js';
@@ -37,6 +37,7 @@ export function leaveGame(goHome = true) {
   loescheSprueche();
   for (const seat of state.substituted) if (state.hostTypes[seat] === 'bot') state.hostTypes[seat] = 'remote';
   state.substituted.clear();
+  netzAufraeumen();
   state.inviteSeat = null;
   state.zuschauer = {};
   $('einladung').hidden = true;
@@ -171,7 +172,9 @@ export function einladungAusAdresse() {
   const hash = location.hash;
   if (!hash.startsWith(`#${LINK_KEY}=`)) return;
   history.replaceState(null, '', location.pathname + location.search);
-  if (partyVisible() || (state.host?.size ?? 0) > 0) {
+  // Ein Gast, dessen Verbindung abgerissen ist, darf mit dem neuen Link auf seinen Platz zurück.
+  const gastOhneVerbindung = state.mode === 'guest' && state.guestLost;
+  if (!gastOhneVerbindung && (partyVisible() || (state.host?.size ?? 0) > 0)) {
     setStatus('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.');
     return;
   }
@@ -368,6 +371,18 @@ export function init() {
   const stun = storeGet(STUN_KEY);
   $('stun').value = typeof stun === 'string' ? stun : STANDARD_STUN;
   $('stun').addEventListener('change', () => storeSet(STUN_KEY, $('stun').value.trim()));
+  // TURN (freiwillig): Adresse und Benutzer werden gemerkt, das Passwort bewusst nicht.
+  const turn = storeGet(TURN_KEY);
+  if (turn && typeof turn === 'object') {
+    $('turn').value = typeof turn.url === 'string' ? turn.url.slice(0, 120) : '';
+    $('turn-user').value = typeof turn.user === 'string' ? turn.user.slice(0, 256) : '';
+  }
+  const turnMerken = () => {
+    const url = $('turn').value.trim();
+    storeSet(TURN_KEY, url ? { url, user: $('turn-user').value.trim() } : null);
+  };
+  $('turn').addEventListener('change', turnMerken);
+  $('turn-user').addEventListener('change', turnMerken);
   document.addEventListener('keydown', tastenkuerzel);
   $('opt-tipps').addEventListener('change', () => {
     state.opt.tipps = $('opt-tipps').checked;

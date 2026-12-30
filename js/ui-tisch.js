@@ -9,6 +9,7 @@ import { humanCount, nextRound, refresh, sendAction } from './ui-spiellauf.js';
 import { begriff, berechneTipp } from './ui-einsteiger.js';
 import { chatAktiv, chatAnzeigen } from './ui-gespraech.js';
 import { rerender } from './app.js';
+import { botUebernimmt, restzeit, wiedereinladen } from './ui-besetzen.js';
 
 // ---------- Darstellung: Tisch ----------
 
@@ -223,6 +224,21 @@ export function renderSeat(view, seat, k, viewer) {
     else if (kw.length) deckel.append(el('span', 'rolle kontra', kw.join(' · ')));
   }
   box.append(deckel);
+
+  // Gastgeber: Mitspieler ist weg, sein Platz wird frei gehalten. Knapp, mit zwei Auswegen.
+  if (state.mode === 'host' && k !== 0 && state.gehalten[seat]) {
+    const schild = el('span', 'weg-schild');
+    const zeile = el('span', 'weg-zeile', 'weg · ');
+    const zeit = el('span', '', restzeit(seat));
+    zeit.dataset.haltePlatz = String(seat);
+    zeile.append(zeit);
+    const neu = button('weg-knopf', 'Neu einladen', () => wiedereinladen(seat));
+    neu.setAttribute('aria-label', `${view.names[seat]} neu einladen`);
+    const bot = button('weg-knopf', 'Bot', () => botUebernimmt(seat));
+    bot.setAttribute('aria-label', `Bot spielt für ${view.names[seat]}`);
+    schild.append(zeile, neu, bot);
+    box.append(schild);
+  }
 
   if (k !== 0) {
     const backs = el('div', 'ruecken');
@@ -440,9 +456,14 @@ export function trickPoints(plays) {
 
 export function renderStatus(view, viewer, showHand) {
   if (state.mode === 'guest' && state.guestLost) {
-    return setStatus('Verbindung zum Gastgeber verloren – die Partie ist für dich unterbrochen.');
+    return setStatus(view.seat != null
+      ? 'Verbindung weg – den Gastgeber um einen neuen Link bitten. Dein Platz bleibt kurz frei.'
+      : 'Verbindung zum Gastgeber verloren.');
   }
   const names = view.names;
+  if (state.mode === 'host' && view.turn !== null && view.phase !== 'fertig' && state.gehalten[view.turn]) {
+    return setStatus(`Warte auf ${names[view.turn]} – Verbindung weg.`);
+  }
   const mine = showHand && view.turn !== null && view.turn === view.seat;
   if (state.geben && view.phase === 'ansage') return setStatus(sag.gibtAus(names[view.dealer]));
   if (view.phase === 'ansage') {

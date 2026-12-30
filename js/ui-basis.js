@@ -12,6 +12,8 @@ export const OPT_KEY = 'mucken.anzeige.v3'; // v3: Eckzeichen im Druckstil, wied
 export const NAME_KEY = 'mucken.name.v1'; // eigener Name, nur in diesem Browser
 export const STUN_KEY = 'mucken.stun.v1'; // STUN-Eintrag des Gastgebers ('' = keiner)
 export const STANDARD_STUN = 'stun:stun.cloudflare.com:3478'; // frei nutzbarer STUN-Server von Cloudflare
+export const TURN_KEY = 'mucken.turn.v1'; // TURN-Adresse und Benutzer des Gastgebers (das Passwort nie)
+export const PLATZ_KEY = 'mucken.platz.v1'; // Gast: Platz-Schlüssel { fp, schluessel, zeit } für den Wiedereinstieg
 export const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 export const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
 export const KONTRA_BIS_TEXT = {
@@ -31,6 +33,9 @@ export const state = {
   hostTypes: ['self', 'remote', 'remote', 'remote'],
   seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
   substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
+  gehalten: {}, // Gastgeber: Platz -> Zeitpunkt, bis zu dem er nach einem Abbruch frei bleibt
+  schluessel: {}, // Gastgeber: Platz -> geheimer Platz-Schlüssel des Gastes
+  ungeprueft: new Map(), // Gastgeber: Platz -> Zeitgeber, solange der Schlüssel noch nicht geprüft ist
   names: ['Toni', 'Sepp', 'Vroni', 'Klaus'],
   rules: null,
   revealed: null, // Ein-Gerät: Sitz, dessen Hand gerade sichtbar ist

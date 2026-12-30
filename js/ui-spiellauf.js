@@ -4,7 +4,7 @@ import { botAnnounce, botDouble, botPflicht, botPlay } from './bot.js';
 import { Klang } from './klang.js';
 import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
-import { setMode, substituteDisconnected } from './ui-besetzen.js';
+import { freigegeben, setMode, substituteDisconnected } from './ui-besetzen.js';
 import { botSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, startGeben } from './ui-tisch.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
@@ -86,7 +86,7 @@ export function renderLocalOrHost() {
 export function broadcast() {
   if (state.mode !== 'host' || !state.game) return;
   for (let seat = 1; seat < 4; seat++) {
-    if (state.seatTypes[seat] === 'remote' && state.host?.isOpen(seat)) {
+    if (state.seatTypes[seat] === 'remote' && freigegeben(seat)) { // erst nach der Schlüsselprüfung
       state.host.send(seat, { type: 'view', view: state.game.view(seat) });
     }
   }

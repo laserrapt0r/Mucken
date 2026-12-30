@@ -779,6 +779,42 @@ button:disabled { cursor: default; }
 /* Plätze am linken bzw. rechten Rand: Schild bündig ausrichten, damit es nicht aus dem Tisch ragt. */
 .platz.pos-0 .rolle, .platz.pos-1 .rolle { left: 0; translate: none; }
 .platz.pos-3 .rolle { left: auto; right: 0; translate: none; }
+/* Gastgeber: Mitspieler weg, Platz frei gehalten. Schwebt unter dem Deckel, verschiebt nichts. */
+.weg-schild {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0.35rem;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.25rem;
+  width: max-content;
+  max-width: 11rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 0.5rem;
+  background: rgba(30, 20, 12, 0.9);
+  box-shadow: 0 0.125rem 0.375rem rgba(0, 0, 0, 0.5);
+  font-family: var(--lese-schrift);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  color: var(--kreide);
+}
+.weg-zeile { width: 100%; text-align: center; font-variant-numeric: tabular-nums; }
+.weg-knopf {
+  padding: 0.05rem 0.4rem;
+  border: 0.0625rem solid rgba(241, 238, 226, 0.7);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--kreide);
+  font: inherit;
+  cursor: pointer;
+}
+.weg-knopf:hover { background: rgba(241, 238, 226, 0.12); }
+.platz.pos-1 .weg-schild { left: 0; translate: 0 0.35rem; }
+.platz.pos-3 .weg-schild { left: auto; right: 0; translate: 0 0.35rem; }
 .cover-kontra { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
 .cover-kontra:empty { display: none; }
 
@@ -1220,6 +1256,10 @@ button:disabled { cursor: default; }
 .tafel-details { margin-top: 0.5rem; font-size: 1.05rem; }
 .tafel-details summary { cursor: pointer; color: var(--kreide-matt); }
 .tafel-details input[type='text'] { flex: 1; min-width: 12em; }
+.tafel-details input[type='password'] { flex: 1; min-width: 8em; }
+.turn-zugang { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.turn-zugang .zeile { flex: 1; }
+.turn-zugang input[type='text'] { min-width: 8em; }
 
 /* Abrechnung */
 .abrechnung {

@@ -43,3 +43,68 @@ test('STUN-Eintrag in der Einladung: gültige Adresse bleibt, alles andere fäll
     assert.equal((await fromCode(code({ ...basis, stun: boese }), 'offer')).stun, undefined, String(boese));
   }
 });
+
+test('TURN-Eintrag: strenge Prüfung, Zugangsdaten Pflicht, leer = keiner', async () => {
+  const { turnEintrag, TURN_MUSTER } = await import('../js/net.js');
+  assert.equal(turnEintrag('', 'a', 'b'), null);
+  assert.equal(turnEintrag('   '), null);
+  assert.deepEqual(turnEintrag(' turn:relay.example.org:3478 ', ' nutzer ', 'geheim'), { urls: 'turn:relay.example.org:3478', username: 'nutzer', credential: 'geheim' });
+  assert.ok(TURN_MUSTER.test('turns:relay.example.org:5349?transport=tcp'));
+  for (const boese of ['stun:relay.example.org', 'turn:a b', 'turn:x?transport=quic', 'javascript:alert(1)', `turn:${'a'.repeat(200)}`, 'turn:user@host']) {
+    assert.throws(() => turnEintrag(boese, 'u', 'p'), /ungültig/, boese);
+  }
+  assert.throws(() => turnEintrag('turn:relay.example.org', '', 'p'), /Benutzer und Passwort/);
+  assert.throws(() => turnEintrag('turn:relay.example.org', 'u', ''), /Benutzer und Passwort/);
+  assert.throws(() => turnEintrag('turn:relay.example.org', 'u', 'mit leerzeichen'), /Benutzer und Passwort/);
+});
+
+test('Platz-Schlüssel: 128 Bit Zufall, Vergleich nur bei gültiger Form', async () => {
+  const { neuerSchluessel, gleicherSchluessel, SCHLUESSEL_MUSTER } = await import('../js/net.js');
+  const a = neuerSchluessel();
+  const b = neuerSchluessel();
+  assert.match(a, SCHLUESSEL_MUSTER);
+  assert.notEqual(a, b);
+  assert.equal(gleicherSchluessel(a, a.slice()), true);
+  assert.equal(gleicherSchluessel(a, b), false);
+  assert.equal(gleicherSchluessel(undefined, undefined), false);
+  assert.equal(gleicherSchluessel('', ''), false);
+  assert.equal(gleicherSchluessel(a.toUpperCase(), a.toUpperCase()), false);
+  assert.equal(gleicherSchluessel({}, a), false);
+});
+
+test('DTLS-Fingerabdruck aus der Verbindungsbeschreibung', async () => {
+  const { fingerabdruck } = await import('../js/net.js');
+  const fp = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0')).join(':');
+  assert.equal(fingerabdruck(`v=0\r\na=fingerprint:sha-256 ${fp}\r\n`), `sha-256 ${fp.toUpperCase()}`);
+  assert.equal(fingerabdruck('v=0\r\n'), null);
+  assert.equal(fingerabdruck('a=fingerprint:sha-256 zz:zz\r\n'), null);
+  assert.equal(fingerabdruck(undefined), null);
+});
+
+test('ICE-Neustart: nur reine Datenkanal-Beschreibungen werden angenommen', async () => {
+  const { nurDatenkanal } = await import('../js/net.js');
+  const daten = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=ice-ufrag:x\r\n';
+  assert.equal(nurDatenkanal(daten), true);
+  assert.equal(nurDatenkanal(`${daten}m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n`), false);
+  assert.equal(nurDatenkanal('v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'), false);
+  assert.equal(nurDatenkanal('m=application 9 x\r\n'), false);
+  assert.equal(nurDatenkanal(42), false);
+  assert.equal(nurDatenkanal(`${daten}${'a=x\r\n'.repeat(5000)}`), false);
+});
+
+test('Relay-Erkennung für den TURN-Hinweis', async () => {
+  const { ohneRelay } = await import('../js/net.js');
+  const srflx = 'a=candidate:1 1 udp 1 203.0.113.7 6000 typ srflx raddr 0.0.0.0 rport 0\r\n';
+  const relay = 'a=candidate:2 1 udp 1 198.51.100.9 6001 typ relay raddr 0.0.0.0 rport 0\r\n';
+  assert.equal(ohneRelay(srflx, srflx), true);
+  assert.equal(ohneRelay(srflx, relay), false);
+  assert.equal(ohneRelay(undefined, ''), true);
+});
+
+test('Einladung: TURN-Adresse wird nie als STUN-Eintrag übernommen', async () => {
+  const { fromCode } = await import('../js/net.js');
+  const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  const obj = await fromCode(code({ ...basis, stun: 'turn:relay.example.org:3478', turn: { urls: 'turn:x', username: 'u', credential: 'p' } }), 'offer');
+  assert.equal(obj.stun, undefined);
+});

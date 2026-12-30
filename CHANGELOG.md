@@ -9,7 +9,9 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 - **Spielstärke der Bots** unter „Tisch besetzen“ wählbar, gespeichert wie die Anzeige-Einstellungen; bei Partien über mehrere Geräte gilt die Wahl des Gastgebers.
   - **Wie am Stammtisch** (Vorgabe): rechnet ab vier Karten auf der Hand die möglichen Kartenverteilungen bis zum letzten Stich durch – nur aus dem, was am Tisch zu sehen war (gefallene Karten, wer welche Farbe oder Trumpf nicht mehr hat). Beim Schmieren zählt mit, wer nicht mehr stechen kann; über einen Partner, der den Stich sicher hat, sticht er nicht. Sagt mit knapperen Händen an. In der Simulation (2000 Blätter, jedes doppelt mit vertauschten Plätzen) holt ein Stammtisch-Paar gegen das bisherige Verhalten im Schnitt 0,58 Punkte je Runde mehr und gewinnt 58 % der Runden; Bedenkzeit am PC im Schnitt unter 1 ms, höchstens rund 20 ms.
   - **Gemütlich, mit Fehlern:** sagt vorsichtiger und launischer an, merkt sich nur den letzten Stich, denkt nicht immer ans Schmieren und greift ab und zu zu einer anderen erlaubten Karte. Gegen das bisherige Verhalten verliert es im Schnitt 0,36 Punkte je Runde.
-- `tests/bot-staerke.mjs` misst die Stufen gegeneinander.
+- **Wiedereinstieg nach Verbindungsabbruch:** Der Gastgeber hält den Platz drei Minuten frei, das Spiel wartet dort. Am Bierdeckel stehen Restzeit, „Neu einladen“ (Link für genau diesen Platz) und „Bot“. Der Mitspieler kommt auch nach dem Neuladen der Seite mit seiner Hand zurück; ein geheimer Platz-Schlüssel verhindert, dass ein fremdes Gerät den Platz ohne Zustimmung übernimmt.
+- Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ohne neue Codes.
+- **TURN-Server** (Relay) für schwierige Netze frei eintragbar, beim Gastgeber und beim Gast. Nicht voreingestellt, Zugangsdaten reisen nicht in der Einladung mit, das Passwort wird nicht gespeichert. Scheitert eine Verbindung ohne Relay, nennt die Meldung TURN als Ausweg.
 
 ### Geändert
 - **Dezente Bewegung am Tisch:** Eine gespielte Karte gleitet jetzt von ihrem Platz (aus der eigenen Hand bzw. vom Kartenfächer des Mitspielers) in die Tischmitte, statt plötzlich zu erscheinen. Ein voller Stich bleibt kurz liegen und gleitet dann zum Platz des Gewinners. Das Spieltempo bleibt gleich; bei „Bewegung reduzieren“ im System entfällt beides.
@@ -18,7 +20,12 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 - **Mundart oberfränkischer:** Statuszeilen und Sprüche klingen jetzt nach Oberfranken statt nach Oberbayern (etwa „gsacht“, „is dra“, „Gout gspielt!“, „Massl ghabt“, „Nu a Ründla“).
 
 ### Behoben
+- Browser ohne „deflate-raw“ (ältere Safari) erzeugen wieder lesbare Codes statt eines Fehlers.
 - Wird ein Spiel (etwa Geier) zugeschaltet, springt die Rangfolge nicht mehr auf „Geier über Wenz über Muck“: Das neue Spiel reiht sich nach seinem Wert ein, die bisherige Reihenfolge bleibt.
+
+### Tests
+- `tests/bot-staerke.mjs` misst die Bot-Stufen gegeneinander.
+- Browser-Test: Wiedereinstieg nach Neuladen, Abweisung eines fremden Geräts, ICE-Neustart und WebKit gegen Chromium in beiden Rollen.
 
 ## 0.3.3 – 30.12.2026
 
