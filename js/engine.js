@@ -744,7 +744,7 @@ export function checkView(v) {
   const isInt = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
   if (!v || typeof v !== 'object') bad('kein Objekt');
   if (!['ansage', 'spiel', 'fertig'].includes(v.phase)) bad('Phase');
-  if (!isSeat(v.seat)) bad('Sitz');
+  if (!isSeat(v.seat) && !(v.seat === null && v.hand === null)) bad('Sitz'); // null = Zuschauer ohne Hand
   if (!Array.isArray(v.names) || v.names.length !== 4 || v.names.some((n) => typeof n !== 'string' || n.length > 20)) bad('Namen');
   if (validateRules(v.rules).length) bad('Regeln');
   if (!isSeat(v.dealer) || !isSeat(v.vorhand)) bad('Geber');

@@ -14,6 +14,8 @@ function newInviteId() {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+export const ERSTER_ZUSCHAUER = 4; // Plätze 4–6 sind Zuschauer
+export const MAX_PLATZ = 6;
 const MAX_ENTPACKT = 65536; // Bytes: Obergrenze beim Entpacken (gegen „Zip-Bomben“)
 
 function zuBase64url(bytes) {
@@ -117,8 +119,8 @@ export async function fromCode(code, expectType) {
   if (!obj || obj.t !== expectType || typeof obj.sdp !== 'string' || !obj.sdp.startsWith('v=0')) {
     throw new Error(expectType === 'offer' ? 'Das ist kein Einladungscode.' : 'Das ist kein Antwortcode.');
   }
-  // Jeder Code gehört zu einem Platz (1–3); so lassen sich mehrere Einladungen trennen.
-  if (!Number.isInteger(obj.seat) || obj.seat < 1 || obj.seat > 3) {
+  // Jeder Code gehört zu einem Platz (1–3) oder einem Zuschauerplatz (4–6).
+  if (!Number.isInteger(obj.seat) || obj.seat < 1 || obj.seat > MAX_PLATZ) {
     throw new Error('Der Code gehört zu keinem Platz.');
   }
   if (typeof obj.inv !== 'string' || !/^[0-9a-f]{16}$/.test(obj.inv)) {
@@ -219,7 +221,7 @@ export class Host {
     this.closeSeat(seat);
     const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     const channel = pc.createDataChannel(CHANNEL, { ordered: true });
-    const peer = { pc, channel, open: false, inv: newInviteId() };
+    const peer = { pc, channel, open: false, inv: newInviteId(), seat };
     this.peers.set(seat, peer);
     this.wire(seat, peer);
     const stale = () => {
@@ -241,11 +243,12 @@ export class Host {
     return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp });
   }
 
-  // Der Antwortcode nennt seinen Platz; die Zuordnung erfolgt darüber, nicht über das Formularfeld.
+  // Die Zuordnung läuft über die Einladungskennung: Wurden die Plätze inzwischen getauscht,
+  // landet die Antwort trotzdem bei der richtigen Verbindung.
   async acceptAnswer(code) {
     const obj = await fromCode(code, 'answer');
-    const peer = this.peers.get(obj.seat);
-    if (!peer || peer.inv !== obj.inv) throw new Error('Zu diesem Antwortcode gibt es keine offene Einladung.');
+    const peer = [...this.peers.values()].find((p) => p.inv === obj.inv);
+    if (!peer) throw new Error('Zu diesem Antwortcode gibt es keine offene Einladung.');
     if (peer.pc.signalingState !== 'have-local-offer') {
       throw new Error('Diese Einladung wurde schon beantwortet. Bitte eine neue Einladung erzeugen.');
     }
@@ -254,11 +257,12 @@ export class Host {
     } catch {
       throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
     }
-    return { seat: obj.seat, name: obj.name };
+    return { seat: peer.seat, name: obj.name };
   }
 
   // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
   // und ein Wiedereinstieg nur über eine neue Einladung läuft.
+  // Der Platz steht in peer.seat, nicht in der Schließung: So bleibt die Zuordnung beim Tauschen richtig.
   wire(seat, peer) {
     const lost = () => {
       if (peer.lost) return;
@@ -266,19 +270,35 @@ export class Host {
       peer.open = false;
       peer.unwatch();
       shutdown(peer.pc, peer.channel);
-      if (this.peers.get(seat) === peer) this.peers.delete(seat);
-      this.onStatus?.(seat, 'getrennt');
+      if (this.peers.get(peer.seat) === peer) this.peers.delete(peer.seat);
+      this.onStatus?.(peer.seat, 'getrennt');
     };
     peer.unwatch = watchConnection(peer.pc, lost);
     peer.channel.onopen = () => {
       peer.open = true;
-      this.onStatus?.(seat, 'verbunden');
+      this.onStatus?.(peer.seat, 'verbunden');
     };
     peer.channel.onclose = lost;
     peer.channel.onmessage = (e) => {
       const msg = parseMessage(e.data);
-      if (msg) this.onMessage?.(seat, msg);
+      if (msg) this.onMessage?.(peer.seat, msg);
     };
+  }
+
+  // Zwei Plätze tauschen (vor Spielbeginn): Verbindungen wandern mit.
+  tauscheSitze(a, b) {
+    const pa = this.peers.get(a);
+    const pb = this.peers.get(b);
+    this.peers.delete(a);
+    this.peers.delete(b);
+    if (pa) {
+      pa.seat = b;
+      this.peers.set(b, pa);
+    }
+    if (pb) {
+      pb.seat = a;
+      this.peers.set(a, pb);
+    }
   }
 
   isOpen(seat) {

@@ -1,0 +1,40 @@
+# Änderungen
+
+Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
+
+## 0.3.0 – 30.12.2026
+
+### Neu
+- **Chat** beim Spiel über mehrere Geräte, zusammen mit den Sprüchen im Menü „Sagen“. Nur reiner Text, höchstens 140 Zeichen, gedrosselt; in „Anzeige“ ausblendbar.
+- **Namensdialog** beim Spielstart, vorausgefüllt mit dem zuletzt benutzten Namen.
+- **Schnell losspielen:** mit den zuletzt benutzten Hausregeln sofort gegen drei Bots.
+- **Übungsrunde mit Tipps** (Hilfe → Grundregeln) und die Einstellung „Tipps für Einsteiger“.
+- **Zuschauer:** Der Gastgeber kann bis zu drei Zuschauer einladen. Sie sehen den Tisch ohne Handkarten.
+- **Plätze tauschen** vor Spielbeginn („als Partner“), auch mit schon verschickter Einladung.
+- **Tastenkürzel** und Ansagen für Bildschirmleser (siehe Hilfe → Am Tisch).
+- **Begriffe zum Antippen:** Bobbl, Hänger, Einwurf, Kontra, Augen erklären sich auf Wunsch.
+- Gesperrte Karten sagen beim Antippen, warum sie nicht gehen.
+- Abrechnung nennt die nötigen Augen und den Abstand zum Bobbl.
+
+### Geändert
+- `js/app.js` in mehrere Module aufgeteilt.
+- GitHub Actions kann die Seite erst nach grünen Tests veröffentlichen (Pages-Quelle „GitHub Actions“).
+
+## 0.2.0 – 30.12.2026
+
+### Neu
+- Stärkere Bots: Ausspielen nach Rolle, Kartengedächtnis, Ansage nach Handgüte (auch Schneider und Schwarz), überlegteres Kontra.
+- Partie wird gespeichert und lässt sich fortsetzen.
+- Ansagehilfe mit Trumpfzahl je Spiel.
+- Feste Sprüche am Tisch, auch über das Netz.
+- Offline-Betrieb und Installation als App.
+- Gepackte Einladungscodes und QR-Code.
+- Hausregeln Hänger und Geld-Abrechnung.
+
+### Geändert
+- Kartenbilder als WebP, Fraktur als WOFF2 („Mucken Fraktur“).
+
+## 0.1.0 – 30.12.2026
+
+- Erste Veröffentlichung: Mucken im Browser mit Hausregel-Baukasten, Bots, Spiel an einem Gerät und über WebRTC.
+- Einladung als Link, eigener Name für Gäste, Bildschirm bleibt wach, Bots schmieren, Tests auf GitHub Actions.

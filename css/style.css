@@ -1633,3 +1633,9 @@ button:disabled { cursor: default; }
 /* Ansage: Trümpfe des Spiels, auf dessen Knopf man zeigt */
 .karte-knopf.vorschau .karte { box-shadow: 0 0 0 3px var(--gold-hell), 0 4px 10px rgba(0, 0, 0, 0.6); }
 .karte-knopf.vorschau { translate: 0 -8px; }
+
+/* Zuschauer und Platztausch beim Besetzen */
+.chat-zeile[hidden], .spruch-liste[hidden] { display: none; }
+.zuschauer-teil { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; margin: 0; }
+.zuschauer-teil[hidden] { display: none; }
+.tausch-knopf { font-size: 0.95rem; opacity: 0.85; }

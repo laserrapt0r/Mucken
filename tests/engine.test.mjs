@@ -892,3 +892,12 @@ test('Spielstand sichern und fortsetzen: gleiche Sicht, Partie läuft weiter', (
   assert.throws(() => Game.fromJSON(kaputt));
   assert.throws(() => Game.fromJSON({ ...gespeichert, v: 99 }));
 });
+
+test('Zuschauersicht: ohne Hand gültig, mit Hand abgelehnt', () => {
+  const g = new Game(structuredClone(DEFAULT_RULES), ['A', 'B', 'C', 'D'], { dealer: 3 });
+  const sicht = JSON.parse(JSON.stringify(g.view(null)));
+  assert.equal(sicht.hand, null);
+  assert.doesNotThrow(() => checkView(sicht));
+  const mitHand = { ...sicht, hand: JSON.parse(JSON.stringify(g.view(0))).hand };
+  assert.throws(() => checkView(mitHand));
+});

@@ -5,7 +5,7 @@ import {
 } from './engine.js';
 import { botAnnounce, botPflicht, botPlay, botDouble } from './bot.js';
 import { cardFace, cardLabel, preloadCards } from './cards.js';
-import { Host, Guest, LINK_KEY, nurLokal, cleanName, cleanChat } from './net.js';
+import { Host, Guest, LINK_KEY, nurLokal, cleanName, cleanChat, ERSTER_ZUSCHAUER, MAX_PLATZ } from './net.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
 import { sag, setFraenkisch, SPRUECHE, spruchText } from './sprache.js';
@@ -46,6 +46,7 @@ const state = {
   guest: null,
   opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true },
   chatLog: [], // letzte Chat-Zeilen { seat, name, text }
+  zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
   geben: null, // läuft das Austeilen? { viewer, dealt: Karten je Sitz, timers }
   logOpen: false,
@@ -453,6 +454,12 @@ function buildSeatPlan() {
       type.addEventListener('change', () => changeSeatType(i, type));
       box.append(type);
 
+      // Seitlich Sitzende können vor Spielbeginn mit dem Partnerplatz tauschen.
+      if (i !== 2 && !partyVisible()) {
+        const t = button('kreide-knopf tausch-knopf', 'als Partner', () => tauscheSitze(i, 2));
+        t.setAttribute('aria-label', `${state.names[i]} wird dein Partner (tauscht mit ${state.names[2]})`);
+        box.append(t);
+      }
       const st = seatStatus(i);
       if (st) {
         box.append(el('span', `deckel-status${st.ok ? ' ok' : ''}`, st.text));
@@ -463,6 +470,7 @@ function buildSeatPlan() {
       }
     }
   }
+  zuschauerAnzeigen();
 }
 
 function changeSeatType(i, select) {
@@ -570,7 +578,7 @@ async function startInvite(seat) {
     if (state.host !== host) return; // inzwischen verlassen
     setText('lobby-error', '');
     state.inviteSeat = seat;
-    setText('einladung-titel', `Einladung für ${state.names[seat]}`);
+    setText('einladung-titel', seat >= ERSTER_ZUSCHAUER ? 'Einladung für einen Zuschauer' : `Einladung für ${state.names[seat]}`);
     $('invite-code').value = einladungsLink(code);
     // Ohne STUN stehen nur lokale Adressen im Code: Das klappt nur im selben Netz.
     const lokal = await nurLokal(code, 'offer');
@@ -595,12 +603,64 @@ async function applyAnswer() {
   try {
     const { seat, name } = await state.host.acceptAnswer($('answer-code').value.trim());
     // Der Gast nennt seinen Namen selbst; in einer laufenden Partie bleiben die Namen fest.
-    if (name && !partyVisible()) state.names[seat] = name;
-    setText('lobby-error', `Antwort von ${state.names[seat]} übernommen – die Verbindung wird aufgebaut …`);
+    if (seat >= ERSTER_ZUSCHAUER) state.zuschauer[seat] = { name: name || 'Zuschauer', verbunden: false };
+    else if (name && !partyVisible()) state.names[seat] = name;
+    setText('lobby-error', `Antwort von ${platzName(seat)} übernommen – die Verbindung wird aufgebaut …`);
     $('answer-code').value = '';
   } catch (e) {
     setText('lobby-error', e.message);
   }
+  buildSeatPlan();
+}
+
+// ---------- Zuschauer (Plätze 4–6) ----------
+// Zuschauer bekommen die Sicht ohne Handkarten (view(null)) und können nichts spielen.
+
+function platzName(seat) {
+  return seat >= ERSTER_ZUSCHAUER ? (state.zuschauer[seat]?.name ?? 'Zuschauer') : state.names[seat];
+}
+
+function freierZuschauerPlatz() {
+  for (let s = ERSTER_ZUSCHAUER; s <= MAX_PLATZ; s++) {
+    if (!state.zuschauer[s] && !state.host?.isPending(s) && !state.host?.isOpen(s)) return s;
+  }
+  return null;
+}
+
+function zuschauerStatus(seat, status) {
+  if (state.inviteSeat === seat) {
+    state.inviteSeat = null;
+    $('einladung').hidden = true;
+    setText('lobby-error', status === 'verbunden' ? '' : `Die Verbindung zum Zuschauer ist nicht zustande gekommen. ${URSACHEN}`);
+  }
+  if (status === 'verbunden') {
+    state.zuschauer[seat] ??= { name: 'Zuschauer' };
+    state.zuschauer[seat].verbunden = true;
+    if (state.game) state.host.send(seat, { type: 'view', view: state.game.view(null) });
+  } else {
+    delete state.zuschauer[seat];
+  }
+  zuschauerAnzeigen();
+}
+
+function zuschauerAnzeigen() {
+  const teil = $('zuschauer-teil');
+  teil.hidden = state.mode !== 'host';
+  if (teil.hidden) return;
+  const namen = Object.values(state.zuschauer).filter((z) => z.verbunden).map((z) => z.name);
+  setText('zuschauer-liste', namen.length ? `Zuschauer: ${namen.join(', ')}` : 'Noch keine Zuschauer.');
+  $('zuschauer-einladen').disabled = freierZuschauerPlatz() === null;
+}
+
+// Plätze tauschen, solange keine Partie läuft (z. B. wer mit wem zusammenspielt).
+function tauscheSitze(a, b) {
+  if (partyVisible() || a === 0 || b === 0) return;
+  [state.names[a], state.names[b]] = [state.names[b], state.names[a]];
+  [state.seatTypes[a], state.seatTypes[b]] = [state.seatTypes[b], state.seatTypes[a]];
+  state.host?.tauscheSitze(a, b);
+  if (state.inviteSeat === a) state.inviteSeat = b;
+  else if (state.inviteSeat === b) state.inviteSeat = a;
+  if (state.inviteSeat !== null) setText('einladung-titel', `Einladung für ${platzName(state.inviteSeat)}`);
   buildSeatPlan();
 }
 
@@ -610,6 +670,7 @@ const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide S
 // Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, übernimmt ein Bot.
 function onHostStatus(seat, status) {
   if (state.mode !== 'host') return;
+  if (seat >= ERSTER_ZUSCHAUER) return zuschauerStatus(seat, status);
   if (state.inviteSeat === seat) {
     state.inviteSeat = null;
     $('einladung').hidden = true;
@@ -726,7 +787,7 @@ function onGuestStatus(status) {
     setText('guest-status', state.guestVerbunden
       ? 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.'
       : `Die Verbindung ist nicht zustande gekommen. ${URSACHEN} Bitte um eine neue Einladung.`);
-    if (state.guestView) renderTable(state.guestView, state.guestView.seat, true);
+    if (state.guestView) renderTable(state.guestView, state.guestView.seat ?? 0, true);
   }
 }
 
@@ -748,7 +809,7 @@ function drawGuestView() {
       resetAni();
       showScreen('tisch'); // nur beim ersten Mal, damit die Hilfe offen bleiben kann
     }
-    renderTable(view, view.seat, true);
+    renderTable(view, view.seat ?? 0, true); // Zuschauer sehen den Tisch von Platz 1 aus
   } catch (e) {
     setStatus(`Anzeige fehlgeschlagen: ${e.message}`);
   }
@@ -1035,8 +1096,8 @@ function zeigeSpruch(seat, id, text = null) {
 // Gastgeber: Spruch oder Chat an alle verbundenen Gäste weitergeben.
 function anGaeste(msg) {
   if (state.mode !== 'host' || !state.host) return;
-  for (let s = 1; s < 4; s++) {
-    if (state.seatTypes[s] === 'remote' && state.host.isOpen(s)) state.host.send(s, msg);
+  for (let s = 1; s <= MAX_PLATZ; s++) {
+    if ((s >= ERSTER_ZUSCHAUER || state.seatTypes[s] === 'remote') && state.host.isOpen(s)) state.host.send(s, msg);
   }
 }
 
@@ -1088,8 +1149,11 @@ function zeigeChat(seat, text) {
 
 function chatAnzeigen() {
   const an = chatAktiv();
+  const zuschauer = state.mode === 'guest' && state.guestView?.seat === null;
   $('chat-teil').hidden = !an;
-  $('spruch-knopf').textContent = an ? 'Sagen' : 'Spruch';
+  $('spruch-knopf').textContent = zuschauer ? 'Chat' : an ? 'Sagen' : 'Spruch';
+  $('chat-eingabe').parentElement.hidden = zuschauer; // Zuschauer lesen nur mit
+  $('spruch-liste').hidden = zuschauer;
   if (!an) return;
   $('chat-verlauf').replaceChildren(...state.chatLog.map((z) => {
     const li = el('li', 'chat-zeile-text');
@@ -1197,6 +1261,11 @@ function broadcast() {
     if (state.seatTypes[seat] === 'remote' && state.host?.isOpen(seat)) {
       state.host.send(seat, { type: 'view', view: state.game.view(seat) });
     }
+  }
+  const zuschauen = Object.keys(state.zuschauer).map(Number).filter((s) => state.host?.isOpen(s));
+  if (zuschauen.length) {
+    const sicht = state.game.view(null);
+    for (const s of zuschauen) state.host.send(s, { type: 'view', view: sicht });
   }
 }
 
@@ -1449,7 +1518,8 @@ function renderSeat(view, seat, k, viewer) {
   const deckel = el('div', 'deckel');
   deckel.append(el('span', 'deckel-name', view.names[seat]));
   const sub = k === 0 ? (state.mode === 'local' && humanCount() > 1 ? 'am Zug' : 'du') : k === 2 ? 'Partner' : 'Gegner';
-  if (!(k === 0 && state.mode === 'local' && humanCount() > 1)) deckel.append(el('span', 'deckel-zeile', sub));
+  const zuschauer = view.seat === null && state.mode === 'guest';
+  if (!(k === 0 && state.mode === 'local' && humanCount() > 1) && !zuschauer) deckel.append(el('span', 'deckel-zeile', sub));
   if (view.dealer === seat) deckel.append(el('span', 'rolle geber', 'gibt'));
   // Kontra-Stufen, die dieser Platz gesagt hat (z. B. „Kontra · Hirsch“)
   const kw = view.phase !== 'ansage' ? view.kontra.wer.map((x, i) => (x === seat ? KONTRA_NAME[i + 1] : null)).filter(Boolean) : [];
@@ -1724,7 +1794,9 @@ function renderHand(view, showHand) {
   const hand = $('hand');
   hand.replaceChildren();
   if (!showHand || !view.hand) {
-    hand.append(el('p', 'hand-leer', state.mode === 'local' ? 'Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.' : ''));
+    const text = state.mode === 'local' ? 'Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.'
+      : view.seat === null ? 'Du schaust zu.' : '';
+    hand.append(el('p', 'hand-leer', text));
     return;
   }
   const legal = new Set(view.legal);
@@ -1890,7 +1962,7 @@ function renderResult(view, viewer) {
   const myTeam = viewer % 2;
   // Sitzen Menschen aus beiden Paaren am selben Gerät, gibt es kein „wir“.
   const humanTeams = new Set(state.localTypes.map((t, i) => (t === 'human' ? i % 2 : null)).filter((t) => t !== null));
-  const neutral = state.mode === 'local' && humanTeams.size > 1;
+  const neutral = (state.mode === 'local' && humanTeams.size > 1) || view.seat === null;
   const weWon = res.winner === myTeam;
   const declName = announceName(res.game, res.level);
   const d = res.declarerTeam;
@@ -2014,6 +2086,7 @@ function leaveGame(goHome = true) {
   for (const seat of state.substituted) if (state.hostTypes[seat] === 'bot') state.hostTypes[seat] = 'remote';
   state.substituted.clear();
   state.inviteSeat = null;
+  state.zuschauer = {};
   $('einladung').hidden = true;
   $('qr-ansicht').hidden = true;
   $('answer-code').value = '';
@@ -2110,7 +2183,7 @@ function loadOptions() {
 }
 
 function rerender() {
-  if (state.mode === 'guest' && state.guestView) renderTable(state.guestView, state.guestView.seat, true);
+  if (state.mode === 'guest' && state.guestView) renderTable(state.guestView, state.guestView.seat ?? 0, true);
   else renderLocalOrHost();
 }
 
@@ -2261,6 +2334,10 @@ function init() {
   $('invite-copy').addEventListener('click', () => copyField('invite-code', 'lobby-error'));
   $('invite-share').addEventListener('click', () => shareField('invite-code', 'lobby-error'));
   $('invite-qr').addEventListener('click', zeigeQr);
+  $('zuschauer-einladen').addEventListener('click', () => {
+    const platz = freierZuschauerPlatz();
+    if (platz !== null) startInvite(platz);
+  });
   $('qr-zu').addEventListener('click', schliesseQr);
   $('qr-ansicht').addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseQr(); });
 

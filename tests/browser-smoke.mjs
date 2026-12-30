@@ -197,6 +197,12 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   check(/Geier 3\//.test(kurz), `[${size.name}] Hausregeln werden übernommen: „${kurz.slice(0, 60)}…“`);
   check(await fits(page), `[${size.name}] „Tisch besetzen“ scrollt nicht`);
   await shot(page, `${size.name}-3-besetzen`, { fullPage: true });
+  // Platz tauschen: Der linke Nachbar wird Partner, und zurück.
+  const links = await page.inputValue('#deckel-1 input');
+  const partner = await page.inputValue('#deckel-2 input');
+  await domClick(page.locator('#deckel-1 .tausch-knopf'));
+  check(await page.inputValue('#deckel-2 input') === links && await page.inputValue('#deckel-1 input') === partner, `[${size.name}] „als Partner“ tauscht die Plätze`);
+  await domClick(page.locator('#deckel-1 .tausch-knopf'));
 
   await domClick(page.locator('#austeilen'));
   await page.waitForSelector('#screen-tisch:not([hidden])');
@@ -298,7 +304,7 @@ async function connectPair() {
   await domClick(host.locator('#modus-host'));
   await host.selectOption('#deckel-2 select', 'bot');
   await host.selectOption('#deckel-3 select', 'bot');
-  await domClick(host.locator('#deckel-1 button'));
+  await domClick(host.locator('#deckel-1 button:text-is("Einladen")'));
   await host.waitForSelector('#einladung:not([hidden])');
   const offer = await host.inputValue('#invite-code');
   await domClick(host.locator('#invite-qr'));
@@ -383,6 +389,63 @@ async function connectPair() {
   const finished = await playUntilResult(host, { maxSteps: 1500 });
   check(finished, 'Partie endet trotz Abbruch eines Gastes');
   await hostCtx.close();
+}
+
+// ---------- 4. Platztausch mit offener Einladung und ein Zuschauer ----------
+async function beitreten(page, link, name) {
+  await page.goto(link);
+  await page.waitForSelector('#screen-beitreten:not([hidden])');
+  await page.fill('#gast-name', name);
+  await domClick(page.locator('#guest-answer'));
+  await page.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
+  return page.inputValue('#guest-answer-out');
+}
+{
+  const ctxs = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext()]);
+  const [host, gast, opa] = await Promise.all(ctxs.map((c) => c.newPage()));
+  watchErrors(host, 'host4');
+  watchErrors(gast, 'gast4');
+  watchErrors(opa, 'zuschauer');
+  await toSeating(host);
+  await domClick(host.locator('#modus-host'));
+  await host.selectOption('#deckel-2 select', 'bot');
+  await host.selectOption('#deckel-3 select', 'bot');
+  await domClick(host.locator('#deckel-1 button:text-is("Einladen")'));
+  await host.waitForSelector('#einladung:not([hidden])');
+  const link = await host.inputValue('#invite-code');
+  // Einladung für Platz 2 offen, dann wird dieser Platz zum Partner getauscht.
+  await domClick(host.locator('#deckel-1 .tausch-knopf'));
+  const antwort = await beitreten(gast, link, 'Bärbel');
+  await host.fill('#answer-code', antwort);
+  await domClick(host.locator('#answer-apply'));
+  await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-2 .deckel-status')?.textContent ?? ''), null, { timeout: 20000 })
+    .then(() => check(true, 'Offene Einladung wandert beim Platztausch mit'))
+    .catch(() => check(false, 'Offene Einladung geht beim Platztausch verloren'));
+  check(await host.inputValue('#deckel-2 input') === 'Bärbel', 'Getauschter Gast sitzt als Partner');
+  // Zuschauer einladen
+  check(await visible(host, '#zuschauer-einladen'), 'Gastgeber kann Zuschauer einladen');
+  await domClick(host.locator('#zuschauer-einladen'));
+  await host.waitForFunction(() => /Zuschauer/.test(document.querySelector('#einladung-titel').textContent) && document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
+  const zLink = await host.inputValue('#invite-code');
+  const zAntwort = await beitreten(opa, zLink, 'Opa');
+  await host.fill('#answer-code', zAntwort);
+  await domClick(host.locator('#answer-apply'));
+  await host.waitForFunction(() => /Opa/.test(document.querySelector('#zuschauer-liste').textContent), null, { timeout: 20000 })
+    .then(() => check(true, 'Zuschauer ist verbunden'))
+    .catch(() => check(false, 'Zuschauer verbindet sich nicht'));
+  check(await fits(host), '„Tisch besetzen“ mit Zuschauer scrollt nicht');
+  await domClick(host.locator('#austeilen'));
+  await Promise.all([gast, opa].map((p) => p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 })));
+  check(await host.textContent('#platz-2 .deckel-name') === 'Bärbel' && await gast.textContent('#platz-0 .deckel-name') === 'Bärbel', 'Gast spielt auf dem getauschten Platz');
+  await opa.waitForTimeout(500);
+  check(await opa.locator('#hand .karte').count() === 0 && /Du schaust zu/.test(await opa.textContent('#hand')), 'Zuschauer sieht keine Handkarten');
+  check(!(await visible(opa, '#ansage button')), 'Zuschauer kann nicht ansagen');
+  const fertig = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(gast, { maxSteps: 1500 })]);
+  check(fertig[0] && fertig[1], 'Runde mit Zuschauer endet');
+  await opa.waitForSelector('#result:not([hidden])', { timeout: 15000 })
+    .then(() => check(true, 'Zuschauer sieht die Abrechnung'))
+    .catch(() => check(false, 'Zuschauer sieht keine Abrechnung'));
+  for (const c of ctxs) await c.close();
 }
 
 await browser.close();
