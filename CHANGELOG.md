@@ -2,14 +2,14 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
-## Unveröffentlicht
+## 0.4.1 – 30.12.2026
 
 ### Behoben
 - **Sicherheit:** Der Platz-Schlüssel geht nur noch an einen Gastgeber mit eindeutigem Verbindungs-Fingerabdruck; ein vorgeschobener fremder Abdruck im Einladungslink bekommt ihn nicht mehr, auch nicht in abweichender Schreibweise. Nach „Partie fortsetzen“ kommt ein Gerät nur mit Rückfrage auf einen vergebenen Platz. Chat und Sprüche erreichen keine noch ungeprüften Geräte. Unsichtbare Zeichen und übereinandergestapelte Akzente werden aus Chat, Namen und Verlauf entfernt, beim Gast auch in Texten vom Gastgeber. Emoji mit Verbindern (etwa Familien) und persische Schrift bleiben dabei heil.
 - Eine unbeantwortete Zuschauer-Einladung blockiert die Zuschauerplätze nicht mehr; ein Einladungslink trennt einen verbundenen Gast nur nach Rückfrage; „Antwortcode erzeugen“ ist gegen Doppelklick gesperrt; „Partie fortsetzen“ fragt nach, bevor es eine bestehende Verbindung beendet; der Offline-Speicher holt nach einem Update keine veralteten Dateien mehr.
 - Die Abrechnung nimmt den Fokus nicht mehr aus dem Chat (ein getipptes „n“ startete sonst die nächste Runde) und scrollt das Ergebnis nicht mehr weg. Der Tastaturfokus übersteht das Neuzeichnen des Tisches; beim Bildschirmwechsel springt er an die Überschrift des neuen Bildschirms. Hand, Stich, Sprüche und Kartenrücken haben Rollen für Bildschirmleser.
 - Eine gleich nach dem Verlassen begonnene Partie wird wieder richtig ausgeteilt; nach „Partie fortsetzen“ fliegen liegende Stichkarten nicht noch einmal herein.
-- „Weiter“ in der Ansage bleibt auf dem Handy sichtbar, auch mit aufgeklappten Schneider-/Schwarz-Ansagen. Das Platz-frei-Schild liegt über der Ansage und hat größere Knöpfe. Gesperrte Knöpfe sehen gesperrt aus. Die Spielstand-Tafel ist im Querformat dichter gesetzt und nicht mehr abgeschnitten.
+- „Weiter“ in der Ansage bleibt auf dem Handy sichtbar, auch mit aufgeklappten Schneider-/Schwarz-Ansagen. Das Platz-frei-Schild hat größere Knöpfe. Gesperrte Knöpfe sehen gesperrt aus. Die Spielstand-Tafel ist im Querformat dichter gesetzt und nicht mehr abgeschnitten.
 - Die Abrechnung nennt bei „Kontra übernimmt: nein“ wieder 61 nötige Augen; die Statistik zählt Schneider beim Muss-Spiel wie die Abrechnung.
 - Bots rechnen bei der Ansage nicht mehr mit Schneider- oder Schwarz-Zuschlägen, die die Hausregel abgeschaltet hat.
 - Texte: Lizenzangaben zur Schrift, Erklärung „Augen“, Tastenkürzel, Optionsnamen, README-Angaben zu Bots, Statistik und Tests.

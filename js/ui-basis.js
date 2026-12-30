@@ -93,9 +93,10 @@ export function showScreen(name) {
   const box = $(`screen-${name}`);
   const a = document.activeElement;
   if (name !== 'tisch' && !(a && a !== document.body && box.contains(a)) && !document.querySelector('dialog[open]')) {
-    const ziel = box.querySelector('h1, h2');
+    // Ohne Überschrift (Startseite) an den ersten sichtbaren Knopf.
+    const ziel = box.querySelector('h1, h2') ?? [...box.querySelectorAll('button')].find((b) => !b.hidden && !b.disabled && b.offsetParent);
     if (ziel) {
-      if (!ziel.hasAttribute('tabindex')) ziel.setAttribute('tabindex', '-1');
+      if (ziel.matches('h1, h2') && !ziel.hasAttribute('tabindex')) ziel.setAttribute('tabindex', '-1');
       ziel.focus({ preventScroll: true });
     }
   }

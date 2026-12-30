@@ -30,7 +30,8 @@ export function resetAni() {
   ani.sweepStart = null;
   stopStichFlug();
   clearTimeout(state.ergebnisFokus);
-  state.gebenStart = null; // neue Partie: wieder richtig austeilen (der Schutz gilt nur schnellen Gastgeber-Ansichten)
+  // Neue Partie: wieder richtig austeilen. Beim Gast bleibt der Schutz gegen zu schnelle Gastgeber-Ansichten.
+  if (state.mode !== 'guest') state.gebenStart = null;
 }
 
 // Fortgesetzte Partie: Was schon in der Mitte liegt, gilt als gesehen und fliegt nicht noch einmal herein.
