@@ -1,0 +1,21 @@
+# Abhängigkeiten und Testwerkzeuge (werden nicht gebraucht, nur lokal)
+node_modules/
+package-lock.json
+
+# Test- und Messausgaben
+test-results/
+playwright-report/
+*.log
+screenshots-test/
+
+# Editor und Betriebssystem
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Lokale Notizen
+.env
+*.local

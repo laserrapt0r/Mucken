@@ -1,0 +1,120 @@
+# Mucken
+
+Das bayerisch-fränkische Kartenspiel Mucken im Browser, in Wirtshausoptik und mit einstellbaren Hausregeln. Mucken ist ein naher Verwandter des Schafkopfs: vier Spieler in zwei festen Paaren, ein kurzes Blatt mit 24 Karten. Gespielt wird mit einem echten historischen Blatt, dem gemeinfreien „Fränkischen Bild“ von G. M. Neumann (Würzburg 1860) in bayerischer Kolorierung.
+
+Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Installation.
+
+**Jetzt spielen: <https://laserrapt0r.github.io/Mucken/>**
+
+## Funktionen
+
+- **Hausregeln vor jedem Spiel:**
+  - Welche Spiele gelten (Muck, Wenz, Geier) und in welcher Rangfolge.
+  - Eine Werte-Tabelle je Spiel (angesagt × erreicht: gewonnen, Schneider, Schwarz).
+  - Wertung einer verlorenen Ansage und die Bobbl-Grenze.
+  - Verhalten bei „alle weiter“: einwerfen oder ein Pflichtspiel. Das Pflichtspiel kann fest oder frei wählbar sein, als Muss-Spiel gelten oder nur einen Punkt zählen.
+  - Ob man den eigenen Partner überbieten darf.
+  - Kontra, Re, Hirsch und Supra mit einstellbarem Zeitpunkt.
+  - Drei Vorlagen für den schnellen Start.
+- **Am Tisch:**
+  - Austeilen mit Animation und Klängen.
+  - Vorwerfen (Karte legen, bevor man dran ist; hier als Hausregel immer erlaubt, in vielen Wirtshäusern ein Regelverstoß).
+  - Anzeige des letzten Stichs.
+  - Bierdeckel mit Strichliste und Bobbln.
+  - Sprüche auf Hochdeutsch oder Fränkisch.
+- **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
+- **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots.
+- **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
+
+Die Regeln und ihre Quellen stehen in [RECHERCHE.md](RECHERCHE.md). Mucken wird von Dorf zu Dorf anders gespielt. Das Programm bietet deshalb einen Regelbaukasten statt einer einzigen „richtigen“ Variante.
+
+## Spielen
+
+Die Seite läuft direkt unter <https://laserrapt0r.github.io/Mucken/>. Lokal genügt ein beliebiger statischer Webserver, zum Beispiel:
+
+```sh
+python3 -m http.server 8000
+```
+
+Danach `http://localhost:8000` öffnen. Ein Doppelklick auf `index.html` reicht nicht, weil Browser ES-Module über `file://` blockieren.
+
+1. **Neues Spiel** → **Hausregeln** festlegen (oder eine Vorlage wählen).
+2. **Tisch besetzen:** Menschen und Bots auf die vier Plätze verteilen.
+3. **Austeilen!**
+
+### Mehrere Geräte
+
+GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinden. Die Geräte verbinden sich deshalb direkt (WebRTC, DTLS-verschlüsselt):
+
+1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“ und drückt für einen Platz **Einladen**.
+2. Den angezeigten Code schickt er dem Mitspieler, zum Beispiel per Messenger.
+3. Der Mitspieler öffnet die Seite, wählt **Einem Spiel beitreten** und fügt den Code ein. Den Antwortcode schickt er zurück.
+4. Der Gastgeber fügt den Antwortcode ein. Damit ist der Platz besetzt.
+
+Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das Internet braucht es einen STUN-Server. Beide Seiten tragen ihn beim Einladen bzw. Beitreten ein. Der STUN-Server sieht dann die IP-Adressen der Spieler. Ein Relay (TURN) für schwierige Netze ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
+
+## Sicherheit
+
+- Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern und ein selbst eingetragener STUN-Server.
+- Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
+- Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird.
+- Die Seite lässt sich nicht in fremden Rahmen (iframes) spielen.
+
+## Entwicklung
+
+Es gibt keine Abhängigkeiten und keinen Build-Schritt. Die Spiellogik (`js/engine.js`) ist reines JavaScript ohne Browser-APIs und hat Einheitstests:
+
+```sh
+node --test tests/engine.test.mjs     # oder: npm test
+```
+
+Der Browser-Test (`tests/browser-smoke.mjs`) spielt mit Playwright eine Partie an einem Gerät und eine Partie Host/Gast über WebRTC. Er braucht `playwright-core` und Chromium, zum Beispiel aus dem offiziellen Playwright-Container:
+
+```sh
+docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.66.1-noble sh -c \
+  'mkdir -p /tmp/pw && cd /tmp/pw && npm i --silent playwright-core@1.66.1 && cp /app/tests/browser-smoke.mjs . && node browser-smoke.mjs'
+```
+
+### Aufbau
+
+| Pfad | Inhalt |
+| --- | --- |
+| `index.html` | Seite mit allen Ansichten |
+| `css/style.css` | Wirtshausoptik (Holz, Kreidetafel, Bierdeckel) |
+| `js/engine.js` | Regeln, Ansage, Stiche, Wertung, Bobbl, Prüfung der Netznachrichten |
+| `js/bot.js` | einfache Bots für freie Plätze |
+| `js/cards.js` | Kartenbilder und Eckzeichen |
+| `js/net.js` | WebRTC-Verbindung über Codes |
+| `js/klang.js` | Klangeffekte per Web Audio |
+| `js/sprache.js` | Sprüche am Tisch, Hochdeutsch oder Fränkisch |
+| `js/app.js` | Oberfläche und Spielablauf |
+| `img/` | Kartenscans, Holzmaserung, Maßkrug |
+| `fonts/` | UnifrakturMaguntia und Caveat (als `kreide.woff2`) mit Lizenztexten |
+| `tests/` | Engine-Tests und Browser-Test |
+
+### Veröffentlichen auf GitHub Pages
+
+Unter *Settings → Pages* als Quelle „Deploy from a branch“ wählen, dann Branch `main` und Ordner `/ (root)`. Die leere Datei `.nojekyll` muss mit hochgeladen werden.
+
+## Grenzen
+
+- Die Bots spielen nach einer einfachen Heuristik und sind keine starken Gegner.
+- Nicht umgesetzte Regelvarianten (u. a. Hänger, Auskarten) stehen in [RECHERCHE.md](RECHERCHE.md).
+
+## KI-Hinweis
+
+Dieses Projekt wurde mit Hilfe von KI entwickelt: Programmcode, Texte und die Regelrecherche entstanden mit **[Claude](https://claude.com/claude-code)**, dem KI-Assistenten von Anthropic. Regeln, Wertung und Darstellung wurden in mehreren Runden mit automatischen Tests und Spieltests geprüft. Fehler sind trotzdem möglich – Hinweise gerne als Issue.
+
+## Lizenz
+
+Der Programmcode steht unter der [MIT-Lizenz](LICENSE).
+
+Fremde Bestandteile haben eigene Lizenzen. Die Einzelheiten stehen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+- **Spielkarten:** „Fränkisches Bild (G. M. Neumann, Würzburg, 1860), bayerische Kolorierung“, Sammlung Dr. Jürgen Kranich, Inv.-Nr. K 278.
+  - Die Scans stammen aus Wikimedia Commons (Dateien `SPKW-Q9072-K278-*`).
+  - Sie sind gemeinfrei (Public Domain Mark 1.0).
+  - Für dieses Projekt wurden sie zugeschnitten und verkleinert.
+- **Schriften:** UnifrakturMaguntia (unverändert) und Caveat (auf die benötigten Zeichen verkleinert), beide unter der SIL Open Font License 1.1.
+- **Klang-Code:** übernommen aus adFreeCell, MIT-Lizenz.
+- **Holzmaserung und Maßkrug:** selbst erstellt, MIT-Lizenz.

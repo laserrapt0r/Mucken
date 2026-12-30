@@ -1,0 +1,288 @@
+// Mehrspieler ohne eigenen Server: WebRTC-Direktverbindung (DTLS-verschlüsselt).
+// Der Verbindungsaufbau erfolgt über Codes, die die Spieler selbst kopieren (z. B. per Chat).
+// Der Host führt die Partie; Gäste erhalten nur ihre eigene Hand.
+
+const CHANNEL = 'mucken';
+const MAX_CODE = 60000; // Zeichen
+const MAX_MSG = 16384; // Bytes pro Nachricht
+const ICE_TIMEOUT = 10000;
+
+// Zufällige Kennung je Einladung: der Antwortcode muss genau zu dieser Einladung passen.
+function newInviteId() {
+  const b = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+function toCode(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function fromCode(code, expectType) {
+  if (typeof code !== 'string' || code.length === 0 || code.length > MAX_CODE) {
+    throw new Error('Der Code ist ungültig.');
+  }
+  let obj;
+  try {
+    const b64 = code.trim().replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    obj = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error('Der Code ist ungültig.');
+  }
+  if (!obj || obj.t !== expectType || typeof obj.sdp !== 'string' || !obj.sdp.startsWith('v=0')) {
+    throw new Error(expectType === 'offer' ? 'Das ist kein Einladungscode.' : 'Das ist kein Antwortcode.');
+  }
+  // Jeder Code gehört zu einem Platz (1–3); so lassen sich mehrere Einladungen trennen.
+  if (!Number.isInteger(obj.seat) || obj.seat < 1 || obj.seat > 3) {
+    throw new Error('Der Code gehört zu keinem Platz.');
+  }
+  if (typeof obj.inv !== 'string' || !/^[0-9a-f]{16}$/.test(obj.inv)) {
+    throw new Error('Der Code ist unvollständig.');
+  }
+  return obj;
+}
+
+// Verbindungsabbruch erkennen (Channel schließt nicht immer sauber).
+// „disconnected“ kann sich von selbst erholen (Netzaussetzer); erst nach einer Karenzzeit als verloren werten.
+const RECOVER_MS = 15000;
+// Gibt eine Funktion zurück, die die Überwachung beendet (Timer und Handler).
+function watchConnection(pc, onLost) {
+  let timer = null;
+  pc.onconnectionstatechange = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') onLost();
+    else if (pc.connectionState === 'disconnected') {
+      timer = setTimeout(() => {
+        if (pc.connectionState !== 'connected') onLost();
+      }, RECOVER_MS);
+    }
+  };
+  return () => {
+    clearTimeout(timer);
+    timer = null;
+    pc.onconnectionstatechange = null;
+  };
+}
+
+function safeSend(channel, msg) {
+  if (channel?.readyState !== 'open') return false;
+  try {
+    channel.send(JSON.stringify(msg));
+    return true;
+  } catch {
+    return false; // Kanal schließt gerade
+  }
+}
+
+function shutdown(pc, channel) {
+  if (channel) {
+    channel.onopen = null;
+    channel.onclose = null;
+    channel.onmessage = null;
+    try { channel.close(); } catch { /* schon zu */ }
+  }
+  try { pc?.close(); } catch { /* schon zu */ }
+}
+
+function waitIce(pc) {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const done = () => {
+      if (pc.iceGatheringState === 'complete') {
+        pc.removeEventListener('icegatheringstatechange', done);
+        resolve();
+      }
+    };
+    pc.addEventListener('icegatheringstatechange', done);
+    setTimeout(resolve, ICE_TIMEOUT); // notfalls mit bisher gefundenen Adressen
+  });
+}
+
+function parseMessage(data) {
+  if (typeof data !== 'string' || data.length > MAX_MSG) return null;
+  try {
+    const msg = JSON.parse(data);
+    return msg && typeof msg.type === 'string' ? msg : null;
+  } catch {
+    return null;
+  }
+}
+
+// Host: erstellt je Gast eine eigene Verbindung über einen Einladungscode.
+export class Host {
+  constructor({ iceServers = [], onMessage, onStatus }) {
+    this.iceServers = iceServers;
+    this.onMessage = onMessage;
+    this.onStatus = onStatus;
+    this.peers = new Map(); // seat -> { pc, channel, open }
+  }
+
+  async createInvite(seat) {
+    this.closeSeat(seat);
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    const channel = pc.createDataChannel(CHANNEL, { ordered: true });
+    const peer = { pc, channel, open: false, inv: newInviteId() };
+    this.peers.set(seat, peer);
+    this.wire(seat, peer);
+    const stale = () => {
+      const e = new Error('Einladung wurde inzwischen ersetzt.');
+      e.stale = true;
+      return e;
+    };
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIce(pc);
+    } catch {
+      if (this.peers.get(seat) !== peer) throw stale();
+      this.closeSeat(seat);
+      throw new Error('Einladung konnte nicht erzeugt werden. Bitte erneut versuchen.');
+    }
+    // Während des Wartens neu eingeladen oder geschlossen: dieser Code ist nicht mehr gültig.
+    if (this.peers.get(seat) !== peer) throw stale();
+    return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp });
+  }
+
+  // Der Antwortcode nennt seinen Platz; die Zuordnung erfolgt darüber, nicht über das Formularfeld.
+  async acceptAnswer(code) {
+    const obj = fromCode(code, 'answer');
+    const peer = this.peers.get(obj.seat);
+    if (!peer || peer.inv !== obj.inv) throw new Error('Zu diesem Antwortcode gibt es keine offene Einladung.');
+    if (peer.pc.signalingState !== 'have-local-offer') {
+      throw new Error('Diese Einladung wurde schon beantwortet. Bitte eine neue Einladung erzeugen.');
+    }
+    try {
+      await peer.pc.setRemoteDescription({ type: 'answer', sdp: obj.sdp });
+    } catch {
+      throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
+    }
+    return obj.seat;
+  }
+
+  // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
+  // und ein Wiedereinstieg nur über eine neue Einladung läuft.
+  wire(seat, peer) {
+    const lost = () => {
+      if (peer.lost) return;
+      peer.lost = true;
+      peer.open = false;
+      peer.unwatch();
+      shutdown(peer.pc, peer.channel);
+      if (this.peers.get(seat) === peer) this.peers.delete(seat);
+      this.onStatus?.(seat, 'getrennt');
+    };
+    peer.unwatch = watchConnection(peer.pc, lost);
+    peer.channel.onopen = () => {
+      peer.open = true;
+      this.onStatus?.(seat, 'verbunden');
+    };
+    peer.channel.onclose = lost;
+    peer.channel.onmessage = (e) => {
+      const msg = parseMessage(e.data);
+      if (msg) this.onMessage?.(seat, msg);
+    };
+  }
+
+  isOpen(seat) {
+    return !!this.peers.get(seat)?.open;
+  }
+
+  // Einladung erzeugt, aber noch nicht verbunden.
+  isPending(seat) {
+    const peer = this.peers.get(seat);
+    return !!peer && !peer.open;
+  }
+
+  get size() {
+    return this.peers.size;
+  }
+
+  send(seat, msg) {
+    const peer = this.peers.get(seat);
+    if (peer?.open) safeSend(peer.channel, msg);
+  }
+
+  // Schließt still, ohne „getrennt“ zu melden (gewolltes Schließen).
+  closeSeat(seat) {
+    const peer = this.peers.get(seat);
+    if (!peer) return;
+    peer.lost = true;
+    peer.open = false;
+    peer.unwatch?.();
+    shutdown(peer.pc, peer.channel);
+    this.peers.delete(seat);
+  }
+
+  closeAll() {
+    for (const seat of [...this.peers.keys()]) this.closeSeat(seat);
+  }
+}
+
+// Gast: nimmt die Einladung an und erzeugt den Antwortcode.
+export class Guest {
+  constructor({ iceServers = [], onMessage, onStatus }) {
+    this.iceServers = iceServers;
+    this.onMessage = onMessage;
+    this.onStatus = onStatus;
+    this.pc = null;
+    this.channel = null;
+  }
+
+  async answer(code) {
+    const { sdp, seat, inv } = fromCode(code, 'offer');
+    this.close();
+    this.pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    const pc = this.pc;
+    let done = false;
+    const lost = () => {
+      if (done || this.pc !== pc) return;
+      done = true;
+      this.unwatch?.();
+      shutdown(pc, this.channel);
+      this.onStatus?.('getrennt');
+    };
+    this.unwatch = watchConnection(this.pc, lost);
+    this.pc.ondatachannel = (e) => {
+      this.channel = e.channel;
+      this.channel.onopen = () => this.onStatus?.('verbunden');
+      this.channel.onclose = lost;
+      this.channel.onmessage = (ev) => {
+        const msg = parseMessage(ev.data);
+        if (msg) this.onMessage?.(msg);
+      };
+    };
+    try {
+      await this.pc.setRemoteDescription({ type: 'offer', sdp });
+      const answer = await this.pc.createAnswer();
+      await this.pc.setLocalDescription(answer);
+      await waitIce(this.pc);
+    } catch {
+      throw new Error('Antwortcode konnte nicht erzeugt werden. Bitte den Einladungscode prüfen.');
+    }
+    return toCode({ t: 'answer', seat, inv, sdp: this.pc.localDescription.sdp });
+  }
+
+  isOpen() {
+    return this.channel?.readyState === 'open';
+  }
+
+  send(msg) {
+    return safeSend(this.channel, msg);
+  }
+
+  // Schließt still (gewolltes Verlassen).
+  close() {
+    this.unwatch?.();
+    this.unwatch = null;
+    const pc = this.pc;
+    this.pc = null;
+    shutdown(pc, this.channel);
+    this.channel = null;
+  }
+}

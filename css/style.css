@@ -1,0 +1,1576 @@
+/* Mucken – Wirtshausoptik. Keine externen Ressourcen. */
+
+@font-face {
+  font-family: 'Fraktur';
+  src: url('../fonts/UnifrakturMaguntia-Book.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Kreide';
+  src: url('../fonts/kreide.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --wand: #2a1a0e;
+  --wand-hell: #3d2615;
+  --rahmen: #6e4524;
+  --rahmen-dunkel: #3f2410;
+  --tafel: #26352d;
+  --kreide: #f1eee2;
+  --kreide-matt: #c9cbbd;
+  --gold: #e8b830;
+  --gold-hell: #ffd977;
+  --papier: #f4e8cb;
+  --tinte: #2b2118;
+  --rot: #a3281c;
+  --blau: #2c6fb6;
+  --fehler: #ffb4a3;
+  --schatten: 0 6px 18px rgba(0, 0, 0, 0.55);
+  /* Kartengrößen richten sich nach Breite und Höhe, damit alles ohne Scrollen ins Fenster passt. */
+  --kw: clamp(42px, min(8.5vw, 10.5dvh), 100px);   /* Karte im Stich */
+  --hw: clamp(46px, min(12.5vw, 13dvh), 116px);    /* Karte in der Hand */
+  --rw: clamp(18px, min(3.4vw, 4.6dvh), 38px);     /* Rückseiten der Mitspieler */
+  --dw: clamp(86px, 11vw, 122px);    /* Bierdeckel */
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+/* Die Seite selbst scrollt nie: Kopfzeile oben, der aktive Bildschirm füllt den Rest. */
+html, body { height: 100%; }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: 'Kreide', 'Comic Sans MS', cursive;
+  /* Vorher Georgia: Kreide hat kleinere Kleinbuchstaben, gleiche x-Höhe an (Tafeln behalten ihre Größe). */
+  font-size-adjust: 0.5;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--kreide);
+  background-color: var(--wand);
+  /* Holzvertäfelung mit warmem Licht von oben */
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% -5%, rgba(255, 196, 110, 0.22), transparent 70%),
+    linear-gradient(180deg, transparent 0 62%, rgba(0, 0, 0, 0.35) 62% 62.6%, rgba(255, 220, 160, 0.06) 62.6% 63.2%, transparent 63.2%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.32) 0 3px, transparent 3px 7px, rgba(255, 255, 255, 0.035) 7px 9px, transparent 9px 150px),
+    repeating-linear-gradient(90deg, #3b2414 0 150px, #34200f 150px 300px);
+  background-size: 100% 100%, 100% 100%, auto, auto;
+  background-repeat: no-repeat, no-repeat, repeat, repeat;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+[hidden] { display: none !important; }
+
+:focus-visible {
+  outline: 3px solid var(--gold-hell);
+  outline-offset: 3px;
+}
+
+/* ---------------- Kopfzeile ---------------- */
+
+.kopf {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem clamp(0.6rem, 2vw, 1.4rem);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.15));
+  border-bottom: 1px solid rgba(255, 210, 150, 0.12);
+}
+.kopf-logo {
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-size: 1.7rem;
+  line-height: 1;
+  color: var(--gold-hell);
+  background: none;
+  border: 0;
+  padding: 0.2rem 0.3rem;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+}
+.kopf-nav { display: flex; gap: 0.4rem; }
+.kopf-link {
+  background: none;
+  border: 1px solid rgba(255, 217, 119, 0.35);
+  border-radius: 999px;
+  padding: 0.2rem 0.9rem;
+  color: var(--gold-hell);
+  font-size: 0.95rem;
+}
+.kopf-link:hover { background: rgba(255, 217, 119, 0.12); }
+
+.screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto; /* nur Notbehelf für sehr kleine Fenster */
+  padding: clamp(0.35rem, 1.6dvh, 1.4rem) clamp(0.6rem, 2.5vw, 2rem);
+}
+.screen-form {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  justify-content: center; /* kurze Formulare stehen mittig statt oben */
+  overflow: hidden;
+}
+/* Tafeln in Formularen füllen die Höhe; reicht sie auf sehr kleinen Geräten nicht, scrollt nur die Tafel. */
+.tafel-form {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(241, 238, 226, 0.4) transparent;
+}
+
+/* ---------------- Holzknöpfe ---------------- */
+
+.brett {
+  position: relative;
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-size: 1.4rem;
+  line-height: 1.1;
+  color: #fde9b8;
+  padding: 0.6em 1.4em;
+  border: 0;
+  border-radius: 7px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.28)),
+    url('../img/holz.jpg') center / 520px auto;
+  box-shadow:
+    inset 0 0 0 2px rgba(0, 0, 0, 0.35),
+    inset 0 2px 0 rgba(255, 255, 255, 0.22),
+    0 4px 0 #24130a,
+    0 7px 12px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: translate 0.08s, filter 0.15s;
+}
+/* Nägel in den Ecken */
+.brett::before, .brett::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d9d2c0, #6b6458 70%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+}
+.brett::before { left: 8px; }
+.brett::after { right: 8px; }
+.brett:hover:not(:disabled) { filter: brightness(1.12); }
+.brett:active:not(:disabled) {
+  translate: 0 3px;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.2), 0 1px 0 #24130a, 0 3px 6px rgba(0, 0, 0, 0.5);
+}
+.brett:disabled { filter: grayscale(0.7) brightness(0.65); }
+.brett-gross { font-size: 1.8rem; padding: 0.55em 1.6em; }
+.brett-klein { font-size: 1.15rem; padding: 0.5em 1.1em; }
+.brett-mini {
+  font-family: 'Kreide', cursive;
+  font-size: 1.1rem;
+  padding: 0.4em 1.1em;
+}
+.brett-mini::before, .brett-mini::after { display: none; }
+
+.aktionen {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-top: clamp(0.5rem, 1.6dvh, 1.1rem);
+  padding-bottom: 6px; /* Platz für den Schatten der Holzknöpfe */
+}
+.aktionen .brett { font-size: clamp(1.05rem, 2.6dvh, 1.4rem); }
+.aktionen .brett-klein { font-size: clamp(0.95rem, 2.2dvh, 1.15rem); }
+
+/* ---------------- Startseite ---------------- */
+
+.screen-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.4rem, 2.2dvh, 2rem);
+  padding-top: 0;
+}
+
+.schild {
+  position: relative;
+  padding-top: clamp(20px, 5dvh, 60px);
+  animation: schaukeln 6s ease-in-out infinite;
+  transform-origin: 50% 0;
+}
+.schild-kette {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: clamp(24px, 5.5dvh, 64px);
+  background: repeating-linear-gradient(180deg, #8d8673 0 7px, #3c382f 7px 9px);
+  border-radius: 3px;
+}
+.schild-kette.links { left: 18%; }
+.schild-kette.rechts { right: 18%; }
+.schild-brett {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(0.4rem, 1.5dvh, 1rem) clamp(1.6rem, 6vw, 4rem) clamp(0.5rem, 1.6dvh, 1.1rem);
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 220, 150, 0.18), transparent 70%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)),
+    url('../img/holz.jpg') center / 700px auto;
+  box-shadow:
+    inset 0 0 0 4px #4a2a12,
+    inset 0 0 0 7px var(--gold),
+    inset 0 0 0 9px #4a2a12,
+    0 14px 30px rgba(0, 0, 0, 0.7);
+  text-align: center;
+}
+.schild-oben, .schild-unten {
+  font-family: 'Kreide', cursive;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  font-size: clamp(0.75rem, 1.8vw, 0.95rem);
+  color: var(--gold-hell);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+}
+.schild-titel {
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-size: clamp(2.2rem, min(11vw, 10dvh), 6.5rem);
+  line-height: 1.05;
+  color: var(--gold-hell);
+  text-shadow: 0 3px 0 #4a2a12, 0 6px 14px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes schaukeln {
+  0%, 100% { rotate: -0.8deg; }
+  50% { rotate: 0.8deg; }
+}
+
+.start-faecher {
+  --fw: clamp(40px, min(12.5vw, 10dvh), 116px);
+  position: relative;
+  flex: none;
+  height: calc(var(--fw) * 1.95);
+  width: calc(var(--fw) * 3.2);
+  margin-top: 0.2rem;
+}
+.start-faecher .karte {
+  --w: var(--fw);
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  transform-origin: 50% 115%;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.6);
+}
+
+.start-wahl {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(0.45rem, 1.5dvh, 0.9rem);
+  min-width: min(360px, 90vw);
+}
+.start-wahl .brett { font-size: clamp(1.05rem, 2.9dvh, 1.4rem); padding: 0.5em 1.4em; }
+.start-wahl .brett-gross { font-size: clamp(1.3rem, 3.7dvh, 1.8rem); }
+.start-fuss {
+  max-width: 560px;
+  margin: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: rgba(241, 238, 226, 0.65);
+}
+
+/* ---------------- Schritte ---------------- */
+
+.schritte {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  counter-reset: schritt;
+}
+.schritte li {
+  counter-increment: schritt;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  color: rgba(241, 238, 226, 0.55);
+  background: rgba(0, 0, 0, 0.25);
+}
+.schritte li::before { content: counter(schritt) '. '; }
+.schritte li.aktiv { color: #2a1a0e; background: var(--gold-hell); font-weight: bold; }
+.schritte li.erledigt { color: var(--gold-hell); }
+.schritt-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline dotted;
+}
+
+/* ---------------- Kreidetafel ---------------- */
+
+.tafel {
+  position: relative;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 14px solid var(--rahmen);
+  border-radius: 8px;
+  color: var(--kreide);
+  font-family: 'Kreide', 'Comic Sans MS', cursive; font-size-adjust: none;
+  font-size: 1.25rem;
+  background-color: var(--tafel);
+  background-image:
+    radial-gradient(ellipse at 20% 15%, rgba(255, 255, 255, 0.07), transparent 45%),
+    radial-gradient(ellipse at 80% 85%, rgba(255, 255, 255, 0.05), transparent 50%),
+    radial-gradient(ellipse at 60% 40%, rgba(255, 255, 255, 0.04), transparent 35%);
+  box-shadow:
+    inset 0 0 0 2px var(--rahmen-dunkel),
+    inset 0 0 50px rgba(0, 0, 0, 0.55),
+    0 0 0 2px var(--rahmen-dunkel),
+    0 10px 24px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 0 1px rgba(241, 238, 226, 0.6);
+}
+.tafel-form {
+  padding: clamp(0.5rem, 2dvh, 1.6rem) clamp(0.7rem, 2vw, 1.8rem);
+  border-width: clamp(8px, 1.5dvh, 14px);
+}
+.tafel-schmal { width: 100%; max-width: 680px; margin: 0 auto; }
+.tafel-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1.2rem;
+  margin-bottom: clamp(0.3rem, 1.2dvh, 0.8rem);
+}
+.tafel-kopf .tafel-titel { margin: 0; }
+.tafel-untertitel { margin: 0; flex: 1 1 14rem; }
+.tafel-titel {
+  margin: 0 0 0.4rem;
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-weight: normal;
+  font-size: clamp(1.6rem, min(5vw, 5.4dvh), 2.8rem);
+  line-height: 1.1;
+  color: var(--kreide);
+  text-align: center;
+}
+.kreide-klein { font-size: 1.05rem; color: var(--kreide-matt); margin: 0.3rem 0; }
+.kreide-status { min-height: 1.4em; color: var(--gold-hell); }
+.fehler { color: var(--fehler); min-height: 1.3em; margin: 0.6rem 0 0; }
+.fehler:empty { min-height: 0; margin: 0; }
+
+.tafel input[type='text'],
+.tafel input[type='number'],
+.tafel select,
+.tafel textarea {
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--kreide);
+  border: 0;
+  border-bottom: 2px solid rgba(241, 238, 226, 0.55);
+  border-radius: 4px 4px 0 0;
+  padding: 0.1rem 0.4rem;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.15rem;
+}
+.tafel select option { background: var(--tafel); color: var(--kreide); }
+.tafel input[type='number'] { width: 3.4em; text-align: center; }
+.tafel input:disabled, .tafel select:disabled { opacity: 0.4; }
+.tafel textarea {
+  width: 100%;
+  font-family: 'Kreide', cursive;
+  font-size: 0.8rem;
+  word-break: break-all;
+  resize: vertical;
+}
+
+.kreide-knopf {
+  background: transparent;
+  color: var(--kreide);
+  border: 2px solid rgba(241, 238, 226, 0.7);
+  border-radius: 10px 14px 9px 13px;
+  padding: 0.15rem 0.85rem;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.2rem;
+}
+.kreide-knopf:hover:not(:disabled) { background: rgba(241, 238, 226, 0.1); }
+.kreide-knopf.aktiv { background: rgba(255, 217, 119, 0.2); border-color: var(--gold-hell); color: var(--gold-hell); }
+
+/* Kreide-Häkchen statt Kontrollkästchen */
+.haken {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  user-select: none;
+}
+.haken input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.haken span {
+  position: relative;
+  display: inline-block;
+  padding-left: 1.6em;
+  min-height: 1.15em;
+}
+.haken.nur-haken span { width: 1.2em; padding-left: 0; }
+.haken span::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1.05em;
+  height: 1.05em;
+  translate: 0 -50%;
+  border: 2px solid rgba(241, 238, 226, 0.8);
+  border-radius: 3px 5px 3px 6px;
+}
+.haken input:checked + span::before { border-color: var(--gold-hell); }
+.haken input:checked + span::after {
+  content: '';
+  position: absolute;
+  left: 0.36em;
+  top: 50%;
+  width: 0.32em;
+  height: 0.62em;
+  translate: 0 -62%;
+  rotate: 40deg;
+  border: solid var(--gold-hell);
+  border-width: 0 3px 3px 0;
+}
+.haken input:focus-visible + span::before { outline: 3px solid var(--gold-hell); outline-offset: 2px; }
+.haken input:disabled + span { opacity: 0.45; cursor: default; }
+
+/* ---------------- Hausregeln ---------------- */
+
+.vorlagen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+.vorlagen .kreide-knopf { font-size: 1.1rem; }
+
+/* Schmal: Felder untereinander. Breit (siehe unten): Spiele und Zuschläge nebeneinander, darunter drei Felder. */
+/* Spalten-Hüllen zählen schmal nicht: die Felder fließen direkt ins Raster. */
+.regel-spalte { display: contents; }
+.regel-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: clamp(0.4rem, 1.3dvh, 1rem) 1.2rem;
+}
+.tafel-feld {
+  margin: 0;
+  padding: 0.3rem 0.8rem 0.5rem;
+  border: 2px dashed rgba(241, 238, 226, 0.3);
+  border-radius: 10px 6px 12px 7px;
+  min-width: 0;
+}
+.tafel-feld legend {
+  padding: 0 0.4rem;
+  font-size: 1.3rem;
+  color: var(--gold-hell);
+}
+.tafel-feld .kreide-klein { font-size: 0.98rem; line-height: 1.25; margin: 0.25rem 0 0; }
+.feld-spiele { grid-column: 1 / -1; }
+.feld-boni, .feld-voll { grid-column: 1 / -1; }
+.zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0;
+}
+
+.spiel-zeile {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) auto 1fr;
+  align-items: center;
+  gap: 0.15rem 1rem;
+  padding: clamp(0.15rem, 0.7dvh, 0.45rem) 0;
+  border-bottom: 1px solid rgba(241, 238, 226, 0.12);
+}
+.spiel-zeile:last-child { border-bottom: 0; }
+.spiel-zeile .haken span { font-size: 1.45rem; }
+.spiel-info { margin: 0; font-size: 0.98rem; line-height: 1.2; color: var(--kreide-matt); }
+.trumpf-reihe {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.trumpf-reihe .karte { --w: clamp(20px, min(3.4vw, 3.8dvh), 34px); border-radius: 3px; }
+.spiel-zeile.aus .trumpf-reihe, .spiel-zeile.aus .spiel-info { opacity: 0.3; }
+
+.feld-werte, .feld-ansage, .feld-kontra { grid-column: 1 / -1; }
+.werte { border-collapse: collapse; width: 100%; }
+.werte th, .werte td { padding: 0.1rem 0.2rem; text-align: center; }
+.werte thead th { font-weight: normal; font-size: 0.95rem; line-height: 1.1; color: var(--kreide-matt); }
+.werte thead tr:first-child th { color: var(--kreide); }
+.werte .werte-ecke { text-align: left; font-size: 0.85rem; }
+.werte tbody th { text-align: left; font-weight: normal; font-size: 1.25rem; }
+.werte tbody tr { border-top: 1px solid rgba(241, 238, 226, 0.12); }
+.tafel .werte input { width: 2.7em; padding-left: 0.1em; padding-right: 0.1em; }
+.werte tr.aus th { opacity: 0.4; }
+.werte td:nth-child(5), .werte thead tr:first-child th:nth-child(3),
+.werte thead tr:last-child th:nth-child(4),
+.werte td:nth-child(7), .werte thead tr:first-child th:nth-child(4),
+.werte thead tr:last-child th:nth-child(6) { border-left: 1px dashed rgba(241, 238, 226, 0.3); }
+.feld-werte .zeile .kreide-klein { margin: 0; }
+#pflicht-teil[hidden], #muss-hinweis[hidden] { display: none; }
+
+/* ---------------- Tisch besetzen ---------------- */
+
+.besetzen-raster > .tafel-titel { grid-area: titel; }
+.besetzen-raster > .tischplan { grid-area: plan; }
+.besetzen-raster > .besetzen-info { grid-area: info; min-width: 0; }
+#regel-kurz { margin-top: 0; font-size: 0.98rem; line-height: 1.25; }
+
+.modus-wahl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.7rem;
+}
+/* Ist eine Einladung offen, rücken die Erklärtexte der Spielart weg. */
+.besetzen-raster:has(#einladung:not([hidden])) .modus-text { display: none; }
+.modus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.4rem 0.9rem;
+  text-align: left;
+  background: transparent;
+  border: 2px solid rgba(241, 238, 226, 0.4);
+  border-radius: 12px 8px 14px 9px;
+  color: var(--kreide);
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+}
+.modus-titel { font-size: 1.35rem; line-height: 1.15; }
+.modus-text { font-size: 0.98rem; line-height: 1.2; color: var(--kreide-matt); }
+.modus[aria-pressed='true'] {
+  border-color: var(--gold-hell);
+  background: rgba(255, 217, 119, 0.13);
+  box-shadow: 0 0 0 2px rgba(255, 217, 119, 0.25);
+}
+.modus[aria-pressed='true'] .modus-titel { color: var(--gold-hell); }
+
+/* Rautenform: Partner oben, Gegner links und rechts über die ganze Höhe, du unten. */
+.tischplan {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(36px, auto) auto;
+  grid-template-areas:
+    'p1   p2    p3'
+    'p1   tisch p3'
+    'p1   p0    p3';
+  gap: clamp(0.25rem, 1dvh, 0.6rem) 0.6rem;
+  align-items: center;
+  justify-items: center;
+  margin: 0.2rem auto 0.6rem;
+  max-width: 760px;
+}
+.tischplan-platte {
+  grid-area: tisch;
+  align-self: stretch;
+  justify-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 0.3rem 0.6rem;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 220, 160, 0.22), transparent 70%),
+    url('../img/holz.jpg') center / 600px auto;
+  box-shadow: inset 0 0 0 5px #4a2a12, inset 0 0 22px rgba(0, 0, 0, 0.6), 0 6px 14px rgba(0, 0, 0, 0.5);
+  color: #fde9b8;
+  font-size: 0.95rem;
+  line-height: 1.2;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+.deckel-platz.pos-0 { grid-area: p0; }
+.deckel-platz.pos-1 { grid-area: p1; }
+.deckel-platz.pos-2 { grid-area: p2; }
+.deckel-platz.pos-3 { grid-area: p3; }
+.deckel-platz {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.15rem, 0.6dvh, 0.35rem);
+  min-width: 0;
+  max-width: 100%;
+}
+.deckel-platz .deckel { --dw: clamp(70px, min(17vw, 13.5dvh), 150px); }
+.deckel-platz input[type='text'] {
+  width: 82%;
+  text-align: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px dotted rgba(29, 61, 107, 0.6);
+  color: #1d3d6b;
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-size: 1.2rem;
+  padding: 0;
+  border-radius: 0;
+}
+.deckel-platz select { font-size: 1rem; width: 100%; max-width: 15rem; }
+.deckel-platz .kreide-knopf { font-size: 1rem; }
+.deckel-status { font-size: 0.95rem; line-height: 1.15; color: var(--kreide-matt); text-align: center; }
+.deckel-status.ok { color: #b9f0a8; }
+
+/* ---------------- Bierdeckel ---------------- */
+
+.deckel {
+  position: relative;
+  width: var(--dw);
+  aspect-ratio: 1;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.05rem;
+  border-radius: 50%;
+  color: #1d3d6b;
+  text-align: center;
+  background:
+    radial-gradient(circle, #fbf6ea 0 57%, #1d3d6b 57% 58.5%, transparent 58.5%),
+    repeating-conic-gradient(from 3deg, var(--blau) 0 7.5deg, #fbf6ea 7.5deg 15deg);
+  box-shadow:
+    inset 0 0 0 3px #fbf6ea,
+    inset 0 0 0 4px rgba(29, 61, 107, 0.4),
+    0 3px 7px rgba(0, 0, 0, 0.55);
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  text-shadow: none;
+}
+.deckel-name {
+  max-width: 64%;
+  font-size: max(11px, calc(var(--dw) * 0.17));
+  line-height: 1.05;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deckel-zeile {
+  max-width: 70%;
+  font-family: 'Kreide', cursive;
+  font-size: max(9.5px, calc(var(--dw) * 0.13));
+  line-height: 1.1;
+  color: #4a5d7a;
+}
+
+/* ---------------- Spieltisch ---------------- */
+
+.screen-tisch {
+  padding: clamp(0.25rem, 1.2dvh, 0.9rem) clamp(0.3rem, 1.4vw, 1rem);
+  overflow: hidden;
+}
+
+/* Tisch nimmt die restliche Höhe, Hand und Werkzeug darunter. */
+.stube {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(170px, 230px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'stand    tisch'
+    'werkzeug hand';
+  gap: clamp(0.2rem, 0.8dvh, 0.6rem) 1rem;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+.tafel-stand { grid-area: stand; align-self: start; max-height: 100%; overflow-y: auto; scrollbar-width: none; }
+.tisch { grid-area: tisch; }
+.hand { grid-area: hand; }
+.werkzeug { grid-area: werkzeug; }
+
+.tisch {
+  position: relative;
+  min-height: 0;
+  border-radius: 26px;
+  background: url('../img/holz.jpg') center / cover;
+  box-shadow:
+    inset 0 0 0 9px #4a2a12,
+    inset 0 0 0 11px rgba(255, 220, 160, 0.18),
+    inset 0 0 90px 10px rgba(0, 0, 0, 0.75),
+    0 14px 28px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+/* Lichtkegel der Lampe */
+.lampe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 60% 55% at 50% 45%, rgba(255, 214, 140, 0.28), rgba(255, 190, 100, 0.08) 55%, transparent 75%);
+  mix-blend-mode: soft-light;
+}
+
+.platz {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 4;
+}
+.platz.pos-2 { top: 3%; left: 50%; translate: -50% 0; flex-direction: row; }
+.platz.pos-1 { left: 2.5%; top: 50%; translate: 0 -58%; flex-direction: column; }
+.platz.pos-3 { right: 2.5%; top: 50%; translate: 0 -58%; flex-direction: column; }
+.platz.pos-0 { bottom: 3%; left: 3%; }
+.platz .deckel { --dw: clamp(56px, min(9.5vw, 13dvh), 112px); }
+.platz.pos-0 .deckel { --dw: clamp(50px, min(8vw, 11dvh), 96px); }
+
+.platz.dran .deckel {
+  box-shadow:
+    inset 0 0 0 3px #fbf6ea,
+    0 0 0 4px var(--gold-hell),
+    0 0 26px 8px rgba(255, 200, 80, 0.65);
+  animation: pochen 1.6s ease-in-out infinite;
+}
+@keyframes pochen {
+  0%, 100% { scale: 1; }
+  50% { scale: 1.05; }
+}
+
+.rolle {
+  position: absolute;
+  bottom: -0.55rem;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  font-family: 'Kreide', cursive;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  color: #2a1a0e;
+  background: var(--gold-hell);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.rolle.geber { background: #d8cfb8; top: -0.45rem; bottom: auto; }
+/* Plätze am linken bzw. rechten Rand: Schild bündig ausrichten, damit es nicht aus dem Tisch ragt. */
+.platz.pos-0 .rolle, .platz.pos-1 .rolle { left: 0; translate: none; }
+.platz.pos-3 .rolle { left: auto; right: 0; translate: none; }
+.cover-kontra { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+.cover-kontra:empty { display: none; }
+
+.ruecken {
+  display: flex;
+  justify-content: center;
+}
+.ruecken .karte {
+  --w: var(--rw);
+  border: 2px solid #efe6cf;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.ruecken .karte + .karte { margin-left: calc(var(--rw) * -0.42); }
+
+.sprechblase {
+  position: absolute;
+  z-index: 5;
+  padding: 0.15rem 0.7rem;
+  border-radius: 14px;
+  background: #fffaf0;
+  color: var(--tinte);
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5);
+  animation: blase 0.25s ease-out;
+}
+.sprechblase.weiter { color: #6a5a48; }
+.sprechblase.spiel { color: var(--rot); font-weight: 700; }
+.sprechblase::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #fffaf0;
+  rotate: 45deg;
+}
+.platz.pos-2 .sprechblase { right: 100%; top: 20%; translate: -10px 0; }
+.platz.pos-2 .sprechblase::after { right: -5px; top: calc(50% - 6px); }
+.platz.pos-1 .sprechblase { left: 100%; top: 10%; translate: 10px 0; }
+.platz.pos-1 .sprechblase::after { left: -5px; top: calc(50% - 6px); }
+.platz.pos-3 .sprechblase { right: 100%; top: 10%; translate: -10px 0; }
+.platz.pos-3 .sprechblase::after { right: -5px; top: calc(50% - 6px); }
+.platz.pos-0 .sprechblase { left: 100%; bottom: 40%; translate: 10px 0; }
+.platz.pos-0 .sprechblase::after { left: -5px; top: calc(50% - 6px); }
+@keyframes blase {
+  from { scale: 0.5; opacity: 0; }
+}
+
+/* Stich in der Mitte */
+.stich {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: calc(var(--kw) * 3.3);
+  height: calc(var(--kw) * 2.6);
+  translate: -50% -50%;
+  z-index: 3;
+}
+.flug-karte { position: fixed; z-index: 60; pointer-events: none; }
+.flug-karte .karte { --w: clamp(34px, 3.6vw, 56px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55); }
+.stich-karte { position: absolute; }
+.stich-karte .karte { --w: var(--kw); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6); }
+.stich-karte.pos-0 { left: 50%; bottom: 0; translate: -50% 0; rotate: 4deg; z-index: 4; }
+.stich-karte.pos-1 { left: 0; top: 50%; translate: 0 -50%; rotate: -10deg; }
+.stich-karte.pos-2 { left: 50%; top: 0; translate: -50% 0; rotate: -3deg; }
+.stich-karte.pos-3 { right: 0; top: 50%; translate: 0 -50%; rotate: 9deg; }
+.stich-karte.sieger .karte {
+  box-shadow: 0 0 0 3px var(--gold-hell), 0 0 18px 4px rgba(255, 200, 80, 0.7);
+}
+
+.stich-karte.neu.pos-0 { animation: kommt-unten 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.stich-karte.neu.pos-1 { animation: kommt-links 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.stich-karte.neu.pos-2 { animation: kommt-oben 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.stich-karte.neu.pos-3 { animation: kommt-rechts 0.45s cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes kommt-unten { from { transform: translateY(160%); opacity: 0; } }
+@keyframes kommt-links { from { transform: translateX(-220%); opacity: 0; } }
+@keyframes kommt-oben { from { transform: translateY(-160%); opacity: 0; } }
+@keyframes kommt-rechts { from { transform: translateX(220%); opacity: 0; } }
+
+.stich.einsammeln .stich-karte { animation: 0.55s ease-in forwards; }
+.stich.einsammeln[data-zu='0'] .stich-karte { animation-name: zu-unten; }
+.stich.einsammeln[data-zu='1'] .stich-karte { animation-name: zu-links; }
+.stich.einsammeln[data-zu='2'] .stich-karte { animation-name: zu-oben; }
+.stich.einsammeln[data-zu='3'] .stich-karte { animation-name: zu-rechts; }
+@keyframes zu-unten { to { transform: translateY(260%) scale(0.5); opacity: 0; } }
+@keyframes zu-links { to { transform: translateX(-300%) scale(0.5); opacity: 0; } }
+@keyframes zu-oben { to { transform: translateY(-260%) scale(0.5); opacity: 0; } }
+@keyframes zu-rechts { to { transform: translateX(300%) scale(0.5); opacity: 0; } }
+.stich.eingesammelt .stich-karte { opacity: 0; }
+.stich.zeigen .stich-karte { opacity: 1 !important; animation: none !important; transform: none !important; }
+
+.tisch-meldung {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  translate: -50% 0;
+  z-index: 4;
+  max-width: 62%;
+  margin: 0;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(20, 12, 6, 0.72);
+  color: #fde9b8;
+  font-size: 0.95rem;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.tisch-meldung:empty { display: none; }
+.tisch-meldung.du { background: var(--gold-hell); color: #2a1a0e; font-weight: bold; }
+
+/* Ansage: kleine Tafel in der Tischmitte */
+.ansage {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  translate: -50% -50%;
+  z-index: 8;
+  width: max-content;
+  max-width: min(92%, 560px);
+  max-height: 96%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 0.9rem 0.8rem;
+  border: 8px solid var(--rahmen);
+  border-radius: 8px;
+  background-color: var(--tafel);
+  background-image: radial-gradient(ellipse at 25% 20%, rgba(255, 255, 255, 0.08), transparent 55%);
+  box-shadow: inset 0 0 0 1px var(--rahmen-dunkel), inset 0 0 30px rgba(0, 0, 0, 0.5), 0 10px 24px rgba(0, 0, 0, 0.65);
+  animation: blase 0.25s ease-out;
+}
+.ansage-frage {
+  margin: 0;
+  text-align: center;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.4rem;
+  line-height: 1.2;
+  color: var(--gold-hell);
+}
+.ansage-reihe {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.ansage .brett { font-size: 1.2rem; padding: 0.4em 1.1em; }
+.ansage-mehr { display: flex; flex-direction: column; align-items: center; }
+.ansage-mehr > summary {
+  cursor: pointer;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.15rem;
+  color: var(--kreide-matt);
+  list-style-position: inside;
+}
+.ansage-mehr[open] > summary { margin-bottom: 0.35rem; }
+.ansage-mehr .ansage-reihe + .ansage-reihe { margin-top: 0.4rem; }
+.ansage .brett::before, .ansage .brett::after { display: none; }
+.ansage .brett.weiter {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.2)),
+    linear-gradient(#cfc6ae, #a99f86);
+  color: #2a1a0e;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Kontra-Knöpfe: unten rechts neben dem Maßkrug */
+.kontra-leiste {
+  position: absolute;
+  right: calc(3.5% + clamp(38px, 5.5vw, 76px) + 0.8rem);
+  bottom: 4%;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+}
+.kontra-knopf {
+  font-size: clamp(1rem, 2.4dvh, 1.3rem);
+  padding: 0.4em 1em;
+  color: #fff3d6;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.3)),
+    linear-gradient(#b23a26, #7d1f12);
+  animation: blase 0.25s ease-out;
+}
+.kontra-knopf::before, .kontra-knopf::after { display: none; }
+.rolle.kontra { background: #e9a08f; }
+.stand-kontra { color: #ffb4a3; }
+.ansage-hinweis { margin: 0; text-align: center; font-family: 'Kreide', cursive; font-size-adjust: none; }
+/* Kontra-Frage im Spiel: am unteren Tischrand statt in der Mitte, damit der Stich sichtbar bleibt. */
+.ansage.im-spiel {
+  top: auto;
+  bottom: 2%;
+  translate: -50% 0;
+  max-width: min(64%, 520px);
+  padding: 0.35rem 0.7rem 0.5rem;
+  gap: 0.3rem;
+}
+.ansage.im-spiel .ansage-frage { font-size: 1.2rem; }
+
+/* Maßkrug als Tischschmuck */
+.krug {
+  position: absolute;
+  right: 3.5%;
+  bottom: 4%;
+  width: clamp(38px, 5.5vw, 76px);
+  z-index: 1;
+  rotate: -4deg;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Eigene Hand */
+.hand {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: clamp(2px, 0.8vw, 10px);
+  min-height: calc(var(--hw) * 1.734 + 18px);
+  padding-top: 18px; /* Platz für angehobene, spielbare Karten */
+}
+.hand-leer {
+  align-self: center;
+  margin: 0;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.3rem;
+  color: var(--kreide-matt);
+}
+.karte-knopf {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 7px;
+  transition: translate 0.15s ease, filter 0.15s ease;
+}
+.karte-knopf .karte { --w: var(--hw); }
+.karte-knopf.erlaubt { translate: 0 -14px; cursor: pointer; }
+.karte-knopf.erlaubt:hover, .karte-knopf.erlaubt:focus-visible { translate: 0 -20px; }
+.karte-knopf.gesperrt .karte { filter: brightness(0.55) saturate(0.6); }
+/* Vorwerfen möglich: legbar, aber nicht angehoben – man ist noch nicht dran. */
+.karte-knopf.vorwurf { cursor: pointer; }
+.karte-knopf.vorwurf:hover, .karte-knopf.vorwurf:focus-visible { translate: 0 -10px; }
+.karte-knopf:disabled { cursor: default; }
+.karte-knopf.trumpf .karte {
+  box-shadow: 0 0 0 3px var(--gold), 0 4px 10px rgba(0, 0, 0, 0.6);
+}
+
+/* Karte allgemein */
+.karte {
+  --w: 60px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--w);
+  aspect-ratio: 300 / 520;
+  border-radius: calc(var(--w) * 0.075);
+  overflow: hidden;
+  background: #f3ead2;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
+  vertical-align: middle;
+}
+.karte img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.eck {
+  /* Wie von Hand nachgetragen: Kreide-Schrift (die Seite nutzt nur Fraktur und Kreide) in der
+     Druckfarbe der Holzschnitte, ohne Kästchen; ein Hof in Papierfarbe hält das Zeichen über dem
+     Bild lesbar. Keine Fraktur: dort sehen sich A und U zu ähnlich. Gegenüber steht es auf dem Kopf. */
+  position: absolute;
+  top: 3%;
+  left: 5%;
+  font: 700 calc(var(--w) * 0.24) / 1 'Kreide', cursive;
+  letter-spacing: -0.03em;
+  text-shadow: 0 0 2px #f3ead2, 0 0 3px #f3ead2, 0 0 4px rgba(243, 234, 210, 0.9);
+  pointer-events: none;
+}
+.eck.unten { top: auto; left: auto; bottom: 3%; right: 5%; rotate: 180deg; }
+.farbe-eichel { color: #3b2210; }
+.farbe-gruen { color: #1d4f1f; }
+.farbe-herz { color: #9c1a12; }
+.farbe-schellen { color: #7a4a00; }
+
+/* Werkzeugleiste */
+/* Breit: Knöpfe als 2×3-Brett unten links neben der Hand. */
+.werkzeug {
+  align-self: end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  padding-bottom: 6px;
+}
+.werkzeug .brett-mini { width: 100%; padding: 0.3em 0.5em; font-size: 1.1rem; }
+.anzeige { position: relative; }
+.anzeige > summary { list-style: none; cursor: pointer; text-align: center; }
+.anzeige > summary::-webkit-details-marker { display: none; }
+.anzeige-inhalt {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: max-content;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  background: #2a1a0e;
+  box-shadow: 0 0 0 2px var(--rahmen), 0 8px 18px rgba(0, 0, 0, 0.6);
+}
+.werkzeug-haken input { width: 1.2em; height: 1.2em; }
+.werkzeug-laut { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
+.werkzeug-laut input { flex: 1; min-width: 6rem; accent-color: var(--gold-hell); }
+.werkzeug-laut input:disabled { opacity: 0.4; }
+.werkzeug-haken {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1rem;
+  color: var(--kreide-matt);
+}
+
+/* Kreidetafel mit dem Stand */
+.tafel-stand {
+  padding: 0.8rem 0.9rem;
+  border-width: 11px;
+  font-size: 1.2rem;
+}
+.stand-titel {
+  margin: 0 0 0.3rem;
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-weight: normal;
+  font-size: 1.6rem;
+  text-align: center;
+}
+.stand-paar {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid rgba(241, 238, 226, 0.2);
+}
+.stand-paar:last-of-type { border-bottom: 0; }
+.stand-namen { font-size: 1.15rem; line-height: 1.15; }
+.stand-namen.wir { color: var(--gold-hell); }
+.stand-zahl { float: right; font-size: 1.6rem; line-height: 1; }
+.strichliste { display: block; height: 26px; margin-top: 0.2rem; overflow: visible; }
+.strichliste line { stroke: var(--kreide); stroke-width: 2.4; stroke-linecap: round; opacity: 0.92; }
+.stand-bobbl { font-size: 1.05rem; color: var(--kreide-matt); }
+.bobbl-kugel {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.15em;
+  border: 2px solid var(--kreide);
+  border-radius: 50%;
+  vertical-align: -0.05em;
+}
+.stand-spiel {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 2px dashed rgba(241, 238, 226, 0.3);
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+.stand-spiel strong { color: var(--gold-hell); font-weight: 700; }
+.stand-regeln { margin-top: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
+.stand-regeln summary { cursor: pointer; }
+.stand-regeln ul { margin: 0.2rem 0 0; padding-left: 1rem; }
+
+/* Papierzettel */
+.zettel {
+  position: relative;
+  padding: 1rem 1.2rem;
+  color: var(--tinte);
+  background-color: var(--papier);
+  background-image:
+    repeating-linear-gradient(180deg, transparent 0 27px, rgba(80, 110, 160, 0.18) 27px 28px),
+    radial-gradient(ellipse at 30% 10%, rgba(255, 255, 255, 0.5), transparent 60%);
+  border-radius: 3px;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  text-shadow: none;
+}
+/* Verlauf als Zettel über dem Tisch statt unter der Seite. */
+.verlauf {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  z-index: 12;
+  width: min(360px, 80%);
+  max-height: min(70%, 440px);
+  overflow: auto;
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.2rem;
+  line-height: 28px;
+  rotate: -0.4deg;
+}
+.verlauf p { margin: 0; }
+.verlauf .ergebnis { color: var(--rot); }
+
+.einladung {
+  margin: 0 auto 0.6rem;
+  max-width: 640px;
+  padding: 0.6rem 0.9rem;
+  rotate: 0.5deg;
+  font-family: 'Kreide', cursive;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.einladung h3 { margin: 0 0 0.25rem; font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: 1.4rem; line-height: 1.15; }
+.einladung ol { margin: 0; padding-left: 1.3rem; }
+.einladung li { margin-bottom: 0.35rem; }
+.einladung li:last-child { margin-bottom: 0; }
+.einladung li > span { display: block; }
+.einladung textarea {
+  width: 100%;
+  margin: 0.3rem 0;
+  font-family: 'Kreide', cursive;
+  font-size: 0.75rem;
+  word-break: break-all;
+  color: var(--tinte);
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(43, 33, 24, 0.35);
+  border-radius: 4px;
+}
+.knopfreihe { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.papier-knopf {
+  padding: 0.25rem 0.9rem;
+  border: 2px solid var(--tinte);
+  border-radius: 8px 11px 7px 10px;
+  background: transparent;
+  color: var(--tinte);
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.15rem;
+}
+.papier-knopf:hover { background: rgba(43, 33, 24, 0.08); }
+
+.beitritt-schritte { padding-left: 1.4rem; }
+.beitritt-schritte li { margin-bottom: 1rem; }
+.beitritt-schritte li > span { display: block; margin-bottom: 0.3rem; }
+.beitritt-schritte textarea { margin-bottom: 0.4rem; }
+
+.tafel-details { margin-top: 0.5rem; font-size: 1.05rem; }
+.tafel-details summary { cursor: pointer; color: var(--kreide-matt); }
+.tafel-details input[type='text'] { flex: 1; min-width: 12em; }
+
+/* Abrechnung */
+.abrechnung {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(10, 6, 3, 0.55);
+  animation: einblenden 0.4s ease-out 1.5s both;
+}
+.abrechnung-tafel {
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: clamp(0.6rem, 2.5dvh, 2rem) clamp(0.8rem, 3vw, 2rem);
+  text-align: center;
+  animation: herein 0.45s ease-out 1.5s both;
+}
+.abrechnung h2 {
+  margin: 0 0 0.3rem;
+  font-family: 'Fraktur', serif; font-size-adjust: none;
+  font-weight: normal;
+  font-size: 2.3rem;
+  line-height: 1.1;
+}
+.abrechnung .gewonnen { color: var(--gold-hell); }
+.abrechnung p { margin: 0.25rem 0; }
+.abrechnung-paar { font-size: 1.15rem; color: var(--kreide-matt); }
+.abrechnung-zeilen { margin: 0.6rem auto; border-collapse: collapse; font-size: 1.3rem; }
+.abrechnung-zeilen td { padding: 0.05rem 0.6rem; }
+.abrechnung-zeilen td:last-child { text-align: right; }
+.abrechnung-zeilen tr.summe td { border-top: 2px solid var(--kreide); font-weight: 700; }
+.abrechnung .bobbl-meldung { font-family: 'Fraktur', serif; font-size-adjust: none; font-size: 1.7rem; color: var(--gold-hell); }
+.abrechnung .brett { margin-top: 0.8rem; }
+@keyframes einblenden { from { opacity: 0; } }
+@keyframes herein { from { translate: 0 30px; opacity: 0; } }
+
+/* Sichtschutz */
+.cover {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background-color: var(--wand);
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% 20%, rgba(255, 196, 110, 0.2), transparent 70%),
+    repeating-linear-gradient(90deg, #3b2414 0 150px, #34200f 150px 300px);
+}
+.cover-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  max-width: 420px;
+  text-align: center;
+  font-size: 1.25rem;
+}
+.cover-deckel {
+  width: min(160px, 22dvh);
+  aspect-ratio: 300 / 520;
+  border-radius: 10px;
+  background: url('../img/karten/rueckseite.jpg') center / cover;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7);
+  rotate: -4deg;
+}
+
+/* Hilfe */
+/* Hilfe: ein Zettel mit Reitern; auf breiten Fenstern zweispaltig. */
+.hilfe {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 auto; /* volle Höhe: Reiter und „Zurück“ springen beim Kapitelwechsel nicht */
+  min-height: 0;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: clamp(0.6rem, 2.5dvh, 2rem) clamp(0.8rem, 3vw, 2.4rem);
+  overflow: hidden;
+  font-family: 'Kreide', cursive;
+  font-size: 1rem;
+  line-height: 1.5;
+  background-image:
+    radial-gradient(ellipse at 30% 10%, rgba(255, 255, 255, 0.5), transparent 60%);
+}
+.hilfe-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.2rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 2px solid rgba(43, 33, 24, 0.2);
+}
+.hilfe-reiter { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.hilfe-reiter .papier-knopf { font-size: 1.05rem; padding: 0.1rem 0.7rem; }
+.hilfe-reiter .papier-knopf[aria-selected='true'] { background: var(--tinte); color: var(--papier); }
+.hilfe-inhalt { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-right: 0.3rem; }
+.hilfe-teil { padding-top: 0.2rem; }
+.hilfe h2 { font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: clamp(1.6rem, 4.5dvh, 2.2rem); margin: 0; line-height: 1.2; }
+.hilfe h3 { font-family: 'Fraktur', serif; font-size-adjust: none; font-weight: normal; font-size: 1.45rem; margin: 0.7rem 0 0.1rem; line-height: 1.2; color: #5a2a10; break-after: avoid; }
+.hilfe p, .hilfe li { margin: 0.25rem 0; }
+.hilfe-karten { display: flex; flex-wrap: wrap; gap: 4px; margin: 0.3rem 0 0.5rem; break-inside: avoid; }
+.hilfe-karten .karte { --w: clamp(26px, min(5vw, 6dvh), 50px); }
+.hilfe-augen { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.3rem 0; break-inside: avoid; }
+.hilfe-augen figure { margin: 0; text-align: center; font-size: 0.9rem; line-height: 1.25; }
+.hilfe-augen .karte { --w: clamp(32px, min(6vw, 7dvh), 56px); display: block; margin: 0 auto 0.15rem; }
+.hilfe .aktionen { justify-content: flex-end; flex: none; padding-top: 0.6rem; }
+
+/* ---------------- Breite Fenster: Formulare nebeneinander ---------------- */
+
+@media (min-width: 900px) {
+  /* zwei unabhängige Spalten: links Spiele, Ansagen, Kontra; rechts Werte und „alle weiter“ */
+  .regel-raster { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .regel-spalte { display: flex; flex-direction: column; gap: inherit; row-gap: clamp(0.4rem, 1.3dvh, 1rem); }
+  /* Trumpfkarten neben dem Spielnamen */
+  .spiel-zeile { grid-template-columns: minmax(90px, auto) 1fr; }
+  .spiel-zeile .trumpf-reihe { grid-column: 2; grid-row: 1; }
+  .spiel-zeile .spiel-info { grid-column: 1 / -1; grid-row: 2; }
+
+  .besetzen-raster {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'titel titel'
+      'plan  info';
+    align-items: center;
+    column-gap: 1.6rem;
+  }
+  .besetzen-raster > .tafel-titel { margin-bottom: 0; }
+  .besetzen-raster .modus-wahl { grid-template-columns: 1fr 1fr; }
+
+  .hilfe-teil { columns: 2 22rem; column-gap: 2.4rem; column-rule: 1px solid rgba(43, 33, 24, 0.15); }
+  .hilfe-teil > :first-child { margin-top: 0.3rem; }
+}
+
+/* ---------------- Schmale Bildschirme ---------------- */
+
+.aktionen .schritte li { font-size: 0.85rem; padding: 0.2rem 0.7rem; }
+@media (max-width: 700px) {
+  .aktionen .schritte { display: none; }
+}
+
+/* Hochkant: Stand oben, Tisch, Hand, Werkzeugleiste. */
+@media (max-width: 860px) and (orientation: portrait) {
+  .stube {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'stand' 'tisch' 'hand' 'werkzeug';
+  }
+  .werkzeug {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem 0.5rem;
+  }
+  .werkzeug .brett-mini { width: auto; padding: 0.35em 0.8em; }
+  .tafel-stand {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    align-items: start;
+    gap: 0 0.7rem;
+    padding: 0.3rem 0.6rem;
+    border-width: 7px;
+    font-size: 0.95rem;
+    line-height: 1.15;
+  }
+  .stand-titel { grid-column: 1 / -1; font-size: 1.05rem; margin: 0; text-align: left; }
+  .stand-paar { border-bottom: 0; padding: 0; }
+  .stand-namen { font-size: 0.95rem; }
+  .stand-zahl { font-size: 1.2rem; }
+  .stand-bobbl { font-size: 0.85rem; }
+  .strichliste { height: 15px; margin-top: 0.1rem; }
+  .stand-spiel { grid-column: 1 / 3; margin-top: 0.15rem; padding-top: 0.15rem; border-top-width: 1px; font-size: 0.95rem; }
+  .stand-spiel > div { display: inline; margin-left: 0.4rem; }
+  .stand-regeln { grid-column: 3; grid-row: 2 / 4; margin-top: 0; font-size: 0.85rem; }
+  .stand-regeln[open] { grid-column: 1 / -1; grid-row: auto; }
+}
+
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .kopf-logo { font-size: 1.4rem; }
+  .hand { gap: 0; }
+  .hand .karte-knopf + .karte-knopf { margin-left: calc(var(--hw) * -0.2); }
+  :root { --hw: clamp(46px, min(18vw, 11.5dvh), 84px); --kw: clamp(40px, min(14vw, 9dvh), 70px); }
+  .platz.pos-1 { left: 1%; }
+  .platz.pos-3 { right: 1%; }
+  .platz.pos-0 { left: 2%; bottom: 2%; }
+  .platz .deckel { --dw: 62px; }
+  .platz.pos-0 .deckel { --dw: 54px; }
+  :root { --rw: 20px; }
+  .rolle { font-size: 0.78rem; }
+  .ansage { padding: 0.45rem 0.6rem 0.6rem; border-width: 6px; }
+  .ansage-frage { font-size: 1.15rem; }
+  .ansage .brett { font-size: 1rem; padding: 0.38em 0.8em; }
+  .krug { right: 2.5%; bottom: 3%; }
+  .tisch-meldung { max-width: 54%; font-size: 0.85rem; left: 58%; }
+  .spiel-zeile { grid-template-columns: 1fr auto; }
+  .spiel-info { grid-column: 1 / -1; }
+  .werte th, .werte td { padding: 0.1rem 0.05rem; }
+  .werte thead th { font-size: 0.8rem; }
+  .werte tbody th { font-size: 1.05rem; }
+  .tafel .werte input { width: 2.3em; }
+  .tischplan { column-gap: 0.3rem; }
+  .deckel-platz select { font-size: 0.85rem; }
+  .tafel-kopf .vorlagen > .kreide-klein { display: none; }
+}
+
+/* Wenig Höhe (Laptop mit Leisten, Handy quer): alles enger. */
+@media (max-height: 700px) {
+  .kopf { padding-top: 0.15rem; padding-bottom: 0.15rem; }
+  .kopf-logo { font-size: 1.4rem; }
+  .tafel-stand { padding: 0.5rem 0.7rem; border-width: 8px; font-size: 1.05rem; }
+  .stand-titel { font-size: 1.3rem; }
+  .stand-paar { padding: 0.2rem 0; }
+  .stand-zahl { font-size: 1.35rem; }
+  .strichliste { height: 20px; }
+  .stand-spiel { margin-top: 0.3rem; padding-top: 0.3rem; font-size: 1.05rem; }
+  .modus-text { display: none; }
+  .tafel-feld .kreide-klein { font-size: 0.92rem; }
+}
+
+/* Handy quer: Startseite zweispaltig, Stand schmaler. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .screen-start {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-areas:
+      'schild  wahl'
+      'faecher wahl'
+      'fuss    fuss';
+    justify-items: center;
+    align-content: center;
+    column-gap: 1.5rem;
+  }
+  .schild { grid-area: schild; }
+  .start-faecher { grid-area: faecher; }
+  .start-wahl { grid-area: wahl; min-width: 0; width: 100%; max-width: 340px; }
+  .start-fuss { grid-area: fuss; font-size: 0.75rem; }
+  .stube { grid-template-columns: minmax(140px, 180px) minmax(0, 1fr); }
+  .tafel-stand { font-size: 0.95rem; line-height: 1.2; }
+  .stand-titel { font-size: 1.1rem; }
+  .stand-namen { font-size: 0.95rem; }
+  .stand-bobbl, .stand-regeln { font-size: 0.85rem; }
+  .tafel-stand { padding: 0.3rem 0.55rem; border-width: 7px; }
+  .stand-paar { padding: 0.1rem 0; }
+  .stand-zahl { font-size: 1.15rem; }
+  .strichliste { height: 13px; margin-top: 0; }
+  .stand-spiel { margin-top: 0.15rem; padding-top: 0.15rem; font-size: 0.95rem; }
+  .stand-regeln { margin-top: 0.2rem; }
+  .platz .deckel { --dw: clamp(48px, 13dvh, 90px); }
+  .platz.pos-0 .deckel { --dw: clamp(44px, 11dvh, 80px); }
+  .rolle { font-size: 0.74rem; }
+  .ansage-frage { font-size: 1.1rem; }
+  .ansage .brett { font-size: 0.95rem; padding: 0.3em 0.8em; }
+  .werkzeug .brett-mini { font-size: 0.98rem; padding: 0.25em 0.4em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Mittelbreit und niedrig: Der Trumpf-Hinweis bräche mehrzeilig um; die Trumpfkarten darunter zeigen dasselbe. */
+@media (min-width: 900px) and (max-height: 920px) {
+  .spiel-info { display: none; }
+  /* Erklärzeilen stehen auch in der Hilfe; der Hinweis zum Mitwandern und zum Muss-Spiel bleibt. */
+  .regel-raster .tafel-feld > p.kreide-klein:not(.werte-hinweis) { display: none; }
+  .werte th, .werte td { padding-top: 0; padding-bottom: 0; }
+  .tafel .werte input { padding-top: 0; padding-bottom: 0; }
+  .trumpf-reihe .karte { --w: min(27px, 2.1vw); }
+}
+
+/* Niedrige Fenster: Hausregeln etwas dichter, damit alles auf eine Seite passt. */
+@media (max-height: 760px) {
+  .regel-raster, .regel-spalte { row-gap: 0.35rem; }
+  .tafel-feld { padding-bottom: 0.35rem; }
+  .tafel-feld legend { font-size: 1.2rem; }
+  .spiel-zeile .haken span { font-size: 1.3rem; }
+  .tafel-feld .kreide-klein { font-size: 0.9rem; line-height: 1.2; }
+  .tafel-kopf { margin-bottom: 0.2rem; }
+  .tafel-kopf .tafel-titel { font-size: 2rem; }
+}
+
+/* Handy hochkant: Kontra-Knopf über dem Maßkrug statt über der Statuszeile, Anzeige-Menü im Bild. */
+@media (max-width: 560px) {
+  .kontra-leiste { right: 3%; bottom: calc(3% + clamp(38px, 5.5vw, 76px) * 1.3 + 0.6rem); }
+  .anzeige-inhalt { left: auto; right: 0; width: auto; max-width: min(15rem, calc(100vw - 1rem)); }
+  .werkzeug-haken { white-space: normal; }
+}
+
+/* Hinweis, wenn die Seite in einem fremden Rahmen geladen wird */
+.eingebettet { margin: auto; padding: 1.5rem; max-width: 32rem; text-align: center; color: #f4ead0; font-size: 1.2rem; }
+.eingebettet a { color: #ffd77a; }
+
+/* Hochkant: Die Ansage-Tafel bleibt zwischen den seitlichen Plätzen, statt deren Deckel zu verdecken. */
+@media (max-width: 860px) and (orientation: portrait) {
+  .ansage { max-width: 66%; }
+  .ansage-mehr > summary { text-align: center; font-size: 1.05rem; text-wrap: balance; }
+}
+
+/* Schmal: Die Kopfzeile der Werte-Tabelle stapelt Haken und Wort, damit die Schwarz-Spalte hineinpasst. */
+@media (max-width: 560px) {
+  /* Kästchen über das Wort setzen (das Kästchen ist span::before, das Häkchen span::after) */
+  .werte thead .haken { font-size: 0.85rem; }
+  .werte thead .haken span { padding-left: 0; padding-top: 1.25em; }
+  .werte thead .haken span::before { left: 50%; top: 0; translate: -50% 0; }
+  .werte thead .haken input:checked + span::after { left: calc(50% - 0.165em); top: 0.5em; }
+  .tafel .werte input { width: 2.2em; }
+  .werte th, .werte td { padding: 0.1rem 0.05rem; }
+}
+
+/* Quer und niedrig (Handy quer): Tischplan links, Hausregeln und Spielart rechts. */
+@media (max-height: 520px) and (orientation: landscape) and (max-width: 899px) {
+  .besetzen-raster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'titel titel'
+      'plan  info';
+    align-items: center;
+    column-gap: 1rem;
+  }
+  .besetzen-raster > .tafel-titel { margin-bottom: 0; }
+}
+
+/* Sehr schmal (360 px): Werte-Tabelle noch etwas enger, damit die Schwarz-Spalte hineinpasst. */
+@media (max-width: 380px) {
+  .tafel .werte input { width: 2.05em; font-size: 0.95rem; padding-left: 0; padding-right: 0; text-align: center; }
+  .werte tbody th { font-size: 1.05rem; }
+  .werte .werte-ecke { font-size: 0.75rem; }
+  .werte thead .haken { font-size: 0.78rem; }
+}
+
+/* Handy quer: Sichtschutz kompakter, damit der Hauptknopf ganz sichtbar bleibt. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .cover { padding: 0.4rem; }
+  .cover-box { gap: 0.5rem; font-size: 1.1rem; }
+  .cover-deckel { width: min(110px, 18dvh); }
+}

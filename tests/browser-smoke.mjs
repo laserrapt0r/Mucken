@@ -1,0 +1,320 @@
+// Browser-Test mit echtem Chromium (Playwright). Läuft im Container, siehe README.
+//  1. Ablauf Start → Hausregeln → Tisch besetzen → Austeilen; Ein-Gerät-Partie mit Bots bis zum Rundenende.
+//  2. Mehrgerät: Host und Gast in getrennten Browser-Kontexten, Verbindung über Codes,
+//     danach eine Runde gemeinsam gespielt.
+// Aufruf (Beispiel): sh -c 'cd /tmp/pw && npm i playwright-core@1.66.1 && NODE_PATH=/tmp/pw/node_modules node /app/tests/browser-smoke.mjs'
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+const ROOT = process.env.APP_ROOT ?? '/app';
+const SHOTS = process.env.SHOT_DIR ?? null;
+const PORT = 8080;
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+};
+
+const server = http.createServer(async (req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p.endsWith('/')) p += 'index.html';
+  const file = path.join(ROOT, p);
+  if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+  try {
+    const data = await fs.readFile(file);
+    res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' }).end(data);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+const URL_APP = `http://127.0.0.1:${PORT}/`;
+
+const browser = await chromium.launch({
+  args: ['--no-sandbox', '--mute-audio', '--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'],
+});
+
+const failures = [];
+const check = (cond, msg) => { if (!cond) failures.push(msg); console.log(`${cond ? 'OK  ' : 'FEHLER'} ${msg}`); };
+
+function watchErrors(page, label) {
+  page.on('pageerror', (e) => failures.push(`${label} pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${label} console: ${m.text()}`); });
+}
+
+const visible = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);
+
+// Klick direkt am DOM: Hintergrund-Tabs liefern kein requestAnimationFrame, Playwright-Klicks würden hängen.
+const domClick = (loc) => loc.first().evaluate((el) => el.click());
+
+// Spielt, solange der Sitz des Betrachters am Zug ist. Gibt zurück, ob das Ergebnis erscheint.
+let shotTaken = false;
+let saidKontra = false;
+let sawPflichtWahl = false;
+let sawVorwerfen = false;
+let vorwerfenSichtbar = false;
+async function playUntilResult(page, { maxSteps = 800, pickMuck = false, shotName = null, sayKontra = false } = {}) {
+  for (let i = 0; i < maxSteps; i++) {
+    if (await visible(page, '#cover:not([hidden])')) { await domClick(page.locator('#cover-ok')); continue; }
+    if (await visible(page, '#result:not([hidden])')) return true;
+    const ansage = page.locator('#ansage:not([hidden]) button');
+    if (await ansage.count()) {
+      const labels = await ansage.allTextContents();
+      if (labels.includes('Gut') || labels.includes('Bassd scho')) {
+        // Kontra-Frage: einmal Kontra geben (falls gewünscht), sonst „Gut“
+        const sayIt = sayKontra && !saidKontra && labels.includes('Kontra!');
+        if (sayIt) {
+          saidKontra = true;
+          if (SHOTS) await page.screenshot({ path: `${SHOTS}/kontra-frage.png` }).catch(() => {});
+        }
+        await domClick(ansage.filter({ hasText: sayIt ? /^Kontra!$/ : /^(Gut|Bassd scho)$/ }));
+        await page.waitForTimeout(100);
+        continue;
+      }
+      // Freies Pflichtspiel: Ohne „Weiter“ muss ein Spiel gewählt werden.
+      const muss = !labels.includes('Weiter');
+      if (muss) sawPflichtWahl = true;
+      const pick = (pickMuck || muss) && labels.includes('Muck') ? 'Muck' : 'Weiter';
+      await domClick(ansage.filter({ hasText: new RegExp(`^${pick}$`) }));
+      await page.waitForTimeout(100);
+      continue;
+    }
+    // Einmal pro Partie vorwerfen, wenn es geht (ausgespielt, aber noch nicht dran).
+    const vor = page.locator('#hand .karte-knopf.vorwurf');
+    if (!sawVorwerfen && (await vor.count())) {
+      sawVorwerfen = true;
+      await domClick(vor);
+      await page.waitForTimeout(150);
+      vorwerfenSichtbar = (await page.locator('#stich .stich-karte.vorgeworfen').count()) > 0
+        || (await page.locator('#stich .stich-karte').count()) > 0;
+      continue;
+    }
+    const legal = page.locator('#hand .karte-knopf.erlaubt');
+    if (await legal.count()) {
+      if (SHOTS && shotName && !shotTaken && (await page.locator('#stich .stich-karte').count()) >= 2) {
+        shotTaken = true;
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: `${SHOTS}/${shotName}.png` }).catch(() => {});
+      }
+      await domClick(legal);
+      await page.waitForTimeout(100);
+      continue;
+    }
+    await page.waitForTimeout(150);
+  }
+  return false;
+}
+
+async function shot(page, name, opts = {}) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, ...opts }).catch(() => {});
+}
+
+// Alle sichtbaren Kartenbilder müssen geladen sein.
+async function imagesOk(page) {
+  return page.evaluate(() => [...document.querySelectorAll('img')].every((i) => i.complete && i.naturalWidth > 0));
+}
+
+// Die Seite selbst darf nie scrollen; Formulare und Tisch passen ins Fenster.
+async function fits(page) {
+  return page.evaluate(() => {
+    const d = document.documentElement;
+    const main = document.querySelector('main:not([hidden])');
+    return d.scrollHeight <= innerHeight + 1 && d.scrollWidth <= innerWidth + 1 && main.scrollHeight <= main.clientHeight + 1;
+  });
+}
+
+// Startseite → Hausregeln → Tisch besetzen.
+async function toSeating(page) {
+  await page.goto(URL_APP);
+  await page.waitForSelector('#screen-start:not([hidden])');
+  await domClick(page.locator('#start-neu'));
+  await page.waitForSelector('#screen-regeln:not([hidden])');
+  await domClick(page.locator('#regeln-weiter'));
+  await page.waitForSelector('#screen-besetzen:not([hidden])');
+}
+
+// ---------- 1. Ein Gerät ----------
+for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy', width: 390, height: 844 }]) {
+  const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.name === 'handy' ? 2 : 1 });
+  const page = await ctx.newPage();
+  // Klänge zählen: jeder erzeugte Ton bzw. jedes Rauschen ist ein Knoten der Web Audio API.
+  await page.addInitScript(() => {
+    window.__klaenge = 0;
+    const AC = window.AudioContext;
+    if (!AC) return;
+    for (const m of ['createOscillator', 'createBufferSource']) {
+      const orig = AC.prototype[m];
+      AC.prototype[m] = function (...a) { window.__klaenge++; return orig.apply(this, a); };
+    }
+  });
+  watchErrors(page, `lokal-${size.name}`);
+  await page.goto(URL_APP);
+  await page.waitForSelector('#screen-start:not([hidden])');
+  await page.waitForTimeout(500);
+  check(await imagesOk(page), `[${size.name}] Startseite: Kartenbilder geladen`);
+  check(await fits(page), `[${size.name}] Startseite passt ohne Scrollen ins Fenster`);
+  await shot(page, `${size.name}-1-start`);
+
+  await domClick(page.locator('#start-neu'));
+  await page.waitForSelector('#screen-regeln:not([hidden])');
+  check(await visible(page, '#screen-regeln'), `[${size.name}] „Neues Spiel“ beginnt mit den Hausregeln`);
+  // Vorlage mit Geier wählen, Geier-Wert ändern
+  await domClick(page.locator('[data-vorlage="geier"]'));
+  check(await page.isChecked('#g-geier'), `[${size.name}] Vorlage „Muck, Wenz & Geier“ setzt Geier`);
+  await page.fill('#w-geier-00', '3');
+  check(await page.inputValue('#w-geier-01') === '4' && await page.inputValue('#w-geier-22') === '9',
+    `[${size.name}] Grundwert +1: die übrigen Geier-Werte wandern mit`);
+  check(await page.isDisabled('#w-geier-22') === false, `[${size.name}] Werte-Tabelle: Schwarz-Geier ist einstellbar`);
+  await domClick(page.locator('#schwarz-on'));
+  check(await page.isDisabled('#w-geier-22'), `[${size.name}] Ohne Schwarz sind die Schwarz-Felder gesperrt`);
+  await domClick(page.locator('#schwarz-on'));
+  // Handy: Kontra in einer Fragerunde vor der ersten Karte; der Mensch sagt immer „weiter“,
+  // nach „alle weiter“ muss der Eichel-Ober-Besitzer ein Spiel wählen.
+  if (size.name === 'handy') {
+    await page.selectOption('#kontra-bis', 'erste-karte');
+    await page.selectOption('#allpass', 'pflicht');
+    await page.selectOption('#pflicht', 'frei');
+    check(await visible(page, '#pflicht-gleichstand'), `[${size.name}] Pflichtspiel-Varianten erscheinen`);
+  }
+  await page.waitForTimeout(300);
+  check(await imagesOk(page), `[${size.name}] Hausregeln: Trumpfbilder geladen`);
+  check(await fits(page), `[${size.name}] Seite mit den Hausregeln scrollt nicht`);
+  await shot(page, `${size.name}-2-regeln`, { fullPage: true });
+  await domClick(page.locator('#regeln-weiter'));
+  await page.waitForSelector('#screen-besetzen:not([hidden])');
+  const kurz = await page.textContent('#regel-kurz');
+  check(/Geier 3\//.test(kurz), `[${size.name}] Hausregeln werden übernommen: „${kurz.slice(0, 60)}…“`);
+  check(await fits(page), `[${size.name}] „Tisch besetzen“ scrollt nicht`);
+  await shot(page, `${size.name}-3-besetzen`, { fullPage: true });
+
+  await domClick(page.locator('#austeilen'));
+  await page.waitForSelector('#screen-tisch:not([hidden])');
+  await page.waitForTimeout(400);
+  await shot(page, `${size.name}-4-ansage`);
+  check(await fits(page), `[${size.name}] Spieltisch passt ohne Scrollen ins Fenster`);
+  shotTaken = false;
+  saidKontra = false;
+  const handy = size.name === 'handy';
+  let done = await playUntilResult(page, { pickMuck: !handy, sayKontra: handy, shotName: `${size.name}-5-spiel` });
+  check(done, `[${size.name}] Ein-Gerät-Runde mit Bots endet mit Abrechnung`);
+  if (done) {
+    await page.waitForTimeout(2300);
+    const text = await page.textContent('#result');
+    check(/für .+\d|nicht gewertet/.test(text), `[${size.name}] Abrechnung vorhanden: „${text.trim().slice(0, 70)}…“`);
+    check(await imagesOk(page), `[${size.name}] Tisch: Kartenbilder geladen`);
+    await shot(page, `${size.name}-6-abrechnung`);
+    await domClick(page.locator('#naechste-runde'));
+    if (saidKontra) {
+      check(/Kontra/.test(text), `[${size.name}] Abrechnung zeigt das gegebene Kontra`);
+    }
+    const done2 = await playUntilResult(page, { sayKontra: handy });
+    check(done2, `[${size.name}] Zweite Runde nach „Nächste Runde“ endet ebenfalls`);
+    if (handy) {
+      // Bis zur ersten Kontra-Frage weiterspielen (die Bots sagen an, der Mensch ist mal Gegner).
+      for (let i = 0; i < 8 && !saidKontra; i++) {
+        await domClick(page.locator('#naechste-runde'));
+        await playUntilResult(page, { sayKontra: true });
+        await page.waitForTimeout(2300);
+      }
+      check(saidKontra, `[${size.name}] Kontra-Frage erscheint für den Gegner und lässt sich beantworten`);
+      const log = await page.evaluate(() => document.querySelector('#log').textContent);
+      check(!saidKontra || /Kontra!/.test(log), `[${size.name}] Kontra steht im Verlauf`);
+      check(sawVorwerfen && vorwerfenSichtbar, `[${size.name}] Vorwerfen: Karte liegt sofort im Stich`);
+      const klaenge = await page.evaluate(() => window.__klaenge);
+      check(klaenge > 20, `[${size.name}] Klänge werden erzeugt (${klaenge} Tonbausteine)`);
+      // Abgeschaltet bleibt es still.
+      await domClick(page.locator('#opt-ton'));
+      check(!(await page.isChecked('#opt-ton')), `[${size.name}] Klänge lassen sich abschalten`);
+      const vorher = await page.evaluate(() => window.__klaenge);
+      await domClick(page.locator('#naechste-runde'));
+      await playUntilResult(page, {});
+      check(await page.evaluate(() => window.__klaenge) === vorher, `[${size.name}] Ohne Klänge wird kein Ton erzeugt`);
+      await domClick(page.locator('#opt-ton'));
+      console.log(`[${size.name}] Freies Pflichtspiel für den Menschen ${sawPflichtWahl ? 'vorgekommen und gewählt' : 'nicht vorgekommen (Eichel-Ober lag bei Bots)'}`);
+    }
+  }
+  await domClick(page.locator('#nav-hilfe'));
+  await page.waitForSelector('#screen-hilfe:not([hidden])');
+  check(await fits(page), `[${size.name}] Hilfeseite scrollt nicht`);
+  await domClick(page.locator('#reiter-quellen'));
+  check(await visible(page, '#hilfe-quellen') && !(await visible(page, '#hilfe-grund')), `[${size.name}] Hilfe-Reiter wechseln das Kapitel`);
+  await shot(page, `${size.name}-7-hilfe`);
+  await ctx.close();
+}
+
+// ---------- 2. Host und Gast über WebRTC ----------
+// Verbindet Gastgeber (Platz 1) und Gast (Platz 2) über Codes und teilt aus.
+async function connectPair() {
+  const hostCtx = await browser.newContext();
+  const guestCtx = await browser.newContext();
+  const host = await hostCtx.newPage();
+  const guest = await guestCtx.newPage();
+  watchErrors(host, 'host');
+  watchErrors(guest, 'gast');
+  await toSeating(host);
+  await domClick(host.locator('#modus-host'));
+  await host.selectOption('#deckel-2 select', 'bot');
+  await host.selectOption('#deckel-3 select', 'bot');
+  await domClick(host.locator('#deckel-1 button'));
+  await host.waitForSelector('#einladung:not([hidden])');
+  const offer = await host.inputValue('#invite-code');
+  check(offer.length > 100, `Einladungscode erzeugt (${offer.length} Zeichen)`);
+
+  await guest.goto(URL_APP);
+  await domClick(guest.locator('#start-beitreten'));
+  await guest.waitForSelector('#screen-beitreten:not([hidden])');
+  await guest.fill('#offer-code', offer);
+  await domClick(guest.locator('#guest-answer'));
+  await guest.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
+  check(await visible(guest, '#beitritt-antwort'), 'Antwortcode ist für den Gast sichtbar');
+  check(await visible(guest, '#screen-beitreten'), 'Gast bleibt bis zum Austeilen auf der Beitrittsseite');
+  const answer = await guest.inputValue('#guest-answer-out');
+
+  await host.fill('#answer-code', answer);
+  await domClick(host.locator('#answer-apply'));
+  await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 20000 });
+  check(true, 'Gastgeber und Gast sind verbunden (Platz 2)');
+  await shot(host, 'host-besetzen', { fullPage: true });
+
+  await domClick(host.locator('#austeilen'));
+  await host.waitForSelector('#screen-tisch:not([hidden])');
+  await guest.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 });
+  check(true, 'Gast sieht den Tisch nach dem Austeilen');
+  return { hostCtx, guestCtx, host, guest };
+}
+
+{
+  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  const playing = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
+  check(playing[0], 'Gastgeber sieht die Abrechnung der Mehrgeräte-Runde');
+  check(playing[1], 'Gast sieht die Abrechnung der Mehrgeräte-Runde');
+  await guest.waitForTimeout(2300);
+  await shot(guest, 'gast-abrechnung');
+  await hostCtx.close();
+  await guestCtx.close();
+}
+
+// ---------- 3. Gast bricht ab: Bot übernimmt, Partie läuft weiter ----------
+{
+  const { hostCtx, guestCtx, host } = await connectPair();
+  await guestCtx.close();
+  await host.waitForFunction(() => /Ein Bot übernimmt/.test(document.querySelector('#log').textContent), null, { timeout: 30000 })
+    .then(() => check(true, 'Gastgeber meldet den Abbruch und lässt einen Bot übernehmen'))
+    .catch(() => check(false, 'Gastgeber meldet den Abbruch nicht'));
+  const finished = await playUntilResult(host, { maxSteps: 1500 });
+  check(finished, 'Partie endet trotz Abbruch eines Gastes');
+  await hostCtx.close();
+}
+
+await browser.close();
+server.close();
+
+console.log('');
+if (failures.length) {
+  console.log(`${failures.length} Fehler:`);
+  for (const f of failures) console.log(' - ' + f);
+  process.exit(1);
+} else {
+  console.log('Alle Browser-Tests bestanden.');
+}
