@@ -1,5 +1,5 @@
 // Hausregeln: Formular lesen, schreiben und prüfen. Alle Texte über textContent (kein innerHTML).
-import { DEFAULT_RULES, GAMES, GAME_NAME, KONTRA_NAME, LEVEL_KEYS, TRUMP_ORDER, announceName, orderLabel, orderOptions, tableValue, validateRules } from './engine.js';
+import { DEFAULT_RULES, GAMES, GAME_NAME, KONTRA_NAME, LEVEL_KEYS, TRUMP_ORDER, announceName, orderLabel, orderOptions, sinnvolleRangfolge, tableValue, validateRules } from './engine.js';
 import { cardFace } from './cards.js';
 import { $, KONTRA_BIS_TEXT, STORE_KEY, el, euro, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode } from './ui-besetzen.js';
@@ -139,7 +139,7 @@ export function refreshRulesForm(r = readRulesForm()) {
   const current = $('order').value;
   const opts = orderOptions(r.games);
   $('order').replaceChildren(...opts.map((o) => new Option(orderLabel(o), o.join(','))));
-  if (opts.some((o) => o.join(',') === current)) $('order').value = current;
+  $('order').value = opts.some((o) => o.join(',') === current) ? current : sinnvolleRangfolge(r.games, current).join(',');
   $('order').disabled = opts.length < 2;
 
   const active = GAMES.filter((g) => r.games[g].enabled);

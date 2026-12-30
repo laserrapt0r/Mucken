@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_RULES, Game, announceRank, cardId, cardPoints, checkView, fullDeck, isTrump, legalCards,
+  DEFAULT_RULES, Game, announceRank, cardId, cardPoints, checkView, fullDeck, sinnvolleRangfolge, isTrump, legalCards,
   parseCard, sortHand, strength, trickWinner, validateRules, orderOptions,
 } from '../js/engine.js';
 import { botAnnounce, botPflicht, botPlay, botDouble } from '../js/bot.js';
@@ -910,4 +910,16 @@ test('Ansicht nennt vor dem Spiel die eigenen Karten in Austeil-Reihenfolge', ()
   assert.equal(g.view(null).eingang, null);
   checkView(JSON.parse(JSON.stringify(v)));
   assert.throws(() => checkView({ ...JSON.parse(JSON.stringify(v)), eingang: ['EA', 'EA', 'EA', 'EA', 'EA', 'EA'] }));
+});
+
+test('Rangfolge: neues Spiel reiht sich nach seinem Wert ein, Bisheriges bleibt', () => {
+  const g = structuredClone(DEFAULT_RULES.games);
+  g.geier.enabled = true;
+  assert.deepEqual(sinnvolleRangfolge(g, 'wenz,muck'), ['geier', 'wenz', 'muck']); // Muck über Wenz über Geier
+  assert.deepEqual(sinnvolleRangfolge(g, 'muck,wenz'), ['geier', 'muck', 'wenz']); // eigene Wahl bleibt
+  g.geier.werte.normal[0] = 4;
+  assert.deepEqual(sinnvolleRangfolge(g, 'wenz,muck'), ['wenz', 'muck', 'geier']);
+  g.wenz.enabled = false;
+  assert.deepEqual(sinnvolleRangfolge(g, 'wenz,muck,geier'), ['muck', 'geier']);
+  assert.deepEqual(sinnvolleRangfolge(structuredClone(DEFAULT_RULES.games), ''), ['wenz', 'muck']);
 });

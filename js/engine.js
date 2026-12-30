@@ -733,6 +733,19 @@ export function orderOptions(games) {
   return perms; // schwächstes zuerst
 }
 
+// Rangfolge, wenn ein Spiel dazukommt oder wegfällt: Die übrigen behalten ihre Reihenfolge, ein neues
+// Spiel reiht sich nach seinem Wert ein (mehr Punkte sticht), bei gleichem Wert gilt Muck vor Wenz vor Geier.
+export function sinnvolleRangfolge(games, bisher = '') {
+  const aktiv = GAMES.filter((g) => games[g]?.enabled);
+  const schluessel = (g) => games[g].werte.normal[0] * 10 + (GAMES.length - GAMES.indexOf(g));
+  const folge = bisher.split(',').filter((g) => aktiv.includes(g)); // schwächstes zuerst
+  for (const g of aktiv.filter((x) => !folge.includes(x)).sort((a, b) => schluessel(b) - schluessel(a))) {
+    const i = folge.findIndex((x) => schluessel(x) > schluessel(g));
+    folge.splice(i < 0 ? folge.length : i, 0, g);
+  }
+  return folge;
+}
+
 export const announceName = (game, level) => `${LEVEL_NAME[level] ? LEVEL_NAME[level] + '-' : ''}${GAME_NAME[game]}`;
 
 export const orderLabel = (order) => order.slice().reverse().map((g) => GAME_NAME[g]).join(' über ');
