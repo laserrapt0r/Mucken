@@ -7,10 +7,12 @@ import { botAnnounce, botPflicht, botPlay, botDouble } from './bot.js';
 import { cardFace, cardLabel, preloadCards } from './cards.js';
 import { Host, Guest, LINK_KEY, nurLokal } from './net.js';
 import { Klang } from './klang.js';
-import { sag, setFraenkisch } from './sprache.js';
+import { qrSvg } from './qr.js';
+import { sag, setFraenkisch, SPRUECHE, spruchText } from './sprache.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = 'mucken.regeln.v2'; // v2: Werte-Tabelle statt Grundwert und Zuschlag
+const PARTIE_KEY = 'mucken.partie.v1'; // laufende Partie (Ein-Gerät oder Gastgeber)
 const OPT_KEY = 'mucken.anzeige.v3'; // v3: Eckzeichen im Druckstil, wieder standardmäßig an
 const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
@@ -48,6 +50,9 @@ const state = {
   guestLost: false, // Gast: Verbindung zum Gastgeber verloren
   inviteBusy: false, // Einladung wird gerade erzeugt
   ansageMehrOpen: false, // Schneider/Schwarz-Knöpfe aufgeklappt
+  sprueche: [null, null, null, null], // aktive Sprechblasen je Sitz { id, timer }
+  spruchZuletzt: [-1e9, -1e9, -1e9, -1e9], // Zeitpunkt des letzten Spruchs je Sitz (Drossel)
+  spruchStand: null, // letzter Stand für Bot-Sprüche { partie, stufe, fertig }
 };
 
 // Zustand der Stich-Animation (rein optisch).
@@ -72,6 +77,7 @@ function showScreen(name) {
   $('nav-tisch').hidden = !atTable || name === 'tisch';
   $('start-tisch').hidden = !atTable && !preparing;
   $('start-tisch').textContent = atTable ? 'Zurück an den Tisch' : 'Zurück zur Einladung';
+  $('start-fortsetzen').hidden = atTable || preparing || !gespeichertePartie();
   if (name === 'besetzen') refreshSeatingScreen();
   wachHalten();
   window.scrollTo(0, 0);
@@ -96,6 +102,15 @@ function button(className, text, onClick) {
 }
 
 const pairNames = (t, names) => `${names[t]} & ${names[t + 2]}`;
+const euro = (cent) => (cent / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+
+// Geldstand aus Sicht eines Paares: positiv = das andere Paar schuldet ihm Geld.
+function geldStand(view, team) {
+  const g = view.rules.geld;
+  if (g.art === 'aus') return null;
+  const lost = g.art === 'bobbl' ? view.bobblLost : view.haengerLost;
+  return (lost[1 - team] - lost[team]) * g.cent;
+}
 const contractName = (c) => announceName(c.game, c.level);
 
 // Läuft eine Partie, zu der man zurückkehren kann?
@@ -198,6 +213,8 @@ function readRulesForm() {
     verloren: $('verloren').value,
     partnerAbnehmen: $('partner-abnehmen').checked,
     bobbl: Number($('bobbl').value),
+    haenger: $('haenger-on').checked,
+    geld: { art: $('geld-art').value, cent: Number($('geld-cent').value) },
     allPass: $('allpass').value,
     pflicht: {
       spiel: $('pflicht').value,
@@ -225,6 +242,9 @@ function writeRulesForm(r) {
   $('verloren').value = r.verloren;
   $('partner-abnehmen').checked = r.partnerAbnehmen;
   $('bobbl').value = String(r.bobbl);
+  $('haenger-on').checked = r.haenger;
+  $('geld-art').value = r.geld.art;
+  $('geld-cent').value = String(r.geld.cent);
   $('allpass').value = r.allPass;
   $('einwurf-doppelt').checked = r.einwurfVerdoppelt;
   $('pflicht-einpunkt').checked = r.pflicht.einPunkt;
@@ -241,6 +261,11 @@ function writeRulesForm(r) {
 
 // Abhängige Felder: Rangfolge und Pflichtspiel folgen den aktiven Spielen, abgeschaltete Teile werden gesperrt.
 function refreshRulesForm(r = readRulesForm()) {
+  // Geld pro Hänger nur mit Hänger; ohne Geld kein Betrag.
+  const haengerOpt = $('geld-art').querySelector('option[value="haenger"]');
+  haengerOpt.disabled = !$('haenger-on').checked;
+  if (haengerOpt.disabled && $('geld-art').value === 'haenger') $('geld-art').value = 'bobbl';
+  $('geld-cent').disabled = $('geld-art').value === 'aus';
   const current = $('order').value;
   const opts = orderOptions(r.games);
   $('order').replaceChildren(...opts.map((o) => new Option(orderLabel(o), o.join(','))));
@@ -339,7 +364,8 @@ function rulesSummary(r) {
     orderLabel(r.order) + (r.partnerAbnehmen ? '' : ', Partner nimmt nicht ab'),
     stufen.length ? '' : 'ohne Schneider und Schwarz',
     `verloren: Gegner kriegen ${r.verloren === 'angesagt' ? 'den angesagten Wert' : 'den normalen Wert'}`,
-    `Bobbl bei ${r.bobbl}`,
+    `Bobbl bei ${r.bobbl}${r.haenger ? ', mit Hänger' : ''}`,
+    r.geld.art === 'aus' ? '' : `um ${euro(r.geld.cent)} pro ${r.geld.art === 'bobbl' ? 'Bobbl' : 'Hänger'}`,
     r.allPass === 'einwerfen'
       ? `alle weiter: einwerfen${r.einwurfVerdoppelt ? ' (doppelt)' : ''}`
       : pflicht,
@@ -545,7 +571,8 @@ async function startInvite(seat) {
     setText('einladung-titel', `Einladung für ${state.names[seat]}`);
     $('invite-code').value = einladungsLink(code);
     // Ohne STUN stehen nur lokale Adressen im Code: Das klappt nur im selben Netz.
-    const lokal = nurLokal(code, 'offer');
+    const lokal = await nurLokal(code, 'offer');
+    if (state.host !== host) return;
     $('invite-hinweis').hidden = !lokal;
     setText('invite-hinweis', lokal ? 'Hinweis: Dieser Link funktioniert nur, wenn der Mitspieler im selben WLAN ist. Für Mitspieler über das Internet unten einen STUN-Server eintragen und neu einladen.' : '');
     $('answer-code').value = '';
@@ -610,6 +637,9 @@ function onHostMessage(seat, msg) {
   if (msg.type === 'action' && state.mode === 'host' && state.game && state.seatTypes[seat] === 'remote') {
     const err = apply(seat, msg.action);
     if (err) state.host.send(seat, { type: 'error', text: err });
+  } else if (msg.type === 'spruch' && state.mode === 'host' && state.game && state.seatTypes[seat] === 'remote') {
+    // Nur Sprüche aus der festen Liste, höchstens einer je Sitz alle SPRUCH_ABSTAND ms.
+    if (SPRUECHE.includes(msg.id) && spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, msg.id);
   }
 }
 
@@ -632,6 +662,27 @@ async function shareField(id, errTarget) {
   } catch (e) {
     if (e?.name !== 'AbortError') setText(errTarget, 'Teilen hat nicht geklappt. Bitte kopieren.');
   }
+}
+
+// QR-Code des Einladungslinks, groß über der Seite.
+function zeigeQr() {
+  const link = $('invite-code').value;
+  if (!link) return;
+  try {
+    $('qr-bild').replaceChildren(qrSvg(link, { ecc: 'L', label: 'QR-Code des Einladungslinks' }));
+  } catch (e) {
+    setText('lobby-error', `QR-Code geht nicht: ${e.message}`);
+    return;
+  }
+  setText('qr-titel', $('einladung-titel').textContent);
+  $('qr-ansicht').hidden = false;
+  $('qr-zu').focus();
+}
+
+function schliesseQr() {
+  $('qr-ansicht').hidden = true;
+  $('qr-bild').replaceChildren();
+  $('invite-qr').focus();
 }
 
 // ---------- Beitreten (Gast) ----------
@@ -716,6 +767,10 @@ function onGuestMessage(msg) {
     if (state.guestTimer) return;
     const warte = Math.max(0, GAST_ABSTAND - (performance.now() - (state.guestDrawn ?? -1e9)));
     state.guestTimer = setTimeout(drawGuestView, warte);
+  } else if (msg.type === 'spruch') {
+    // Auch vom Gastgeber nur Kennungen aus der festen Liste annehmen und drosseln.
+    if (Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < 4 && SPRUECHE.includes(msg.id)
+      && state.guestView && spruchErlaubt(msg.seat, 1000)) zeigeSpruch(msg.seat, msg.id);
   } else if (msg.type === 'error' && typeof msg.text === 'string') {
     // Höchstens ein Fehlerton je 300 ms, damit eine Flut von Fehlermeldungen nichts lahmlegt.
     const jetzt = performance.now();
@@ -778,6 +833,174 @@ function refresh() {
   renderLocalOrHost();
   scheduleBot();
   broadcast();
+  botSprueche(g);
+  partieSpeichern();
+}
+
+// ---------- Partie speichern und fortsetzen ----------
+// Nach jedem Zug liegt die Partie im Speicher des Browsers. Wird der Tab geschlossen oder
+// lädt das Handy die Seite neu, geht es über „Partie fortsetzen“ weiter. Mitspieler über das
+// Netz werden dabei zu Bots und lassen sich über „Mitspieler“ neu einladen.
+
+function partieSpeichern() {
+  const g = state.game;
+  if (!g || (state.mode !== 'local' && state.mode !== 'host')) return;
+  const types = state.mode === 'host'
+    ? state.hostTypes.map((t, i) => (state.substituted.has(i) ? 'remote' : t))
+    : state.localTypes.slice();
+  storeSet(PARTIE_KEY, { mode: state.mode, types, game: g.toJSON() });
+}
+
+// Gespeicherte Partie lesen und vollständig prüfen; null, wenn keine (brauchbare) da ist.
+function gespeichertePartie() {
+  const d = storeGet(PARTIE_KEY);
+  if (!d || typeof d !== 'object' || !Array.isArray(d.types) || d.types.length !== 4) return null;
+  const erlaubt = d.mode === 'host' ? ['self', 'remote', 'bot'] : d.mode === 'local' ? ['human', 'bot'] : null;
+  if (!erlaubt || !d.types.every((t) => erlaubt.includes(t))) return null;
+  if (d.mode === 'host' && d.types[0] !== 'self') return null;
+  if (d.mode === 'local' && !d.types.includes('human')) return null;
+  try {
+    const game = Game.fromJSON(d.game);
+    return { mode: d.mode, types: d.types, game };
+  } catch {
+    return null;
+  }
+}
+
+function partieFortsetzen() {
+  const d = gespeichertePartie();
+  if (!d) {
+    $('start-fortsetzen').hidden = true;
+    return;
+  }
+  leaveGame(false);
+  setMode(d.mode);
+  state.rules = d.game.rules;
+  state.names = d.game.names.slice();
+  if (d.mode === 'host') {
+    state.hostTypes = d.types.slice();
+    state.seatTypes = state.hostTypes;
+    for (let i = 1; i < 4; i++) {
+      if (state.hostTypes[i] === 'remote') {
+        state.hostTypes[i] = 'bot';
+        state.substituted.add(i);
+      }
+    }
+    if (state.substituted.size) {
+      d.game.history.push({ type: 'info', text: 'Partie fortgesetzt. Bots halten die Plätze der Mitspieler frei – über „Mitspieler“ neu einladen.' });
+    }
+  } else {
+    state.localTypes = d.types.slice();
+    state.seatTypes = state.localTypes;
+  }
+  state.game = d.game;
+  state.revealed = null;
+  state.lastViewer = 0;
+  resetAni();
+  showScreen('tisch');
+  refresh();
+}
+
+// ---------- Sprüche am Tisch ----------
+// Nur feste Sprüche aus sprache.js; über das Netz geht allein die Kennung.
+
+const SPRUCH_DAUER = 3500;
+const SPRUCH_ABSTAND = 2500;
+
+function spruchErlaubt(seat, abstand) {
+  const jetzt = performance.now();
+  if (jetzt - state.spruchZuletzt[seat] < abstand) return false;
+  state.spruchZuletzt[seat] = jetzt;
+  return true;
+}
+
+function zeigeSpruch(seat, id) {
+  const alt = state.sprueche[seat];
+  if (alt) clearTimeout(alt.timer);
+  const timer = setTimeout(() => {
+    if (state.sprueche[seat]?.timer !== timer) return;
+    state.sprueche[seat] = null;
+    rerender();
+  }, SPRUCH_DAUER);
+  state.sprueche[seat] = { id, timer };
+  if (state.mode === 'host' && state.host) {
+    for (let s = 1; s < 4; s++) {
+      if (state.seatTypes[s] === 'remote' && state.host.isOpen(s)) state.host.send(s, { type: 'spruch', seat, id });
+    }
+  }
+  rerender();
+}
+
+function loescheSprueche() {
+  for (const s of state.sprueche) if (s) clearTimeout(s.timer);
+  state.sprueche = [null, null, null, null];
+  state.spruchZuletzt = [-1e9, -1e9, -1e9, -1e9];
+  state.spruchStand = null;
+}
+
+// Wer spricht am eigenen Gerät? Gastgeber: Platz 0; Ein-Gerät: wer gerade die Karten sieht.
+function eigenerSpruchSitz() {
+  if (state.mode === 'guest') return state.guestView?.seat ?? null;
+  if (!state.game) return null;
+  if (state.mode === 'host') return 0;
+  if (humanCount() <= 1) return state.localTypes.indexOf('human');
+  return state.revealed ?? null;
+}
+
+function sagSpruch(id) {
+  $('spruch-menue').open = false;
+  const seat = eigenerSpruchSitz();
+  if (seat === null || seat < 0 || !SPRUECHE.includes(id)) return;
+  if (state.mode === 'guest') {
+    const jetzt = performance.now();
+    if (!state.guest || jetzt - (state.spruchGesendet ?? -1e9) < SPRUCH_ABSTAND) return;
+    state.spruchGesendet = jetzt;
+    state.guest.send({ type: 'spruch', id }); // erscheint, wenn der Gastgeber ihn zurückschickt
+    return;
+  }
+  if (spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, id);
+}
+
+function fuelleSpruchMenue() {
+  $('spruch-liste').replaceChildren(...SPRUECHE.map((id) => button('brett brett-mini', spruchText(id), () => sagSpruch(id))));
+}
+
+// Bots reden gelegentlich: bei eigenem Kontra und am Rundenende. Zufall reicht hier,
+// es ist nur Beiwerk.
+function botSprueche(g) {
+  if (!g) return;
+  const vorher = state.spruchStand;
+  const jetzt = { partie: g, stufe: g.kontra.stufe, fertig: g.phase === 'fertig' };
+  state.spruchStand = jetzt;
+  if (!vorher || vorher.partie !== g) return;
+  const istBot = (s) => state.seatTypes[s] === 'bot';
+  if (jetzt.stufe > vorher.stufe) {
+    const wer = g.kontra.wer[g.kontra.wer.length - 1];
+    if (istBot(wer) && Math.random() < 0.6) botSagt(wer, 'kontra', 400);
+  }
+  const res = g.result;
+  if (jetzt.fertig && !vorher.fertig && res && !res.ungewertet) {
+    const bots = [0, 1, 2, 3].filter(istBot);
+    if (!bots.length) return;
+    const wer = bots[Math.floor(Math.random() * bots.length)];
+    const gewonnen = wer % 2 === res.winner;
+    let id = null;
+    if (!gewonnen && res.bobblEnded && Math.random() < 0.6) id = 'zahlen';
+    else if (gewonnen && res.erreicht > 0 && Math.random() < 0.6) id = 'schneider';
+    else if (Math.random() < 0.35) {
+      const wahl = gewonnen ? ['gut', 'glueck', 'prost'] : ['mist', 'besser'];
+      id = wahl[Math.floor(Math.random() * wahl.length)];
+    }
+    if (id) botSagt(wer, id, SWEEP_DELAY_MS + 500);
+  }
+}
+
+function botSagt(seat, id, verzoegerung) {
+  const g = state.game;
+  setTimeout(() => {
+    if (state.game !== g || state.seatTypes[seat] !== 'bot') return;
+    if (spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, id);
+  }, verzoegerung);
 }
 
 function renderLocalOrHost() {
@@ -829,7 +1052,7 @@ function botAction(g, seat) {
 
 function botAnnounceAction(seat) {
   const a = state.game.pflichtWahl === seat ? botPflicht(state.game, seat) : botAnnounce(state.game, seat);
-  return { type: 'ansage', game: a ? a.game : null, level: 0 };
+  return { type: 'ansage', game: a ? a.game : null, level: a ? a.level ?? 0 : 0 };
 }
 
 // Sichtschutz am gemeinsamen Gerät.
@@ -1068,6 +1291,12 @@ function renderSeat(view, seat, k, viewer) {
     box.append(backs);
   }
 
+  // Ein Spruch am Tisch verdrängt für kurze Zeit die übrigen Sprechblasen.
+  const spruch = state.sprueche[seat];
+  if (spruch) {
+    box.append(el('span', 'sprechblase spruch', spruchText(spruch.id)));
+    return;
+  }
   // Sprechblase während der Ansage
   if (view.phase === 'ansage' && view.calls) {
     const c = view.calls[seat];
@@ -1193,6 +1422,21 @@ function einwurfFaktor(view) {
   return view.rules.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
 }
 
+// Beim Zeigen auf einen Ansage-Knopf die Trümpfe dieses Spiels in der eigenen Hand hervorheben.
+function trumpfVorschau(knopf, g) {
+  const an = () => {
+    for (const k of document.querySelectorAll('#hand .karte-knopf')) {
+      k.classList.toggle('vorschau', isTrump(parseCard(k.dataset.karte), g));
+    }
+  };
+  const aus = () => document.querySelectorAll('#hand .karte-knopf.vorschau').forEach((k) => k.classList.remove('vorschau'));
+  knopf.addEventListener('pointerenter', an);
+  knopf.addEventListener('focus', an);
+  knopf.addEventListener('pointerleave', aus);
+  knopf.addEventListener('blur', aus);
+  knopf.addEventListener('click', aus);
+}
+
 function renderAnsage(view, showHand) {
   const box = $('ansage');
   box.replaceChildren();
@@ -1229,11 +1473,20 @@ function renderAnsage(view, showHand) {
     const row = el('div', 'ansage-reihe');
     for (const g of games) {
       if (announceRank(r, g, level) <= curRank) continue;
-      row.append(button('brett', announceName(g, level), () => sendAction({ type: 'ansage', game: g, level })));
+      const knopf = button('brett', announceName(g, level), () => sendAction({ type: 'ansage', game: g, level }));
+      trumpfVorschau(knopf, g);
+      row.append(knopf);
     }
     if (!row.childElementCount) continue;
     if (level === 0) box.append(row);
     else higher.append(row);
+    // Hilfe bei der Wahl: wie viele Trümpfe die eigene Hand im jeweiligen Spiel hätte.
+    if (level === 0 && view.hand) {
+      const zahl = (g) => view.hand.filter((c) => isTrump(c, g)).length;
+      const text = games.filter((g) => announceRank(r, g, 0) > curRank)
+        .map((g) => `${GAME_NAME[g]} ${zahl(g)}`).join(' · ');
+      if (text) box.append(el('p', 'kreide-klein ansage-hinweis', `Deine Trümpfe: ${text} (Knopf berühren zeigt sie)`));
+    }
   }
   if (higher.childElementCount > 1) {
     // Bei nur Schneider/Schwarz-Möglichkeiten gleich aufklappen
@@ -1311,6 +1564,7 @@ function renderHand(view, showHand) {
     const ok = myTurnPlay && legal.has(id);
     const vor = vorLegal.has(id);
     const b = button('karte-knopf');
+    b.dataset.karte = id;
     b.append(cardFace(id, { eck: state.opt.eck }));
     b.setAttribute('aria-label', cardLabel(id) + (ok ? ' – ausspielen' : vor ? ' – vorwerfen' : ''));
     if (ok) b.classList.add('erlaubt');
@@ -1377,7 +1631,19 @@ function renderStand(view, viewer) {
       b.append(el('span', 'bobbl-kugel'), ` × ${view.bobblLost[t]}`);
     }
     pair.append(b);
+    if (r.haenger) {
+      const h = el('div', 'stand-bobbl', `Hänger: ${view.haengerLost[t] || '–'}`);
+      if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl)`);
+      pair.append(h);
+    }
     box.append(pair);
+  }
+  const geld = geldStand(view, myTeam);
+  if (geld !== null) {
+    const text = geld === 0 ? 'Geld: ausgeglichen'
+      : geld > 0 ? `Geld: ${pairNames(1 - myTeam, view.names)} zahlen ${euro(geld)}`
+        : `Geld: ${pairNames(myTeam, view.names)} zahlen ${euro(-geld)}`;
+    box.append(el('div', 'stand-geld', text));
   }
 
   const spiel = el('div', 'stand-spiel');
@@ -1494,7 +1760,11 @@ function renderResult(view, viewer) {
 
 function renderResultEnd(box, res, names, wasHidden) {
   if (res.bobblEnded) {
-    box.append(el('p', 'bobbl-meldung', `Bobbl voll! ${pairNames(1 - res.winner, names)} bekommen den Bobbl.`));
+    let text = `Bobbl voll! ${pairNames(1 - res.winner, names)} bekommen den Bobbl.`;
+    const view = state.mode === 'guest' ? state.guestView : state.game?.view(null);
+    if (res.haengerEnded) text += ` Damit haben ${pairNames(res.winner, names)} den Hänger gewonnen.`;
+    else if (view?.rules.haenger && view.haengerBobbl[0] === 1 && view.haengerBobbl[1] === 1) text += ' Es geht in den Hänger!';
+    box.append(el('p', 'bobbl-meldung', text));
   }
 
   if (state.mode !== 'guest') {
@@ -1527,10 +1797,12 @@ function leaveGame(goHome = true) {
   }
   state.guestView = null;
   state.tableShown = false;
+  loescheSprueche();
   for (const seat of state.substituted) if (state.hostTypes[seat] === 'bot') state.hostTypes[seat] = 'remote';
   state.substituted.clear();
   state.inviteSeat = null;
   $('einladung').hidden = true;
+  $('qr-ansicht').hidden = true;
   $('answer-code').value = '';
   $('beitritt-antwort').hidden = true;
   $('guest-answer-out').value = '';
@@ -1539,7 +1811,8 @@ function leaveGame(goHome = true) {
 }
 
 function confirmLeave() {
-  if (partyVisible()) return window.confirm('Die laufende Partie verlassen? Der Spielstand geht verloren.');
+  if (partyVisible() && state.mode === 'guest') return window.confirm('Die laufende Partie verlassen?');
+  if (partyVisible()) return window.confirm('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.');
   if ((state.host?.size ?? 0) > 0) return window.confirm('Die offenen Einladungen und Verbindungen verwerfen?');
   if (state.mode === 'guest' && state.guest) return window.confirm('Die Verbindung zum Gastgeber beenden?');
   return true;
@@ -1716,6 +1989,7 @@ function init() {
     showScreen('beitreten');
   });
   $('start-hilfe').addEventListener('click', () => showScreen('hilfe'));
+  $('start-fortsetzen').addEventListener('click', partieFortsetzen);
   $('start-tisch').addEventListener('click', () => (partyVisible() ? zurueckZumTisch() : showScreen('besetzen')));
   $('nav-home').addEventListener('click', () => showScreen('start'));
   $('nav-tisch').addEventListener('click', zurueckZumTisch);
@@ -1728,7 +2002,7 @@ function init() {
   setupHelpTabs();
 
   // Hausregeln
-  for (const id of ['g-muck', 'g-wenz', 'g-geier', 'schneider-on', 'schwarz-on', 'allpass', 'pflicht-gleichstand', 'kontra-on']) {
+  for (const id of ['g-muck', 'g-wenz', 'g-geier', 'schneider-on', 'schwarz-on', 'allpass', 'pflicht-gleichstand', 'kontra-on', 'haenger-on', 'geld-art']) {
     $(id).addEventListener('change', () => refreshRulesForm());
   }
   $('screen-regeln').addEventListener('input', () => markVorlage());
@@ -1751,6 +2025,9 @@ function init() {
   $('answer-apply').addEventListener('click', applyAnswer);
   $('invite-copy').addEventListener('click', () => copyField('invite-code', 'lobby-error'));
   $('invite-share').addEventListener('click', () => shareField('invite-code', 'lobby-error'));
+  $('invite-qr').addEventListener('click', zeigeQr);
+  $('qr-zu').addEventListener('click', schliesseQr);
+  $('qr-ansicht').addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseQr(); });
 
   // Beitreten
   $('guest-answer').addEventListener('click', guestAnswer);
@@ -1812,8 +2089,10 @@ function init() {
     state.opt.fraenkisch = $('opt-fraenkisch').checked;
     storeSet(OPT_KEY, state.opt);
     setFraenkisch(state.opt.fraenkisch);
+    fuelleSpruchMenue();
     rerender();
   });
+  fuelleSpruchMenue();
   $('opt-laut').addEventListener('input', () => Klang.setVolume(Number($('opt-laut').value) / 100));
   $('opt-laut').addEventListener('change', () => {
     state.opt.laut = Number($('opt-laut').value);
@@ -1827,6 +2106,10 @@ function init() {
   showScreen('start');
   einladungAusAdresse();
   window.addEventListener('hashchange', einladungAusAdresse);
+  // Offline spielbar und installierbar (nur über https bzw. localhost möglich).
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Offline-Betrieb weiter */ });
+  }
   document.addEventListener('visibilitychange', wachHalten);
 }
 

@@ -63,7 +63,16 @@ export const DEFAULT_RULES = {
   // das angesagte Ziel (Quelle: normal 61 Augen, Schneider: Ansagepaar höchstens 30, Schwarz: Ansagepaar ohne Stich);
   // 'aus' = Kontra verdoppelt nur.
   kontra: { enabled: true, stufen: 4, bis: 'erste-karte', uebernimmt: 'gleichstand' },
+  // Hänger (Quelle: „Zum Gewinnen des Hängers müssen zwei Bobbl gewonnen werden“): mehrere Bobbl als Einheit.
+  haenger: false,
+  // Um Geld (Quelle: „pro Bobbl oder Hänger einen definierten Geldbetrag“): art 'aus', 'bobbl' oder 'haenger',
+  // cent = Betrag, den das Verliererpaar dem Gewinnerpaar zahlt. Nur Anzeige, das Spiel bleibt gleich.
+  geld: { art: 'aus', cent: 50 },
 };
+
+export const GELD_ARTEN = ['aus', 'bobbl', 'haenger'];
+const SPEICHER_VERSION = 1;
+export const MAX_CENT = 10000;
 
 export const PFLICHT_SPIELE = [...GAMES, 'frei'];
 export const GLEICHSTAND = ['gegner', 'spieler', 'ungewertet'];
@@ -139,6 +148,13 @@ export function validateRules(rules) {
   if (!GLEICHSTAND.includes(p.gleichstand)) errors.push('Ungültige Regel für 60:60 beim Pflichtspiel.');
   if (rules.allPass === 'pflicht' && p.spiel !== 'frei' && !enabled.includes(p.spiel)) {
     errors.push('Das Pflichtspiel muss ein aktives Spiel sein.');
+  }
+  if (typeof rules.haenger !== 'boolean') return ['Die Regeln sind unvollständig.'];
+  const geld = rules.geld;
+  if (!geld || !GELD_ARTEN.includes(geld.art) || !Number.isInteger(geld.cent) || geld.cent < 1 || geld.cent > MAX_CENT) {
+    errors.push(`Geld: Betrag zwischen 1 und ${MAX_CENT} Cent.`);
+  } else if (geld.art === 'haenger' && !rules.haenger) {
+    errors.push('Geld pro Hänger geht nur, wenn mit Hänger gespielt wird.');
   }
   return errors;
 }
@@ -248,6 +264,8 @@ export class Game {
     this.rng = rng;
     this.scores = [0, 0]; // laufender Bobbl-Stand je Paar
     this.bobblLost = [0, 0]; // Bobbl, den ein Paar bekommen hat
+    this.haengerBobbl = [0, 0]; // im laufenden Hänger gewonnene Bobbl
+    this.haengerLost = [0, 0]; // verlorene Hänger
     this.history = [];
     this.startRound(dealer, 0);
   }
@@ -268,6 +286,8 @@ export class Game {
     this.tricks = [0, 0];
     this.points = [0, 0];
     this.lastTrick = null;
+    // Alle Stiche dieser Runde (für alle sichtbar gewesen): Bots merken sich daraus gefallene Karten.
+    this.stiche = [];
     this.result = null;
     this.calls = [null, null, null, null]; // letzte Äußerung je Platz in der Ansage: null, 'weiter' oder {game, level}
     // Kontra-Stand: erreichte Stufe, wer welche Stufe gesagt hat, und eine offene Frage
@@ -482,6 +502,7 @@ export class Game {
     this.points[team] += cardPoints(this.trick.map((p) => p.card));
     this.tricks[team]++;
     this.lastTrick = { plays: this.trick, winner };
+    this.stiche.push(this.lastTrick);
     this.trick = [];
     this.leader = winner;
     if (this.hands.every((h) => h.length === 0)) this.finish();
@@ -542,10 +563,19 @@ export class Game {
 
     this.scores[winner] += value;
     let bobblEnded = false;
+    let haengerEnded = false;
     if (!ungewertet && this.scores[winner] >= r.bobbl) {
       this.bobblLost[loser]++;
       this.scores = [0, 0];
       bobblEnded = true;
+      if (r.haenger) {
+        this.haengerBobbl[winner]++;
+        if (this.haengerBobbl[winner] >= 2) {
+          this.haengerLost[loser]++;
+          this.haengerBobbl = [0, 0];
+          haengerEnded = true;
+        }
+      }
     }
     this.result = {
       declarerTeam: d,
@@ -564,6 +594,7 @@ export class Game {
       pflicht,
       einwurfMult: mult,
       bobblEnded,
+      haengerEnded,
       declarerWins: declWins,
     };
     this.phase = 'fertig';
@@ -587,13 +618,43 @@ export class Game {
     if (res.kontraStufe) parts.push(String(2 ** res.kontraStufe));
     const rechnung = parts.length > 1 ? `${parts.join(' × ')} = ` : '';
     s += `${who(res.winner)} erhalten ${rechnung}${res.value} Punkte.`;
-    if (res.bobblEnded) s += ' Bobbl entschieden.';
+    if (res.haengerEnded) s += ' Bobbl und Hänger entschieden.';
+    else if (res.bobblEnded) s += this.haengerBobbl[0] === 1 && this.haengerBobbl[1] === 1 ? ' Bobbl entschieden – es geht in den Hänger.' : ' Bobbl entschieden.';
     return s;
   }
 
   nextRound() {
     if (this.phase !== 'fertig') throw new Error('Runde läuft noch.');
     this.startRound((this.dealer + 1) % 4, 0);
+  }
+
+  // ---- Spielstand sichern und fortsetzen (nur lokal im eigenen Browser) ----
+  // Alle Felder außer dem Zufallsgenerator; Karten sind einfache Objekte {s, r}.
+  toJSON() {
+    const { rng, ...daten } = this;
+    daten.history = this.history.slice(-24); // die Anzeige braucht nicht mehr
+    return structuredClone({ v: SPEICHER_VERSION, ...daten });
+  }
+
+  // Baut eine Partie aus gespeicherten Daten wieder auf und prüft sie gründlich: Alle 24 Karten genau
+  // einmal, Regeln gültig, und jede Sicht besteht checkView. Bei Fehlern: Ausnahme.
+  static fromJSON(daten, rng = secureRng) {
+    if (!daten || typeof daten !== 'object' || daten.v !== SPEICHER_VERSION) throw new Error('Spielstand passt nicht.');
+    const { v, ...felder } = structuredClone(daten);
+    if (validateRules(felder.rules).length) throw new Error('Spielstand: Regeln ungültig.');
+    const g = Object.assign(Object.create(Game.prototype), felder, { rng });
+    const karten = [
+      ...g.hands.flat(),
+      ...g.trick.map((p) => p.card),
+      ...g.vor.filter(Boolean),
+      ...g.stiche.flatMap((t) => t.plays.map((p) => p.card)),
+    ];
+    const ids = karten.map(cardId);
+    if (ids.length !== 24 || new Set(ids).size !== 24 || !karten.every((c) => SUITS.includes(c?.s) && RANKS.includes(c?.r))) {
+      throw new Error('Spielstand: Karten passen nicht.');
+    }
+    for (const seat of [0, 1, 2, 3]) checkView(JSON.parse(JSON.stringify(g.view(seat))));
+    return g;
   }
 
   // Sicht eines Sitzes (null = Zuschauer). Andere Hände werden nie mitgeschickt.
@@ -608,6 +669,8 @@ export class Game {
       seat,
       scores: this.scores.slice(),
       bobblLost: this.bobblLost.slice(),
+      haengerBobbl: this.haengerBobbl.slice(),
+      haengerLost: this.haengerLost.slice(),
       ansage: this.phase === 'ansage'
         ? { turn: this.turnSeat, ann: this.ann, done: this.ansageTurn, pflichtWahl: this.pflichtWahl }
         : null,
@@ -688,6 +751,8 @@ export function checkView(v) {
   if (!Array.isArray(v.handCounts) || v.handCounts.length !== 4 || v.handCounts.some((n) => !isInt(n, 6))) bad('Kartenzahl');
   if (!Array.isArray(v.scores) || v.scores.length !== 2 || v.scores.some((n) => !isInt(n, 10000))) bad('Punkte');
   if (!Array.isArray(v.bobblLost) || v.bobblLost.length !== 2 || v.bobblLost.some((n) => !isInt(n, 10000))) bad('Bobbl');
+  if (!Array.isArray(v.haengerBobbl) || v.haengerBobbl.length !== 2 || v.haengerBobbl.some((n) => !isInt(n, 1))
+    || !Array.isArray(v.haengerLost) || v.haengerLost.length !== 2 || v.haengerLost.some((n) => !isInt(n, 10000))) bad('Hänger');
   if (!Array.isArray(v.points) || v.points.length !== 2 || v.points.some((n) => !isInt(n, 120))) bad('Augen');
   if (!Array.isArray(v.tricks) || v.tricks.length !== 2 || v.tricks.some((n) => !isInt(n, 6))) bad('Stiche');
   // Pflichtfelder je Phase: die Oberfläche greift darauf zu.
@@ -707,7 +772,7 @@ export function checkView(v) {
       || typeof r.einPunkt !== 'boolean' || typeof r.ungewertet !== 'boolean'
       || !Array.isArray(r.points) || r.points.length !== 2 || r.points.some((n) => !isInt(n, 120))
       || !Array.isArray(r.tricks) || r.tricks.length !== 2 || r.tricks.some((n) => !isInt(n, 6))
-      || !GAMES.includes(r.game) || typeof r.bobblEnded !== 'boolean'
+      || !GAMES.includes(r.game) || typeof r.bobblEnded !== 'boolean' || typeof r.haengerEnded !== 'boolean'
       || !isInt(r.declarerTeam, 1) || !isInt(r.level, 2) || typeof r.declarerWins !== 'boolean'
       || typeof r.pflicht !== 'boolean' || ![1, 2, 4, 8, 16].includes(r.einwurfMult)
       || !activeGame(r.game)) bad('Ergebnis');

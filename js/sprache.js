@@ -47,3 +47,27 @@ export const sag = {
   weitergeben: (name) => t(`Gerät an ${name} weitergeben. Nur ${name} darf jetzt hinschauen.`, `Gib’s Gerät an ${name} weiter. Nur ${name} derf etz hinschaun.`),
   ichBin: (name) => t(`Ich bin ${name} – Karten zeigen`, `Ich bin’s, ${name} – Kartn her!`),
 };
+
+// Feste Sprüche am Tisch. Über das Netz geht nur die Kennung, nie freier Text:
+// So kann niemand Beleidigungen oder fremde Inhalte an den Tisch schicken.
+const SPRUCH_TEXTE = {
+  servus: ['Servus miteinander!', 'Servus beinander!'],
+  gut: ['Gut gespielt!', 'Gut gspielt!'],
+  glueck: ['Glück gehabt.', 'Dusl ghabt.'],
+  schmier: ['Schmier mir was!', 'Schmier mer wos!'],
+  kontra: ['Da geb ich Kontra!', 'Do geb i Kontra!'],
+  oha: ['Schau einer an!', 'Etz schau her!'],
+  schneider: ['Den Schneider haben wir!', 'Den Schneider hamm mer!'],
+  mist: ['So ein Mist!', 'Allmächd!'],
+  besser: ['Die nächste Runde wird besser.', 'Die nächste Rundn wird’s scho.'],
+  zahlen: ['Wer zahlt die nächste Runde?', 'Wer zahlt etz a Seidla?'],
+  schnell: ['Spiel schon aus!', 'Etz spiel halt raus!'],
+  prost: ['Zum Wohl!', 'Prost!'],
+};
+
+export const SPRUECHE = Object.freeze(Object.keys(SPRUCH_TEXTE));
+
+export function spruchText(id) {
+  const s = Object.hasOwn(SPRUCH_TEXTE, id) ? SPRUCH_TEXTE[id] : null;
+  return s ? t(s[0], s[1]) : '';
+}

@@ -13,7 +13,7 @@ const SHOTS = process.env.SHOT_DIR ?? null;
 const PORT = 8080;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json',
 };
 
 const server = http.createServer(async (req, res) => {
@@ -234,6 +234,21 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
       console.log(`[${size.name}] Freies Pflichtspiel für den Menschen ${sawPflichtWahl ? 'vorgekommen und gewählt' : 'nicht vorgekommen (Eichel-Ober lag bei Bots)'}`);
     }
   }
+  // Partie überlebt das Neuladen der Seite und lässt sich fortsetzen.
+  const standVorher = await page.textContent('#stand');
+  await page.reload();
+  await page.waitForSelector('#screen-start:not([hidden])');
+  check(await visible(page, '#start-fortsetzen'), `[${size.name}] Startseite bietet „Partie fortsetzen“ an`);
+  await domClick(page.locator('#start-fortsetzen'));
+  await page.waitForSelector('#screen-tisch:not([hidden])');
+  await page.waitForTimeout(300);
+  check(await page.textContent('#stand') === standVorher, `[${size.name}] Fortgesetzte Partie hat denselben Spielstand`);
+  check(await fits(page), `[${size.name}] Fortgesetzter Tisch scrollt nicht`);
+  // Ein Spruch erscheint als Sprechblase am eigenen Platz.
+  await domClick(page.locator('#spruch-menue summary'));
+  await domClick(page.locator('#spruch-liste button').first());
+  check(await visible(page, '#platz-0 .sprechblase.spruch'), `[${size.name}] Spruch erscheint am eigenen Platz`);
+  check(!(await page.locator('#spruch-menue').evaluate((d) => d.open)), `[${size.name}] Spruch-Menü schließt nach der Wahl`);
   await domClick(page.locator('#nav-hilfe'));
   await page.waitForSelector('#screen-hilfe:not([hidden])');
   check(await fits(page), `[${size.name}] Hilfeseite scrollt nicht`);
@@ -259,7 +274,12 @@ async function connectPair() {
   await domClick(host.locator('#deckel-1 button'));
   await host.waitForSelector('#einladung:not([hidden])');
   const offer = await host.inputValue('#invite-code');
-  check(offer.startsWith(`${URL_APP}#einladung=`) && offer.length > 100, `Einladungslink erzeugt (${offer.length} Zeichen)`);
+  await domClick(host.locator('#invite-qr'));
+  check(await visible(host, '#qr-bild svg path'), 'QR-Code der Einladung wird angezeigt');
+  check(await fits(host), 'QR-Ansicht scrollt nicht');
+  await domClick(host.locator('#qr-zu'));
+  check(!(await visible(host, '#qr-ansicht')), 'QR-Ansicht schließt');
+  check(offer.startsWith(`${URL_APP}#einladung=z`) && offer.length > 100, `Gepackter Einladungslink erzeugt (${offer.length} Zeichen)`);
 
   // Der Gast öffnet den Link direkt: Beitreten-Seite mit eingetragenem Code, Code verschwindet aus der Adresse.
   await guest.goto(offer);
@@ -272,6 +292,7 @@ async function connectPair() {
   check(await visible(guest, '#beitritt-antwort'), 'Antwortcode ist für den Gast sichtbar');
   check(await visible(guest, '#screen-beitreten'), 'Gast bleibt bis zum Austeilen auf der Beitrittsseite');
   const answer = await guest.inputValue('#guest-answer-out');
+  check(answer.startsWith('z'), `Antwortcode ist gepackt (${answer.length} Zeichen)`);
 
   await host.fill('#answer-code', answer);
   await domClick(host.locator('#answer-apply'));
@@ -289,6 +310,15 @@ async function connectPair() {
 
 {
   const { hostCtx, guestCtx, host, guest } = await connectPair();
+  // Spruch des Gastes geht über den Gastgeber an alle.
+  await domClick(guest.locator('#spruch-menue summary'));
+  await domClick(guest.locator('#spruch-liste button').nth(1));
+  await host.waitForSelector('#platz-1 .sprechblase.spruch', { timeout: 5000 })
+    .then(() => check(true, 'Gastgeber sieht den Spruch des Gastes'))
+    .catch(() => check(false, 'Gastgeber sieht den Spruch des Gastes nicht'));
+  await guest.waitForSelector('#platz-0 .sprechblase.spruch', { timeout: 5000 })
+    .then(() => check(true, 'Gast sieht den eigenen Spruch nach dem Rückweg'))
+    .catch(() => check(false, 'Gast sieht den eigenen Spruch nicht'));
   const playing = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
   check(playing[0], 'Gastgeber sieht die Abrechnung der Mehrgeräte-Runde');
   check(playing[1], 'Gast sieht die Abrechnung der Mehrgeräte-Runde');

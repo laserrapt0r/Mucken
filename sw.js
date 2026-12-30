@@ -1,0 +1,49 @@
+// Service Worker: Mucken läuft auch ohne Netz (Spiel an einem Gerät; Mehrgeräte-Spiel im selben WLAN).
+// Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
+// offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
+// VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
+const VERSION = '0.2.0';
+const CACHE = `mucken-${VERSION}`;
+
+const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
+const DATEIEN = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'css/style.css',
+  'js/app.js', 'js/bot.js', 'js/cards.js', 'js/engine.js', 'js/klang.js', 'js/net.js', 'js/qr.js', 'js/sprache.js',
+  'fonts/fraktur.woff2', 'fonts/kreide.woff2',
+  'img/holz.webp', 'img/masskrug.svg', 'img/karten/rueckseite.webp', ...KARTEN,
+  'img/symbole/favicon.svg', 'img/symbole/favicon-32.png', 'img/symbole/icon-192.png', 'img/symbole/icon-512.png',
+  'img/symbole/icon-maskable-512.png', 'img/symbole/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('mucken-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  // Nur eigene GET-Anfragen; alles andere (es gibt nichts anderes) geht unverändert durch.
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok && res.type === 'basic') {
+          const kopie = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, kopie)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true })
+        .then((hit) => hit ?? (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))),
+  );
+});

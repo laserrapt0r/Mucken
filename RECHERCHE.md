@@ -40,12 +40,13 @@ Stand: 29.12.2026. Die Quellen sind Wikipedia-Artikel und ein Schafkopf-Regelwer
 - Bobbl-Limit 21 oder 31
 - Einwerfen oder Pflichtspiel, Einwurf mit Verdopplung; Pflichtspiel fest oder nach Wahl, auf Wunsch nur 1 Punkt, 60:60 für Gegner, Pflichtspieler (Muss-Spiel) oder ungewertet
 - Kontra, Re, Hirsch, Supra (Quellen nennen auch „Sup“): jede Stufe verdoppelt. Umgesetzt als Hausregel: höchste Stufe und Zeitpunkt für Kontra (Fragerunde vor der ersten Karte, bis zur eigenen ersten Karte oder während des ersten Stichs) einstellbar; weitere Stufen jeweils als sofortige Antwort der anderen Partei.
+- Hänger: Laut Wikipedia („Mucken (Kartenspiel)“) besteht ein Hänger aus zwei oder drei Bobbln; wer zwei Bobbl gewinnt, gewinnt den Hänger, bei 1:1 „geht man in den Hänger“. Umgesetzt als Hausregel „Mit Hänger: wer zuerst zwei Bobbl gewinnt“.
+- Spiel um Geld: Die Quellen nennen einen vereinbarten Betrag pro Bobbl oder pro Hänger („a Hänger a Seidla“), aber keine festen Tarife. Umgesetzt als freier Betrag pro Bobbl oder pro Hänger; die Anwendung zählt nur, bezahlt wird am Tisch.
 
 ## Nicht umgesetzt (bewusst, für später)
 
 Diese Varianten nennen die Quellen, sie sind in der ersten Version aber nicht enthalten:
 
-- Hänger (Serie von drei Bobbln)
 - „Auskarten“ (Paarbildung durch Kartenziehen statt fester Sitze)
 - Abheben- und Klopfregeln beim Mischen
 - Farb-Soli (Draisendorf), Sechsermuck, Ramsch

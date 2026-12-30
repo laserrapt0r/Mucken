@@ -836,3 +836,59 @@ test('Bot schmiert, wenn der Gegner hinter ihm schon vorgeworfen hat', () => {
   const g = mittenImStich([[0, 'SK'], [1, 'S9']], ['GA', 'G10', 'E9'], [null, null, null, 'G9']);
   assert.equal(botPlay(g, 2), 'GA');
 });
+
+test('Hänger: wer zuerst zwei Bobbl gewinnt, gewinnt den Hänger', () => {
+  const g = gameWithHands([[c('EO')], [c('E9')], [c('GO')], [c('G9')]], { haenger: true });
+  const runde = (gewinnerPaar) => {
+    g.phase = 'spiel';
+    g.contract = { seat: gewinnerPaar, game: 'muck', level: 0 };
+    g.kontra = { stufe: 0, wer: [], frage: null };
+    g.scores = gewinnerPaar === 0 ? [20, 0] : [0, 20];
+    g.points = gewinnerPaar === 0 ? [90, 30] : [30, 90];
+    g.tricks = [3, 3];
+    g.einwuerfe = 0;
+    g.finish();
+    return g.result;
+  };
+  assert.equal(runde(0).haengerEnded, false);
+  assert.deepEqual(g.haengerBobbl, [1, 0]);
+  const r2 = runde(1);
+  assert.equal(r2.haengerEnded, false);
+  assert.match(g.history.at(-1).text, /in den Hänger/);
+  const r3 = runde(0);
+  assert.equal(r3.haengerEnded, true);
+  assert.deepEqual(g.haengerLost, [0, 1]);
+  assert.deepEqual(g.haengerBobbl, [0, 0]);
+  assert.deepEqual(g.bobblLost, [1, 2]);
+});
+
+test('Geld-Regel: Prüfung der Einstellungen', () => {
+  assert.equal(validateRules(rules({ geld: { art: 'bobbl', cent: 50 } })).length, 0);
+  assert.ok(validateRules(rules({ geld: { art: 'haenger', cent: 50 } })).length > 0, 'Hänger-Geld ohne Hänger');
+  assert.equal(validateRules(rules({ haenger: true, geld: { art: 'haenger', cent: 100 } })).length, 0);
+  assert.ok(validateRules(rules({ geld: { art: 'bobbl', cent: 0 } })).length > 0);
+  assert.ok(validateRules(rules({ geld: { art: 'bobbl', cent: 2.5 } })).length > 0);
+});
+
+test('Spielstand sichern und fortsetzen: gleiche Sicht, Partie läuft weiter', () => {
+  const g = new Game(rules({ haenger: true }), ['A', 'B', 'C', 'D'], { dealer: 3, rng: seeded(21) });
+  // Ansage per Bot und ein paar Züge
+  for (let i = 0; i < 40 && g.phase !== 'fertig'; i++) {
+    const seat = g.turnSeat;
+    if (g.phase === 'ansage') {
+      if (g.pflichtWahl !== null) { const p = botPflicht(g, seat); g.announce(seat, p.game, p.level); continue; }
+      const a = botAnnounce(g, seat);
+      g.announce(seat, a ? a.game : null, a ? a.level : 0);
+    } else if (g.kontra.frage) g.kontraGut(seat);
+    else g.play(seat, botPlay(g, seat));
+    if (i === 12) break;
+  }
+  const gespeichert = JSON.parse(JSON.stringify(g));
+  const h = Game.fromJSON(gespeichert, seeded(3));
+  for (const seat of [0, 1, 2, 3]) assert.deepEqual(h.view(seat), g.view(seat));
+  // Manipulierte Stände werden abgelehnt.
+  const kaputt = structuredClone(gespeichert);
+  kaputt.hands[0].push({ s: 'E', r: 'O' });
+  assert.throws(() => Game.fromJSON(kaputt));
+  assert.throws(() => Game.fromJSON({ ...gespeichert, v: 99 }));
+});

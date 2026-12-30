@@ -14,11 +14,55 @@ function newInviteId() {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-function toCode(obj) {
-  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+const MAX_ENTPACKT = 65536; // Bytes: Obergrenze beim Entpacken (gegen „Zip-Bomben“)
+
+function zuBase64url(bytes) {
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Verbindungsbeschreibung kürzen: Zeilen und Zusätze, die ein reiner Datenkanal nicht braucht.
+// TCP-Kandidaten entfallen (WebRTC im Browser verbindet hier über UDP), ebenso die optionalen
+// Angaben generation/network-id/network-cost hinter den Kandidaten.
+export function schlankeSdp(sdp) {
+  return sdp.split(/\r?\n/)
+    .filter((z) => z && !/^a=(extmap-allow-mixed|msid-semantic)/.test(z) && !/^a=candidate:\S+ \d+ tcp /i.test(z))
+    .map((z) => (z.startsWith('a=candidate:') ? z.replace(/ (generation|network-id|network-cost) \d+/g, '') : z))
+    .join('\r\n') + '\r\n';
+}
+
+// Code = „z“ + base64url(deflate-raw(JSON)). Ältere Codes (reines base64url-JSON) beginnen
+// immer mit „eyJ“ und werden weiter gelesen. Ohne CompressionStream: das alte Format.
+async function toCode(obj) {
+  obj = { ...obj, sdp: schlankeSdp(obj.sdp) };
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream !== 'function') return zuBase64url(bytes);
+  const gepackt = await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  return `z${zuBase64url(new Uint8Array(gepackt))}`;
+}
+
+async function entpacken(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const teile = [];
+  let laenge = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    laenge += value.length;
+    if (laenge > MAX_ENTPACKT) {
+      reader.cancel().catch(() => {});
+      throw new Error('zu groß');
+    }
+    teile.push(value);
+  }
+  const out = new Uint8Array(laenge);
+  let pos = 0;
+  for (const t of teile) {
+    out.set(t, pos);
+    pos += t.length;
+  }
+  return out;
 }
 
 // Name eines Gastes aus dem Antwortcode: ohne Steuerzeichen, höchstens 20 Zeichen (UTF-16 wie checkView).
@@ -40,17 +84,20 @@ export function codeFromInput(text) {
   return i >= 0 ? t.slice(i + LINK_KEY.length + 2).trim() : t;
 }
 
-export function fromCode(code, expectType) {
+export async function fromCode(code, expectType) {
   code = codeFromInput(code);
   if (typeof code !== 'string' || code.length === 0 || code.length > MAX_CODE) {
     throw new Error('Der Code ist ungültig.');
   }
   let obj;
   try {
-    const b64 = code.trim().replace(/-/g, '+').replace(/_/g, '/');
+    code = code.trim();
+    const gepackt = code.startsWith('z');
+    const b64 = (gepackt ? code.slice(1) : code).replace(/-/g, '+').replace(/_/g, '/');
     const bin = atob(b64);
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    obj = JSON.parse(new TextDecoder().decode(bytes));
+    let bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    if (gepackt) bytes = await entpacken(bytes);
+    obj = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new Error('Der Code ist ungültig.');
   }
@@ -70,9 +117,9 @@ export function fromCode(code, expectType) {
 
 // Enthält eine Verbindungsbeschreibung Adressen über das eigene Netz hinaus (STUN)?
 // Ohne sie klappt die Verbindung nur im selben WLAN/LAN.
-export function nurLokal(code, expectType) {
+export async function nurLokal(code, expectType) {
   try {
-    const { sdp } = fromCode(code, expectType);
+    const { sdp } = await fromCode(code, expectType);
     return !/typ (srflx|relay)/.test(sdp);
   } catch {
     return false;
@@ -183,7 +230,7 @@ export class Host {
 
   // Der Antwortcode nennt seinen Platz; die Zuordnung erfolgt darüber, nicht über das Formularfeld.
   async acceptAnswer(code) {
-    const obj = fromCode(code, 'answer');
+    const obj = await fromCode(code, 'answer');
     const peer = this.peers.get(obj.seat);
     if (!peer || peer.inv !== obj.inv) throw new Error('Zu diesem Antwortcode gibt es keine offene Einladung.');
     if (peer.pc.signalingState !== 'have-local-offer') {
@@ -267,7 +314,7 @@ export class Guest {
   }
 
   async answer(code, name = '') {
-    const { sdp, seat, inv } = fromCode(code, 'offer');
+    const { sdp, seat, inv } = await fromCode(code, 'offer');
     this.close();
     this.pc = new RTCPeerConnection({ iceServers: this.iceServers });
     const pc = this.pc;

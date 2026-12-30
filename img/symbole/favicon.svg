@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><radialGradient id="holz" cx="0.5" cy="0.42" r="0.7"><stop offset="0" stop-color="#57361d"/><stop offset="1" stop-color="#3b2414"/></radialGradient></defs>
+<rect x="8" y="8" width="496" height="496" rx="104" fill="url(#holz)"/>
+<g transform="translate(256 256) scale(1.0)">
+<g transform="translate(-44 4) rotate(-13)">
+  <rect x="-92.0" y="-133.0" width="196" height="286" rx="20" fill="#000" opacity="0.35"/>
+  <rect x="-98.0" y="-143.0" width="196" height="286" rx="20" fill="#a3281c" stroke="#2b1408" stroke-width="5"/>
+  <rect x="-82.0" y="-127.0" width="164" height="254" rx="10" fill="none" stroke="#f3c969" stroke-width="7"/>
+  <path d="M0,-62 L40,0 L0,62 L-40,0 Z" fill="#f3c969"/>
+</g><g transform="translate(46 10) rotate(9)">
+  <rect x="-92.0" y="-133.0" width="196" height="286" rx="20" fill="#000" opacity="0.35"/>
+  <rect x="-98.0" y="-143.0" width="196" height="286" rx="20" fill="#f4ead0" stroke="#2b1408" stroke-width="5"/>
+  <rect x="-84.0" y="-129.0" width="168" height="258" rx="10" fill="none" stroke="#c9a24a" stroke-width="4"/>
+  <path d="M0,46 C-12,34 -62,6 -62,-22 C-62,-46 -42,-60 -23,-60 C-11,-60 -3,-52 0,-41 C3,-52 11,-60 23,-60 C42,-60 62,-46 62,-22 C62,6 12,34 0,46 Z" transform="translate(0 4) scale(1.15)" fill="#c8233a" stroke="#6e1018" stroke-width="5" stroke-linejoin="round"/>
+</g>
+</g>
+</svg>

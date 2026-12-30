@@ -7,11 +7,11 @@ const ID_RE = /^[EGHS](A|10|K|O|U|9)$/;
 const SUIT_CLASS = { E: 'eichel', G: 'gruen', H: 'herz', S: 'schellen' };
 const RANK_SHORT = { A: 'A', '10': '10', K: 'K', O: 'O', U: 'U', '9': '9' };
 
-export const BACK_SRC = 'img/karten/rueckseite.jpg';
+export const BACK_SRC = 'img/karten/rueckseite.webp';
 
 export function cardSrc(id) {
   if (!ID_RE.test(id)) throw new Error('Unbekannte Karte.');
-  return `img/karten/${id}.jpg`;
+  return `img/karten/${id}.webp`;
 }
 
 // „Herz-Ober“, „Eichel-Ass“, „Grün-10“

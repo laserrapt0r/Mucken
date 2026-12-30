@@ -15,17 +15,21 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Verhalten bei „alle weiter“: einwerfen oder ein Pflichtspiel. Das Pflichtspiel kann fest oder frei wählbar sein, als Muss-Spiel gelten oder nur einen Punkt zählen.
   - Ob man den eigenen Partner überbieten darf.
   - Kontra, Re, Hirsch und Supra mit einstellbarem Zeitpunkt.
+  - Hänger (wer zuerst zwei Bobbl gewinnt) und auf Wunsch eine Geld-Abrechnung pro Bobbl oder pro Hänger.
   - Drei Vorlagen für den schnellen Start.
 - **Am Tisch:**
-  - Bots, die dem Partner sichere Stiche schmieren.
+  - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten merken, dem Partner sichere Stiche schmieren und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben.
+  - Hilfe bei der Ansage: Trumpfzahl je Spiel, die Trümpfe leuchten in der Hand auf.
   - Austeilen mit Animation und Klängen.
   - Vorwerfen (Karte legen, bevor man dran ist; hier als Hausregel immer erlaubt, in vielen Wirtshäusern ein Regelverstoß).
   - Anzeige des letzten Stichs.
   - Bierdeckel mit Strichliste und Bobbln.
-  - Sprüche auf Hochdeutsch oder Fränkisch.
+  - Texte auf Hochdeutsch oder Fränkisch, dazu feste Sprüche am Tisch als Sprechblasen.
+  - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
 - **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
 - **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots.
 - **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
+- **Offline und installierbar:** Nach dem ersten Besuch läuft die Seite auch ohne Internet und lässt sich als App auf den Startbildschirm legen.
 
 Die Regeln und ihre Quellen stehen in [RECHERCHE.md](RECHERCHE.md). Mucken wird von Dorf zu Dorf anders gespielt. Das Programm bietet deshalb einen Regelbaukasten statt einer einzigen „richtigen“ Variante.
 
@@ -48,7 +52,7 @@ Danach `http://localhost:8000` öffnen. Ein Doppelklick auf `index.html` reicht 
 GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinden. Die Geräte verbinden sich deshalb direkt (WebRTC, DTLS-verschlüsselt):
 
 1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“ und drückt für einen Platz **Einladen**.
-2. Den angezeigten **Einladungslink** schickt er dem Mitspieler, zum Beispiel per Messenger. Der Verbindungscode steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen.
+2. Den angezeigten **Einladungslink** schickt er dem Mitspieler, zum Beispiel per Messenger, oder lässt ihn den **QR-Code** scannen. Der Verbindungscode steht gepackt hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen.
 3. Der Mitspieler öffnet den Link, trägt auf Wunsch seinen Namen ein und drückt **Antwortcode erzeugen**. Den Antwortcode schickt er zurück.
 4. Der Gastgeber fügt den Antwortcode ein. Damit ist der Platz besetzt, und der Name des Mitspielers steht am Tisch.
 
@@ -68,7 +72,7 @@ Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das
 Es gibt keine Abhängigkeiten und keinen Build-Schritt. Bei jedem Hochladen laufen Engine-Tests und Browser-Test automatisch über GitHub Actions (`.github/workflows/tests.yml`). Die Spiellogik (`js/engine.js`) ist reines JavaScript ohne Browser-APIs und hat Einheitstests:
 
 ```sh
-node --test tests/engine.test.mjs     # oder: npm test
+node --test tests/*.test.mjs     # oder: npm test
 ```
 
 Der Browser-Test (`tests/browser-smoke.mjs`) spielt mit Playwright eine Partie an einem Gerät und eine Partie Host/Gast über WebRTC. Er braucht `playwright-core` und Chromium, zum Beispiel aus dem offiziellen Playwright-Container:
@@ -85,15 +89,17 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `index.html` | Seite mit allen Ansichten |
 | `css/style.css` | Wirtshausoptik (Holz, Kreidetafel, Bierdeckel) |
 | `js/engine.js` | Regeln, Ansage, Stiche, Wertung, Bobbl, Prüfung der Netznachrichten |
-| `js/bot.js` | einfache Bots für freie Plätze |
+| `js/bot.js` | Bots für freie Plätze |
 | `js/cards.js` | Kartenbilder und Eckzeichen |
-| `js/net.js` | WebRTC-Verbindung über Codes |
+| `js/net.js` | WebRTC-Verbindung über gepackte Codes |
+| `js/qr.js` | QR-Code-Erzeuger für den Einladungslink (selbst geschrieben) |
 | `js/klang.js` | Klangeffekte per Web Audio |
 | `js/sprache.js` | Sprüche am Tisch, Hochdeutsch oder Fränkisch |
 | `js/app.js` | Oberfläche und Spielablauf |
-| `img/` | Kartenscans, Holzmaserung, Maßkrug |
-| `fonts/` | UnifrakturMaguntia und Caveat (als `kreide.woff2`) mit Lizenztexten |
-| `tests/` | Engine-Tests und Browser-Test |
+| `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
+| `img/` | Kartenscans (WebP), Holzmaserung, Maßkrug, App-Symbole (`img/symbole/`) |
+| `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
+| `tests/` | Engine-, Bot- und QR-Tests sowie Browser-Test |
 
 ### Veröffentlichen auf GitHub Pages
 
@@ -101,8 +107,8 @@ Unter *Settings → Pages* als Quelle „Deploy from a branch“ wählen, dann B
 
 ## Grenzen
 
-- Die Bots spielen nach einer einfachen Heuristik und sind keine starken Gegner.
-- Nicht umgesetzte Regelvarianten (u. a. Hänger, Auskarten) stehen in [RECHERCHE.md](RECHERCHE.md).
+- Die Bots spielen nach Faustregeln und gefallenen Karten, rechnen aber nicht voraus; geübte Spieler schlagen sie.
+- Nicht umgesetzte Regelvarianten (u. a. Auskarten) stehen in [RECHERCHE.md](RECHERCHE.md).
 
 ## KI-Hinweis
 
@@ -118,6 +124,6 @@ Fremde Bestandteile haben eigene Lizenzen. Die Einzelheiten stehen in [THIRD-PAR
   - Die Scans stammen aus Wikimedia Commons (Dateien `SPKW-Q9072-K278-*`).
   - Sie sind gemeinfrei (Public Domain Mark 1.0).
   - Für dieses Projekt wurden sie zugeschnitten und verkleinert.
-- **Schriften:** UnifrakturMaguntia (unverändert) und Caveat (auf die benötigten Zeichen verkleinert), beide unter der SIL Open Font License 1.1.
+- **Schriften:** „Mucken Fraktur“, eine verkleinerte und deshalb umbenannte Fassung von UnifrakturMaguntia, und Caveat (auf die benötigten Zeichen verkleinert), beide unter der SIL Open Font License 1.1.
 - **Klang-Code:** übernommen aus adFreeCell, MIT-Lizenz.
 - **Holzmaserung und Maßkrug:** selbst erstellt, MIT-Lizenz.

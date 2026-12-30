@@ -4,13 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- Nur eigene Dateien; keine externen Skripte, Schriften, Bilder oder Tracker. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#2a1a0e">
   <title>Mucken – Wirtshaus-Kartenspiel</title>
-  <link rel="preload" href="fonts/UnifrakturMaguntia-Book.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="fonts/fraktur.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/kreide.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="img/symbole/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/symbole/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="img/symbole/apple-touch-icon.png">
 </head>
 <body>
   <header class="kopf">
@@ -35,6 +39,7 @@
 
     <div class="start-wahl">
       <button type="button" id="start-tisch" class="brett brett-gross" hidden>Zurück an den Tisch</button>
+      <button type="button" id="start-fortsetzen" class="brett brett-gross" hidden>Partie fortsetzen</button>
       <button type="button" id="start-neu" class="brett brett-gross">Neues Spiel</button>
       <button type="button" id="start-beitreten" class="brett">Einem Spiel beitreten</button>
       <button type="button" id="start-hilfe" class="brett">Spielregeln &amp; Hilfe</button>
@@ -144,6 +149,11 @@
             <label class="zeile">Ein Bobbl ist voll bei
               <select id="bobbl"><option value="21">21 Punkten</option><option value="31">31 Punkten</option></select>
             </label>
+            <label class="haken"><input type="checkbox" id="haenger-on"><span>Mit Hänger: wer zuerst zwei Bobbl gewinnt</span></label>
+            <label class="zeile">Um Geld
+              <select id="geld-art"><option value="aus">nein</option><option value="bobbl">pro Bobbl</option><option value="haenger">pro Hänger</option></select>
+              <input type="number" id="geld-cent" class="geld-cent" min="1" max="10000" step="1" inputmode="numeric" aria-label="Betrag in Cent"> Cent
+            </label>
             <p class="kreide-klein werte-hinweis">Haken = gilt. Ändert ihr „gew.“, wandert die Zeile mit.</p>
             <p class="kreide-klein">Schneider: Verlierer höchstens 30 Augen. Schwarz: Verlierer ohne Stich.</p>
           </fieldset>
@@ -226,6 +236,7 @@
             <span class="knopfreihe">
               <button type="button" id="invite-copy" class="papier-knopf">Kopieren</button>
               <button type="button" id="invite-share" class="papier-knopf" hidden>Teilen …</button>
+              <button type="button" id="invite-qr" class="papier-knopf">QR-Code</button>
             </span>
           </li>
           <li>
@@ -313,6 +324,10 @@
         <button type="button" id="zeige-letzten" class="brett brett-mini" disabled>Letzter Stich</button>
         <button type="button" id="zeige-verlauf" class="brett brett-mini" aria-expanded="false" aria-controls="log">Verlauf</button>
         <button type="button" id="zeige-plaetze" class="brett brett-mini" hidden>Mitspieler</button>
+        <details class="anzeige spruch-menue" id="spruch-menue">
+          <summary class="brett brett-mini">Spruch</summary>
+          <div class="anzeige-inhalt spruch-liste" id="spruch-liste" aria-label="Sprüche am Tisch"></div>
+        </details>
         <details class="anzeige">
           <summary class="brett brett-mini">Anzeige</summary>
           <div class="anzeige-inhalt">
@@ -335,6 +350,15 @@
   </main>
 
   <!-- ================= SICHTSCHUTZ (ein Gerät, mehrere Menschen) ================= -->
+  <div id="qr-ansicht" class="cover qr-ansicht" role="dialog" aria-modal="true" aria-labelledby="qr-titel" hidden>
+    <div class="cover-box">
+      <p id="qr-titel"></p>
+      <div id="qr-bild" class="qr-bild"></div>
+      <p class="kreide-klein">Mit der Handykamera scannen. Der Link öffnet die Seite und füllt den Code aus.</p>
+      <button type="button" id="qr-zu" class="brett">Schließen</button>
+    </div>
+  </div>
+
   <div id="cover" class="cover" hidden>
     <div class="cover-box">
       <div class="cover-deckel" aria-hidden="true"></div>
@@ -390,6 +414,7 @@
       <section class="hilfe-teil" id="hilfe-abrechnung" role="tabpanel" aria-labelledby="reiter-abrechnung" hidden>
       <h3>Abrechnung und Bobbl</h3>
       <p>Das Gewinnerpaar schreibt den Wert aus der Werte-Tabelle der Hausregeln an. Darin steht für jedes Spiel, was es angesagt und erreicht zählt: gewonnen, Schneider (Verlierer höchstens 30 Augen) oder Schwarz (Verlierer ohne Stich). Wer Schneider oder Schwarz ansagt und es nicht schafft, hat verloren. Gewinnen die Gegner, bekommen sie je nach Hausregel den Wert eines normalen Spiels oder den angesagten Wert – haben sie selbst Schneider oder Schwarz erreicht, entsprechend mehr. Ändert man in der Tabelle den Wert „gewonnen“ eines Spiels, wandern die übrigen Werte der Zeile um denselben Betrag mit. Wer zuerst das Bobbl-Limit (21 oder 31) erreicht, gewinnt; die anderen bekommen den Bobbl, und es geht von vorn los.</p>
+      <p>Mit der Hausregel <b>Hänger</b> werden die Bobbl zusammengefasst: Wer zuerst zwei Bobbl gewinnt, gewinnt den Hänger. Steht es 1:1, „geht es in den Hänger“. Wer <b>um Geld</b> spielt, stellt einen Betrag pro Bobbl oder pro Hänger ein; die Spielstand-Tafel rechnet dann mit, wer wem wie viel schuldet. Bezahlt wird am echten Tisch – die Anwendung zählt nur.</p>
 
       <h3>Kontra, Re, Hirsch, Supra</h3>
       <p>Wenn die Hausregel es erlaubt, können die Gegner dem Ansagepaar <b>Kontra</b> geben – je nach Einstellung in einer Fragerunde vor der ersten Karte, bis zur eigenen ersten Karte oder während des ersten Stichs. Das Ansagepaar darf sofort mit <b>Re</b> antworten, die Gegner dann mit <b>Hirsch</b>, das Ansagepaar mit <b>Supra</b>. Jede Stufe verdoppelt das ganze Spiel: Kontra 2-fach, Re 4-fach, Hirsch 8-fach, Supra 16-fach. Üblich ist „Kontra übernimmt“: Die Gegner brauchen nun selbst 61 Augen, bei 60:60 gewinnt das Ansagepaar. Bei der Hausregel „ganz“ müssen sie bei einem angesagten Schneider das Ansagepaar auf höchstens 30 Augen halten und bei einem angesagten Schwarz ohne Stich lassen, sonst gewinnt das Ansagepaar.</p>
@@ -402,6 +427,10 @@
         <li>Erlaubte Karten heben sich ab, wenn du dran bist. Antippen spielt sie aus.</li>
         <li>„Eckzeichen“ druckt eine kleine Lesehilfe (A, 10, K, O, U, 9) in Kreideschrift in die Kartenecken; die Originalkarten haben keine. Ohne sie erkennt man die Karten wie am Wirtshaustisch: Beim <b>Ober</b> sitzt das Farbzeichen oben, beim <b>Unter</b> unten. Der <b>König</b> thront mit Krone. Das <b>Ass</b> zeigt zwei große Farbzeichen und ein Tier, die <b>10</b> trägt oben eine römische X, die <b>9</b> hat neun Farbzeichen.</li>
         <li>„Trümpfe markieren“ umrandet deine Trümpfe golden, sobald das Spiel feststeht.</li>
+        <li>Bei der Ansage steht, wie viele Trümpfe du im jeweiligen Spiel hättest. Berührst du einen Ansage-Knopf (oder wählst ihn mit der Tastatur an), leuchten diese Karten in deiner Hand auf.</li>
+        <li>„Spruch“ lässt dich einen Satz an den Tisch rufen; er erscheint als Sprechblase an deinem Platz. Auch die Bots reden ab und zu. Über das Netz gehen nur feste Sprüche aus der Liste, kein freier Text.</li>
+        <li>Die Partie wird nach jedem Zug im Browser gespeichert. Schließt du die Seite oder stehst auf, geht es auf der Startseite mit „Partie fortsetzen“ weiter, bis ein neues Spiel beginnt. Als Gastgeber halten danach Bots die Plätze frei; über „Mitspieler“ lädst du die anderen neu ein.</li>
+        <li>Nach dem ersten Besuch läuft die Seite auch ohne Internet und lässt sich wie eine App auf den Startbildschirm legen („Zum Startbildschirm hinzufügen“ bzw. „Installieren“).</li>
       </ul>
       </section>
 
@@ -409,7 +438,7 @@
       <h3 id="quellen">Quellen und Lizenzen</h3>
       <ul>
         <li>Spielkarten: „Fränkisches Bild (G. M. Neumann, Würzburg, 1860), bayerische Kolorierung“, Sammlung Dr. Jürgen Kranich, Inv.-Nr. K 278; Scans aus Wikimedia Commons (Dateien SPKW-Q9072-K278-*), gemeinfrei (Public Domain Mark 1.0). Für die Seite zugeschnitten und verkleinert.</li>
-        <li>Schrift UnifrakturMaguntia (j. „mach“ wust, Peter Wiegel), unverändert, und Schrift Caveat (The Caveat Project Authors), auf die benötigten Zeichen verkleinert: beide SIL Open Font License 1.1, Lizenztexte im Ordner fonts/.</li>
+        <li>Schrift „Mucken Fraktur“: verkleinerte Fassung von UnifrakturMaguntia (j. „mach“ wust, Peter Wiegel), wegen des reservierten Namens umbenannt, und Schrift Caveat (The Caveat Project Authors), auf die benötigten Zeichen verkleinert: beide SIL Open Font License 1.1, Lizenztexte im Ordner fonts/.</li>
         <li>Klänge: im Browser erzeugt (Web Audio), keine Tondateien.</li>
         <li>Holzmaserung und alle übrigen Grafiken: selbst erstellt.</li>
         <li>Programmcode: MIT-Lizenz; Klang-Code aus adFreeCell (MIT). Einzelheiten in LICENSE und THIRD-PARTY-NOTICES.md.</li>

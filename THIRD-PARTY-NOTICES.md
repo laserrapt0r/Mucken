@@ -9,15 +9,15 @@ Der eigene Programmcode von Mucken steht unter der MIT-Lizenz (siehe [LICENSE](L
 - Quelle: Sammlung Dr. Jürgen Kranich, Inv.-Nr. K 278
 - Scans: Wikimedia Commons, Dateien `SPKW-Q9072-K278-*`, z. B. <https://commons.wikimedia.org/wiki/File:SPKW-Q9072-K278-1-03-dt-eichel-ober.jpg>
 - Status: gemeinfrei (Public Domain). Commons kennzeichnet die Dateien mit der [Public Domain Mark 1.0](https://creativecommons.org/publicdomain/mark/1.0/) („Author died more than 100 years ago“).
-- Änderungen: Für Mucken werden 24 Karten (Ass bis Neun) und die Rückseite verwendet. Sie wurden zugeschnitten und auf 300 × 520 Pixel verkleinert.
+- Änderungen: Für Mucken werden 24 Karten (Ass bis Neun) und die Rückseite verwendet. Sie wurden zugeschnitten, auf 300 × 520 Pixel verkleinert und als WebP gespeichert.
 
 Die Gemeinfreiheit gilt für die Kartenbilder. Die Nennung von Hersteller und Sammlung ist rechtlich nicht vorgeschrieben, erfolgt hier aber aus Respekt vor Werk und Sammlung.
 
-## Schrift UnifrakturMaguntia (`fonts/UnifrakturMaguntia-Book.ttf`)
+## Schrift „Mucken Fraktur“ (`fonts/fraktur.woff2`), abgeleitet von UnifrakturMaguntia
 
-- Copyright © 2010 j. „mach“ wust, mit dem reservierten Schriftnamen (Reserved Font Name) „UnifrakturMaguntia“; Copyright © 2009 Peter Wiegel
+- Original: UnifrakturMaguntia, Copyright © 2010 j. „mach“ wust, mit dem reservierten Schriftnamen (Reserved Font Name) „UnifrakturMaguntia“; Copyright © 2009 Peter Wiegel
 - Lizenz: SIL Open Font License 1.1, vollständiger Text in [fonts/OFL-UnifrakturMaguntia.txt](fonts/OFL-UnifrakturMaguntia.txt)
-- Unverändert übernommen (deshalb darf der reservierte Name weiter verwendet werden).
+- Geändert: auf die benötigten Zeichen verkleinert (Subset) und als WOFF2 gespeichert. Weil die Lizenz den Namen „UnifrakturMaguntia“ für geänderte Fassungen reserviert, heißt diese Fassung „Mucken Fraktur“. Copyright- und Lizenzeinträge in der Schriftdatei sind unverändert. Die geänderte Fassung steht wie das Original unter der OFL 1.1.
 
 ## Schrift Caveat (`fonts/kreide.woff2`)
 
@@ -55,10 +55,11 @@ SOFTWARE.
 
 ## Eigene Grafiken
 
-- `img/holz.jpg` (Holzmaserung): programmgesteuert erzeugt, keine fremde Vorlage.
+- `img/holz.webp` (Holzmaserung): programmgesteuert erzeugt, keine fremde Vorlage.
 - `img/masskrug.svg` (Maßkrug): selbst gezeichnet.
+- `img/symbole/` (App-Symbole und Favicon): selbst gezeichnet.
 
-Beide stehen unter der MIT-Lizenz des Projekts.
+Sie stehen unter der MIT-Lizenz des Projekts. Der QR-Code-Erzeuger (`js/qr.js`) ist ebenfalls selbst geschrieben.
 
 ## Regeltexte
 

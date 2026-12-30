@@ -2,7 +2,7 @@
 
 @font-face {
   font-family: 'Fraktur';
-  src: url('../fonts/UnifrakturMaguntia-Book.ttf') format('truetype');
+  src: url('../fonts/fraktur.woff2') format('woff2');
   font-display: swap;
 }
 @font-face {
@@ -146,7 +146,7 @@ button:disabled { cursor: default; }
   border-radius: 7px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.28)),
-    url('../img/holz.jpg') center / 520px auto;
+    url('../img/holz.webp') center / 520px auto;
   box-shadow:
     inset 0 0 0 2px rgba(0, 0, 0, 0.35),
     inset 0 2px 0 rgba(255, 255, 255, 0.22),
@@ -233,7 +233,7 @@ button:disabled { cursor: default; }
   background:
     radial-gradient(ellipse at 50% 40%, rgba(255, 220, 150, 0.18), transparent 70%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4)),
-    url('../img/holz.jpg') center / 700px auto;
+    url('../img/holz.webp') center / 700px auto;
   box-shadow:
     inset 0 0 0 4px #4a2a12,
     inset 0 0 0 7px var(--gold),
@@ -596,7 +596,7 @@ button:disabled { cursor: default; }
   border-radius: 14px;
   background:
     radial-gradient(ellipse at 50% 40%, rgba(255, 220, 160, 0.22), transparent 70%),
-    url('../img/holz.jpg') center / 600px auto;
+    url('../img/holz.webp') center / 600px auto;
   box-shadow: inset 0 0 0 5px #4a2a12, inset 0 0 22px rgba(0, 0, 0, 0.6), 0 6px 14px rgba(0, 0, 0, 0.5);
   color: #fde9b8;
   font-size: 0.95rem;
@@ -705,7 +705,7 @@ button:disabled { cursor: default; }
   position: relative;
   min-height: 0;
   border-radius: 26px;
-  background: url('../img/holz.jpg') center / cover;
+  background: url('../img/holz.webp') center / cover;
   box-shadow:
     inset 0 0 0 9px #4a2a12,
     inset 0 0 0 11px rgba(255, 220, 160, 0.18),
@@ -795,6 +795,7 @@ button:disabled { cursor: default; }
   animation: blase 0.25s ease-out;
 }
 .sprechblase.weiter { color: #6a5a48; }
+.sprechblase.spruch { white-space: normal; width: max-content; max-width: 10em; font-size: 1.2rem; z-index: 7; }
 .sprechblase.spiel { color: var(--rot); font-weight: 700; }
 .sprechblase::after {
   content: '';
@@ -1088,6 +1089,8 @@ button:disabled { cursor: default; }
   box-shadow: 0 0 0 2px var(--rahmen), 0 8px 18px rgba(0, 0, 0, 0.6);
 }
 .werkzeug-haken input { width: 1.2em; height: 1.2em; }
+.spruch-liste { gap: 0.35rem; max-height: 60dvh; overflow-y: auto; }
+.werkzeug .spruch-liste .brett-mini { font-size: 1rem; text-align: left; }
 .werkzeug-laut { display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
 .werkzeug-laut input { flex: 1; min-width: 6rem; accent-color: var(--gold-hell); }
 .werkzeug-laut input:disabled { opacity: 0.4; }
@@ -1123,6 +1126,8 @@ button:disabled { cursor: default; }
 .strichliste { display: block; height: 26px; margin-top: 0.2rem; overflow: visible; }
 .strichliste line { stroke: var(--kreide); stroke-width: 2.4; stroke-linecap: round; opacity: 0.92; }
 .stand-bobbl { font-size: 1.05rem; color: var(--kreide-matt); }
+.stand-geld { margin-top: 0.3rem; font-size: 1.05rem; color: var(--gold-hell); }
+.tafel .geld-cent { width: 4.5em; }
 .bobbl-kugel {
   display: inline-block;
   width: 0.8em;
@@ -1285,10 +1290,15 @@ button:disabled { cursor: default; }
   width: min(160px, 22dvh);
   aspect-ratio: 300 / 520;
   border-radius: 10px;
-  background: url('../img/karten/rueckseite.jpg') center / cover;
+  background: url('../img/karten/rueckseite.webp') center / cover;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7);
   rotate: -4deg;
 }
+
+/* QR-Code der Einladung: groß und mit hellem Rand, damit Kameras ihn sicher lesen. */
+.qr-ansicht { z-index: 40; }
+.qr-bild { width: min(88vw, 70dvh, 420px); aspect-ratio: 1; padding: 0; border-radius: 6px; background: #fff; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7); }
+.qr-bild svg { display: block; width: 100%; height: 100%; }
 
 /* Hilfe */
 /* Hilfe: ein Zettel mit Reitern; auf breiten Fenstern zweispaltig. */
@@ -1394,6 +1404,7 @@ button:disabled { cursor: default; }
   .stand-namen { font-size: 0.95rem; }
   .stand-zahl { font-size: 1.2rem; }
   .stand-bobbl { font-size: 0.85rem; }
+  .stand-geld { grid-column: 1 / 3; margin-top: 0; font-size: 0.85rem; }
   .strichliste { height: 15px; margin-top: 0.1rem; }
   .stand-spiel { grid-column: 1 / 3; margin-top: 0.15rem; padding-top: 0.15rem; border-top-width: 1px; font-size: 0.95rem; }
   .stand-spiel > div { display: inline; margin-left: 0.4rem; }
@@ -1566,3 +1577,7 @@ button:disabled { cursor: default; }
   .cover-box { gap: 0.5rem; font-size: 1.1rem; }
   .cover-deckel { width: min(110px, 18dvh); }
 }
+
+/* Ansage: Trümpfe des Spiels, auf dessen Knopf man zeigt */
+.karte-knopf.vorschau .karte { box-shadow: 0 0 0 3px var(--gold-hell), 0 4px 10px rgba(0, 0, 0, 0.6); }
+.karte-knopf.vorschau { translate: 0 -8px; }
