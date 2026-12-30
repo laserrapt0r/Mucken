@@ -18,7 +18,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Hänger (wer zuerst zwei Bobbl gewinnt) und auf Wunsch eine Geld-Abrechnung pro Bobbl oder pro Hänger.
   - Drei Vorlagen für den schnellen Start.
 - **Am Tisch:**
-  - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten merken, dem Partner sichere Stiche schmieren und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben.
+  - Bots, die nach ihrer Rolle ausspielen, sich gefallene Karten und Fehlfarben merken, dem Partner sichere Stiche schmieren, die letzten Stiche durchrechnen und nach der Güte ihrer Hand ansagen (auch Schneider und Schwarz) oder Kontra geben. Zwei Spielstärken: „wie am Stammtisch“ und „gemütlich, mit Fehlern“.
   - Hilfe bei der Ansage: Trumpfzahl je Spiel, die Trümpfe leuchten in der Hand auf.
   - Für Einsteiger, ohne geübte Spieler zu stören: Fachbegriffe erklären sich auf Antippen, eine gesperrte Karte sagt beim Antippen, warum sie nicht geht, und die Abrechnung nennt die nötigen Augen und den Abstand zum Bobbl. Dazu eine Übungsrunde mit Tipps (abschaltbar).
   - Tastenkürzel und Ansagen für Bildschirmleser.
@@ -110,7 +110,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, App-Symbole (`img/symbole/`) |
 | `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
-| `tests/` | Engine-, Bot-, Netz- und QR-Tests sowie Browser-Test |
+| `tests/` | Engine-, Bot-, Netz- und QR-Tests, Browser-Test und Stärkemessung der Bots (`bot-staerke.mjs`) |
 
 ### Veröffentlichen auf GitHub Pages
 
@@ -120,7 +120,7 @@ Unter *Settings → Pages* als Quelle **„GitHub Actions“** wählen. Dann ver
 
 ## Grenzen
 
-- Die Bots spielen nach Faustregeln und gefallenen Karten, rechnen aber nicht voraus; geübte Spieler schlagen sie.
+- Die Bots spielen bis zu den letzten vier Karten nach Faustregeln und gefallenen Karten, erst danach rechnen sie voraus; geübte Spieler schlagen sie. Die Stärke misst `node tests/bot-staerke.mjs`.
 - Nicht umgesetzte Regelvarianten (u. a. Auskarten) stehen in [RECHERCHE.md](RECHERCHE.md).
 
 ## KI-Hinweis

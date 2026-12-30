@@ -1,5 +1,6 @@
 // Oberfläche und Spielablauf: Einstieg. Alle Texte werden über textContent gesetzt (kein innerHTML).
 import { GAMES, POINTS, TRUMP_ORDER } from './engine.js';
+import { BOT_STUFEN } from './bot.js';
 import { cardFace, preloadCards } from './cards.js';
 import { LINK_KEY, cleanName } from './net.js';
 import { Klang } from './klang.js';
@@ -120,7 +121,9 @@ export function loadOptions() {
     if (typeof o.fraenkisch === 'boolean') state.opt.fraenkisch = o.fraenkisch;
     if (typeof o.chat === 'boolean') state.opt.chat = o.chat;
     if (typeof o.tipps === 'boolean') state.opt.tipps = o.tipps;
+    if (BOT_STUFEN.includes(o.bots)) state.opt.bots = o.bots;
   }
+  $('bot-stufe').value = state.opt.bots;
   $('opt-chat').checked = state.opt.chat;
   $('opt-tipps').checked = state.opt.tipps;
   $('opt-eck').checked = state.opt.eck;
@@ -369,6 +372,11 @@ export function init() {
     rerender();
   });
   $('uebungsrunde').addEventListener('click', uebungsrunde);
+  // Spielstärke der Bots: gilt sofort, auch mitten in der Partie (beim Gastgeber für alle Bots am Tisch).
+  $('bot-stufe').addEventListener('change', () => {
+    if (BOT_STUFEN.includes($('bot-stufe').value)) state.opt.bots = $('bot-stufe').value;
+    storeSet(OPT_KEY, state.opt);
+  });
   $('opt-chat').addEventListener('change', () => {
     state.opt.chat = $('opt-chat').checked;
     storeSet(OPT_KEY, state.opt);

@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## Unveröffentlicht
+
+### Neu
+- **Spielstärke der Bots** unter „Tisch besetzen“ wählbar, gespeichert wie die Anzeige-Einstellungen; bei Partien über mehrere Geräte gilt die Wahl des Gastgebers.
+  - **Wie am Stammtisch** (Vorgabe): rechnet ab vier Karten auf der Hand die möglichen Kartenverteilungen bis zum letzten Stich durch – nur aus dem, was am Tisch zu sehen war (gefallene Karten, wer welche Farbe oder Trumpf nicht mehr hat). Beim Schmieren zählt mit, wer nicht mehr stechen kann; über einen Partner, der den Stich sicher hat, sticht er nicht. Sagt mit knapperen Händen an. In der Simulation (2000 Blätter, jedes doppelt mit vertauschten Plätzen) holt ein Stammtisch-Paar gegen das bisherige Verhalten im Schnitt 0,58 Punkte je Runde mehr und gewinnt 58 % der Runden; Bedenkzeit am PC im Schnitt unter 1 ms, höchstens rund 20 ms.
+  - **Gemütlich, mit Fehlern:** sagt vorsichtiger und launischer an, merkt sich nur den letzten Stich, denkt nicht immer ans Schmieren und greift ab und zu zu einer anderen erlaubten Karte. Gegen das bisherige Verhalten verliert es im Schnitt 0,36 Punkte je Runde.
+- `tests/bot-staerke.mjs` misst die Stufen gegeneinander.
+
 ## 0.3.3 – 30.12.2026
 
 ### Geändert

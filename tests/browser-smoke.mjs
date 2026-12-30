@@ -205,6 +205,13 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await domClick(page.locator('#deckel-1 .tausch-knopf'));
   check(await page.inputValue('#deckel-2 input') === links && await page.inputValue('#deckel-1 input') === partner, `[${size.name}] „als Partner“ tauscht die Plätze`);
   await domClick(page.locator('#deckel-1 .tausch-knopf'));
+  // Spielstärke der Bots: Vorgabe Stammtisch, die Wahl wird gespeichert (auf dem Handy spielen sie gemütlich).
+  check(await page.inputValue('#bot-stufe') === 'stammtisch', `[${size.name}] Bots spielen als Vorgabe „wie am Stammtisch“`);
+  if (size.name === 'handy') {
+    await page.selectOption('#bot-stufe', 'gemuetlich');
+    const opt = await page.evaluate(() => JSON.parse(localStorage.getItem('mucken.anzeige.v3')));
+    check(opt?.bots === 'gemuetlich', `[${size.name}] Wahl „gemütlich“ wird gespeichert`);
+  }
 
   await domClick(page.locator('#austeilen'));
   await page.waitForSelector('#screen-tisch:not([hidden])');

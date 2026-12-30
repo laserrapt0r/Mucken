@@ -543,6 +543,7 @@ button:disabled { cursor: default; }
 .besetzen-raster > .tischplan { grid-area: plan; }
 .besetzen-raster > .besetzen-info { grid-area: info; min-width: 0; }
 #regel-kurz { margin-top: 0; font-size: 0.98rem; line-height: 1.25; }
+.bot-stufe { margin: 0.2rem 0 0; font-size: 0.98rem; }
 
 .modus-wahl {
   display: grid;

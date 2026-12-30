@@ -41,7 +41,7 @@ export const state = {
   botTimer: null,
   host: null,
   guest: null,
-  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false },
+  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false, bots: 'stammtisch' },
   chatLog: [], // letzte Chat-Zeilen { seat, name, text }
   zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
