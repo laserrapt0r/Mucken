@@ -124,7 +124,7 @@ export function playSounds(view, viewer) {
 // Der Geber teilt reihum ab der Vorhand aus, zweimal je drei Karten. Jede Karte fliegt vom Geber
 // zum Platz (bzw. in die eigene Hand) und erscheint dort erst bei der Ankunft. Solange ausgeteilt
 // wird, warten Bots und die Ansage. Bei „Bewegung reduzieren“ entfällt die Animation.
-export const GEBEN = { pakete: 2, proPaket: 3, kartenAbstand: 150, paketAbstand: 560, flug: 420, mischen: 750 };
+export const GEBEN = { pakete: 2, proPaket: 3, kartenAbstand: 150, paketAbstand: 560, flug: 420, mischen: 750, ansehen: 450 };
 
 export function stopGeben() {
   clearTimeout(state.ergebnisKlang);
@@ -163,9 +163,10 @@ export function startGeben(view, viewer) {
   g.timers.push(setTimeout(() => {
     if (state.geben !== g) return;
     state.geben = null;
+    state.einsortieren = true; // die Hand ordnet sich jetzt sichtbar
     if (state.mode === 'guest') rerender();
     else refresh(); // zeichnet neu, zeigt ggf. den Sichtschutz und startet die Bots
-  }, t + GEBEN.flug + 150));
+  }, t + GEBEN.flug + GEBEN.ansehen));
 }
 
 export function flyCard(g, from, to) {
@@ -496,7 +497,11 @@ export function renderKontraKnopf(view, showHand) {
 
 export function renderHand(view, showHand) {
   const hand = $('hand');
+  // Lage der Karten vor dem Neuzeichnen, damit sie nach dem Austeilen sichtbar an ihren Platz rücken.
+  const vorher = new Map([...hand.querySelectorAll('.karte-knopf')].map((b) => [b.dataset.karte, b.getBoundingClientRect()]));
   hand.replaceChildren();
+  const einsortieren = state.einsortieren && !state.geben;
+  state.einsortieren = false;
   if (!showHand || !view.hand) {
     const text = state.mode === 'local' ? 'Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.'
       : view.seat === null ? 'Du schaust zu.' : '';
@@ -512,7 +517,11 @@ export function renderHand(view, showHand) {
   const r = view.rules;
   const preview = r.games.muck.enabled ? 'muck' : r.order[r.order.length - 1];
   let cards = view.phase === 'ansage' ? sortHand(view.hand, preview) : view.hand;
-  if (state.geben) cards = cards.slice(0, state.geben.dealt[view.seat]); // erst angekommene Karten zeigen
+  if (state.geben) {
+    // Beim Austeilen kommen die Karten ungeordnet an, so wie sie fallen; einsortiert wird danach.
+    const folge = Array.isArray(view.eingang) ? view.eingang.map(parseCard) : cards;
+    cards = folge.slice(0, state.geben.dealt[view.seat]); // erst angekommene Karten zeigen
+  }
   for (const c of cards) {
     const id = c.s + c.r;
     const ok = myTurnPlay && legal.has(id);
@@ -535,6 +544,18 @@ export function renderHand(view, showHand) {
       b.addEventListener('click', () => setStatus(warumGesperrt(view)));
     }
     hand.append(b);
+  }
+  if (einsortieren && vorher.size && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    for (const b of hand.querySelectorAll('.karte-knopf')) {
+      const alt = vorher.get(b.dataset.karte);
+      if (!alt) continue;
+      const neu = b.getBoundingClientRect();
+      const dx = alt.left - neu.left;
+      const dy = alt.top - neu.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      b.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 450, easing: 'cubic-bezier(0.3, 0.7, 0.3, 1)', composite: 'add' });
+    }
   }
 }
 

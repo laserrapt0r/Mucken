@@ -687,6 +687,9 @@ export class Game {
       tricks: this.tricks.slice(),
       handCounts: this.hands.map((h) => h.length),
       hand: seat === null ? null : sortHand(this.hands[seat], this.contract?.game),
+      // Vor dem Spiel: die eigenen Karten in der Reihenfolge, in der sie ausgeteilt wurden
+      // (die Anzeige zeigt sie beim Austeilen so und sortiert erst danach).
+      eingang: seat !== null && this.phase === 'ansage' ? this.hands[seat].map(cardId) : null,
       legal,
       result: this.result,
       einwuerfe: this.einwuerfe,
@@ -796,6 +799,11 @@ export function checkView(v) {
     if (own.size !== v.hand.length || v.hand.length !== v.handCounts[v.seat]
       || v.legal.some((id) => !own.has(id)) || v.vorLegal.some((id) => !own.has(id))) bad('eigene Hand');
   } else if (v.legal.length || v.vorLegal.length) bad('Legale Karten');
+  if (v.eingang !== undefined && v.eingang !== null) { // fehlt bei älteren Gastgebern
+    const own = new Set((v.hand ?? []).map(cardId));
+    if (!Array.isArray(v.eingang) || v.eingang.length !== own.size || new Set(v.eingang).size !== own.size
+      || v.eingang.some((id) => !own.has(id))) bad('Kartenfolge');
+  }
   if (new Set(v.trick.map((p) => p.seat)).size !== v.trick.length) bad('Stich');
   if (v.turn !== null && !isSeat(v.turn)) bad('Zug');
   if ((v.phase === 'ansage' || v.phase === 'spiel') && v.turn === null) bad('Zug');

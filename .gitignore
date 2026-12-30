@@ -19,3 +19,4 @@ Thumbs.db
 # Lokale Notizen
 .env
 *.local
+.claude/

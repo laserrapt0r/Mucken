@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## Unveröffentlicht
+
+### Geändert
+- Beim Austeilen kommen die Karten ungeordnet in die Hand, so wie sie fallen; erst danach ordnen sie sich sichtbar ein.
+
 ## 0.3.3 – 30.12.2026
 
 ### Geändert

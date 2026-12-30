@@ -901,3 +901,13 @@ test('Zuschauersicht: ohne Hand gültig, mit Hand abgelehnt', () => {
   const mitHand = { ...sicht, hand: JSON.parse(JSON.stringify(g.view(0))).hand };
   assert.throws(() => checkView(mitHand));
 });
+
+test('Ansicht nennt vor dem Spiel die eigenen Karten in Austeil-Reihenfolge', () => {
+  const g = new Game(rules(), ['A', 'B', 'C', 'D'], { dealer: 0, rng: seeded(9) });
+  const v = g.view(2);
+  assert.deepEqual(v.eingang, g.hands[2].map((c) => c.s + c.r));
+  assert.deepEqual([...v.eingang].sort(), v.hand.map((c) => c.s + c.r).sort());
+  assert.equal(g.view(null).eingang, null);
+  checkView(JSON.parse(JSON.stringify(v)));
+  assert.throws(() => checkView({ ...JSON.parse(JSON.stringify(v)), eingang: ['EA', 'EA', 'EA', 'EA', 'EA', 'EA'] }));
+});
