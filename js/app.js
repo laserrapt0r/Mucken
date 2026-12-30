@@ -1,11 +1,11 @@
 // Oberfläche und Spielablauf. Alle Texte werden über textContent gesetzt (kein innerHTML).
 import {
   DEFAULT_RULES, GAMES, GAME_NAME, LEVEL_NAME, LEVEL_KEYS, KONTRA_NAME, POINTS, TRUMP_ORDER, MAX_MULT, Game, tableValue,
-  announceRank, announceName, orderLabel, orderOptions, validateRules, checkView, isTrump, parseCard, sortHand,
+  announceRank, announceName, orderLabel, orderOptions, validateRules, checkView, isTrump, parseCard, sortHand, followSuit, SUIT_NAME,
 } from './engine.js';
 import { botAnnounce, botPflicht, botPlay, botDouble } from './bot.js';
 import { cardFace, cardLabel, preloadCards } from './cards.js';
-import { Host, Guest, LINK_KEY, nurLokal } from './net.js';
+import { Host, Guest, LINK_KEY, nurLokal, cleanName, cleanChat } from './net.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
 import { sag, setFraenkisch, SPRUECHE, spruchText } from './sprache.js';
@@ -13,7 +13,8 @@ import { sag, setFraenkisch, SPRUECHE, spruchText } from './sprache.js';
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = 'mucken.regeln.v2'; // v2: Werte-Tabelle statt Grundwert und Zuschlag
 const PARTIE_KEY = 'mucken.partie.v1'; // laufende Partie (Ein-Gerät oder Gastgeber)
-const OPT_KEY = 'mucken.anzeige.v3'; // v3: Eckzeichen im Druckstil, wieder standardmäßig an
+const OPT_KEY = 'mucken.anzeige.v3';
+const NAME_KEY = 'mucken.name.v1'; // eigener Name, nur in diesem Browser // v3: Eckzeichen im Druckstil, wieder standardmäßig an
 const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
 const KONTRA_BIS_TEXT = {
@@ -43,7 +44,8 @@ const state = {
   botTimer: null,
   host: null,
   guest: null,
-  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true },
+  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true },
+  chatLog: [], // letzte Chat-Zeilen { seat, name, text }
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
   geben: null, // läuft das Austeilen? { viewer, dealt: Karten je Sitz, timers }
   logOpen: false,
@@ -639,7 +641,10 @@ function onHostMessage(seat, msg) {
     if (err) state.host.send(seat, { type: 'error', text: err });
   } else if (msg.type === 'spruch' && state.mode === 'host' && state.game && state.seatTypes[seat] === 'remote') {
     // Nur Sprüche aus der festen Liste, höchstens einer je Sitz alle SPRUCH_ABSTAND ms.
-    if (SPRUECHE.includes(msg.id) && spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, msg.id);
+    if (SPRUECHE.includes(msg.id) && spruchErlaubt(seat, SPRUCH_ABSTAND)) sprichAmTisch(seat, msg.id);
+  } else if (msg.type === 'chat' && state.mode === 'host' && state.game && state.seatTypes[seat] === 'remote') {
+    const text = cleanChat(msg.text);
+    if (text && chatErlaubt(seat)) zeigeChat(seat, text);
   }
 }
 
@@ -771,6 +776,9 @@ function onGuestMessage(msg) {
     // Auch vom Gastgeber nur Kennungen aus der festen Liste annehmen und drosseln.
     if (Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < 4 && SPRUECHE.includes(msg.id)
       && state.guestView && spruchErlaubt(msg.seat, 1000)) zeigeSpruch(msg.seat, msg.id);
+  } else if (msg.type === 'chat') {
+    const text = cleanChat(msg.text);
+    if (Number.isInteger(msg.seat) && msg.seat >= 0 && msg.seat < 4 && text && state.guestView && chatErlaubt(msg.seat, 300)) zeigeChat(msg.seat, text);
   } else if (msg.type === 'error' && typeof msg.text === 'string') {
     // Höchstens ein Fehlerton je 300 ms, damit eine Flut von Fehlermeldungen nichts lahmlegt.
     const jetzt = performance.now();
@@ -901,6 +909,102 @@ function partieFortsetzen() {
   refresh();
 }
 
+// ---------- Name beim Spielstart ----------
+// Vor jedem neuen Spiel fragt ein kleiner Dialog nach dem eigenen Namen, vorausgefüllt mit dem
+// zuletzt benutzten. Bestätigen genügt; „Zurück“ oder Esc bricht ab.
+
+function frageName(weiter) {
+  const d = $('name-dialog');
+  state.nameWeiter = weiter;
+  $('name-eingabe').value = cleanName(storeGet(NAME_KEY)) || '';
+  $('name-eingabe').placeholder = state.names[0];
+  d.showModal();
+  $('name-eingabe').select();
+}
+
+function nameUebernehmen() {
+  const name = cleanName($('name-eingabe').value) || state.names[0];
+  storeSet(NAME_KEY, name);
+  state.names[0] = name;
+  $('gast-name').value = name;
+  $('name-dialog').close();
+  const weiter = state.nameWeiter;
+  state.nameWeiter = null;
+  weiter?.();
+}
+
+// „Schnell losspielen“: mit den zuletzt benutzten Hausregeln allein gegen drei Bots.
+function schnellLosspielen() {
+  leaveGame(false);
+  setMode('local');
+  state.localTypes = ['human', 'bot', 'bot', 'bot'];
+  state.seatTypes = state.localTypes;
+  startLocalGame();
+}
+
+// ---------- Begriffe zum Antippen ----------
+// Fachwörter sind dezent gepunktet unterstrichen. Erst ein Antippen zeigt eine kurze Erklärung;
+// das nächste Tippen irgendwo schließt sie wieder. Geübte Spieler sehen davon nichts.
+
+const BEGRIFFE = {
+  bobbl: 'Ein Bobbl ist eine Partie bis zur eingestellten Punktzahl (21 oder 31). Wer zuerst dort ist, gewinnt; das andere Paar bekommt einen Bobbl angeschrieben.',
+  haenger: 'Ein Hänger geht über mehrere Bobbl: Wer zuerst zwei Bobbl gewinnt, gewinnt den Hänger. Steht es 1:1, „geht es in den Hänger“.',
+  einwurf: 'Sagen alle „weiter“, wird eingeworfen und neu gegeben. Je nach Hausregel zählt das nächste Spiel dann doppelt, nach mehreren Einwürfen in Folge 4-, 8- oder 16-fach.',
+  pflicht: 'Sagen alle „weiter“, muss beim Pflichtspiel spielen, wer den Eichel-Ober hat – zusammen mit seinem Partner.',
+  schneider: 'Schneider: Die Verlierer haben höchstens 30 Augen. Das zählt mehr als ein einfaches Spiel.',
+  schwarz: 'Schwarz: Die Verlierer haben keinen einzigen Stich gemacht.',
+  kontra: 'Kontra verdoppelt das Spiel. Darauf kann Re folgen, dann Hirsch und Supra – jede Stufe verdoppelt noch einmal.',
+  augen: 'Augen sind die Kartenpunkte: Ass 11, Zehn 10, König 4, Ober 3, Unter 2, Neun 0 – zusammen 120. Gewonnen hat, wer mehr als 60 hat.',
+};
+
+function begriff(wort, schluessel) {
+  const b = el('button', 'begriff', wort);
+  b.type = 'button';
+  b.dataset.begriff = schluessel;
+  return b;
+}
+
+function zeigeBegriff(knopf) {
+  const tipp = $('begriff-tipp');
+  const text = BEGRIFFE[knopf.dataset.begriff];
+  if (!text) return;
+  if (!tipp.hidden && state.begriffKnopf === knopf) return schliesseBegriff();
+  tipp.textContent = text;
+  tipp.hidden = false;
+  state.begriffKnopf = knopf;
+  knopf.setAttribute('aria-expanded', 'true');
+  const r = knopf.getBoundingClientRect();
+  const breite = tipp.offsetWidth;
+  const hoehe = tipp.offsetHeight;
+  const x = Math.max(6, Math.min(r.left, innerWidth - breite - 6));
+  const y = r.bottom + 6 + hoehe < innerHeight ? r.bottom + 6 : Math.max(6, r.top - hoehe - 6);
+  tipp.style.left = `${x}px`;
+  tipp.style.top = `${y}px`;
+}
+
+function schliesseBegriff() {
+  $('begriff-tipp').hidden = true;
+  state.begriffKnopf?.setAttribute('aria-expanded', 'false');
+  state.begriffKnopf = null;
+}
+
+// Statische Begriffe im HTML (<span data-begriff="…">) werden zu Knöpfen.
+function begriffeAufbauen() {
+  for (const span of document.querySelectorAll('span[data-begriff]')) {
+    span.replaceWith(begriff(span.textContent, span.dataset.begriff));
+  }
+  // Ein Klick im Formular-Label soll nicht nebenbei den Haken umschalten.
+  document.addEventListener('click', (e) => {
+    const knopf = e.target.closest?.('.begriff');
+    if (knopf) {
+      e.preventDefault();
+      zeigeBegriff(knopf);
+    } else if (!$('begriff-tipp').hidden) schliesseBegriff();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseBegriff(); });
+  addEventListener('resize', schliesseBegriff);
+}
+
 // ---------- Sprüche am Tisch ----------
 // Nur feste Sprüche aus sprache.js; über das Netz geht allein die Kennung.
 
@@ -914,7 +1018,9 @@ function spruchErlaubt(seat, abstand) {
   return true;
 }
 
-function zeigeSpruch(seat, id) {
+function zeigeSpruch(seat, id, text = null) {
+  const eigener = seat === eigenerSpruchSitz();
+  if (!state.opt.chat && !eigener && !(state.seatTypes?.[seat] === 'bot' && state.mode !== 'guest')) return; // ausgeblendet
   const alt = state.sprueche[seat];
   if (alt) clearTimeout(alt.timer);
   const timer = setTimeout(() => {
@@ -922,13 +1028,75 @@ function zeigeSpruch(seat, id) {
     state.sprueche[seat] = null;
     rerender();
   }, SPRUCH_DAUER);
-  state.sprueche[seat] = { id, timer };
-  if (state.mode === 'host' && state.host) {
-    for (let s = 1; s < 4; s++) {
-      if (state.seatTypes[s] === 'remote' && state.host.isOpen(s)) state.host.send(s, { type: 'spruch', seat, id });
-    }
-  }
+  state.sprueche[seat] = { id, text, timer };
   rerender();
+}
+
+// Gastgeber: Spruch oder Chat an alle verbundenen Gäste weitergeben.
+function anGaeste(msg) {
+  if (state.mode !== 'host' || !state.host) return;
+  for (let s = 1; s < 4; s++) {
+    if (state.seatTypes[s] === 'remote' && state.host.isOpen(s)) state.host.send(s, msg);
+  }
+}
+
+// ---------- Chat (nur beim Spiel über das Netz) ----------
+// Freier Text, aber nur als reiner Text (textContent), höchstens 140 Zeichen, gedrosselt.
+// Der Gastgeber prüft und verteilt; Gäste prüfen erneut.
+
+const CHAT_ABSTAND = 1000;
+const CHAT_MAX_ZEILEN = 30;
+
+function chatAktiv() {
+  return state.mode === 'guest' ? !!state.guestView : state.mode === 'host' && !!state.game;
+}
+
+function chatErlaubt(seat, abstand = CHAT_ABSTAND) {
+  const jetzt = performance.now();
+  state.chatZuletzt ??= [-1e9, -1e9, -1e9, -1e9];
+  if (jetzt - state.chatZuletzt[seat] < abstand) return false;
+  state.chatZuletzt[seat] = jetzt;
+  return true;
+}
+
+function chatSenden() {
+  const text = cleanChat($('chat-eingabe').value);
+  if (!text || !chatAktiv()) return;
+  if (state.mode === 'guest') {
+    const jetzt = performance.now();
+    if (!state.guest || jetzt - (state.chatGesendet ?? -1e9) < CHAT_ABSTAND) return;
+    state.chatGesendet = jetzt;
+    state.guest.send({ type: 'chat', text }); // erscheint, wenn der Gastgeber sie verteilt
+  } else {
+    if (!chatErlaubt(0)) return;
+    zeigeChat(0, text);
+  }
+  $('chat-eingabe').value = '';
+}
+
+function zeigeChat(seat, text) {
+  anGaeste({ type: 'chat', seat, text });
+  const names = state.mode === 'guest' ? state.guestView?.names : state.game?.names;
+  const eigener = seat === eigenerSpruchSitz();
+  if (!state.opt.chat && !eigener) return;
+  state.chatLog.push({ seat, name: names?.[seat] ?? `Platz ${seat + 1}`, text });
+  if (state.chatLog.length > CHAT_MAX_ZEILEN) state.chatLog.splice(0, state.chatLog.length - CHAT_MAX_ZEILEN);
+  if (!eigener && !$('spruch-menue').open) $('spruch-knopf').classList.add('ungelesen');
+  chatAnzeigen();
+  zeigeSpruch(seat, null, text.length > 60 ? `${text.slice(0, 58)}…` : text); // ganz steht er im Chat-Verlauf
+}
+
+function chatAnzeigen() {
+  const an = chatAktiv();
+  $('chat-teil').hidden = !an;
+  $('spruch-knopf').textContent = an ? 'Sagen' : 'Spruch';
+  if (!an) return;
+  $('chat-verlauf').replaceChildren(...state.chatLog.map((z) => {
+    const li = el('li', 'chat-zeile-text');
+    li.append(el('b', '', `${z.name}: `), z.text);
+    return li;
+  }));
+  $('chat-verlauf').scrollTop = $('chat-verlauf').scrollHeight;
 }
 
 function loescheSprueche() {
@@ -936,6 +1104,9 @@ function loescheSprueche() {
   state.sprueche = [null, null, null, null];
   state.spruchZuletzt = [-1e9, -1e9, -1e9, -1e9];
   state.spruchStand = null;
+  state.chatLog = [];
+  state.chatZuletzt = null;
+  $('spruch-knopf').classList.remove('ungelesen');
 }
 
 // Wer spricht am eigenen Gerät? Gastgeber: Platz 0; Ein-Gerät: wer gerade die Karten sieht.
@@ -958,7 +1129,13 @@ function sagSpruch(id) {
     state.guest.send({ type: 'spruch', id }); // erscheint, wenn der Gastgeber ihn zurückschickt
     return;
   }
-  if (spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, id);
+  if (spruchErlaubt(seat, SPRUCH_ABSTAND)) sprichAmTisch(seat, id);
+}
+
+// Spruch zeigen und als Gastgeber an alle Gäste geben.
+function sprichAmTisch(seat, id) {
+  anGaeste({ type: 'spruch', seat, id });
+  zeigeSpruch(seat, id);
 }
 
 function fuelleSpruchMenue() {
@@ -999,7 +1176,7 @@ function botSagt(seat, id, verzoegerung) {
   const g = state.game;
   setTimeout(() => {
     if (state.game !== g || state.seatTypes[seat] !== 'bot') return;
-    if (spruchErlaubt(seat, SPRUCH_ABSTAND)) zeigeSpruch(seat, id);
+    if (spruchErlaubt(seat, SPRUCH_ABSTAND)) sprichAmTisch(seat, id);
   }, verzoegerung);
 }
 
@@ -1143,6 +1320,7 @@ function renderTable(view, viewer, showHand) {
   renderHand(view, showHand);
   renderLog(view);
   renderResult(view, viewer);
+  if ($('chat-teil').hidden === chatAktiv()) chatAnzeigen();
 }
 
 // Klänge aus dem Unterschied zur letzten Ansicht: So klingt es beim Gastgeber, am gemeinsamen
@@ -1294,7 +1472,7 @@ function renderSeat(view, seat, k, viewer) {
   // Ein Spruch am Tisch verdrängt für kurze Zeit die übrigen Sprechblasen.
   const spruch = state.sprueche[seat];
   if (spruch) {
-    box.append(el('span', 'sprechblase spruch', spruchText(spruch.id)));
+    box.append(el('span', 'sprechblase spruch', spruch.text ?? spruchText(spruch.id)));
     return;
   }
   // Sprechblase während der Ansage
@@ -1571,11 +1749,26 @@ function renderHand(view, showHand) {
     else if (vor) b.classList.add('vorwurf');
     else if (myTurnPlay || vorLegal.size) b.classList.add('gesperrt');
     if (state.opt.trumpf && game && view.phase !== 'ansage' && isTrump(c, game)) b.classList.add('trumpf');
-    b.disabled = !ok && !vor;
+    b.disabled = !ok && !vor && !myTurnPlay;
     if (ok) b.addEventListener('click', () => sendAction({ type: 'karte', id }));
     else if (vor) b.addEventListener('click', () => sendAction({ type: 'vor', id }));
+    else if (myTurnPlay) {
+      // Gesperrte Karte: Antippen erklärt kurz in der Statuszeile, warum. Ohne Ton, ohne Fenster.
+      b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => setStatus(warumGesperrt(view)));
+    }
     hand.append(b);
   }
+}
+
+function warumGesperrt(view) {
+  const led = view.trick[0] ? parseCard(view.trick[0].id) : null;
+  const game = view.contract?.game;
+  if (!led || !game) return 'Diese Karte darf jetzt nicht gespielt werden.';
+  const farbe = followSuit(led, game);
+  if (farbe === 'T') return 'Trumpf ist ausgespielt – du musst Trumpf zugeben.';
+  const truempfe = { muck: 'Ober und Unter', wenz: 'Unter', geier: 'Ober' }[game];
+  return `${SUIT_NAME[farbe]} ist ausgespielt – du musst ${SUIT_NAME[farbe]} zugeben (${truempfe} sind Trumpf, nicht ${SUIT_NAME[farbe]}).`;
 }
 
 // Strichliste wie am Stammtisch: je fünf Striche ein Bündel.
@@ -1622,7 +1815,8 @@ function renderStand(view, viewer) {
     pair.append(el('span', 'stand-zahl', String(view.scores[t])));
     pair.append(el('div', `stand-namen${t === myTeam ? ' wir' : ''}`, pairNames(t, view.names)));
     pair.append(tally(view.scores[t]));
-    const b = el('div', 'stand-bobbl', 'Bobbl: ');
+    const b = el('div', 'stand-bobbl');
+    b.append(begriff('Bobbl', 'bobbl'), ': ');
     if (view.bobblLost[t] === 0) b.append('–');
     // Bis 8 Bobbl als Kugeln, darüber eine Kugel mit Anzahl (sonst liest man 12 Kugeln + „13“ als 25).
     if (view.bobblLost[t] <= 8) {
@@ -1632,7 +1826,8 @@ function renderStand(view, viewer) {
     }
     pair.append(b);
     if (r.haenger) {
-      const h = el('div', 'stand-bobbl', `Hänger: ${view.haengerLost[t] || '–'}`);
+      const h = el('div', 'stand-bobbl');
+      h.append(begriff('Hänger', 'haenger'), `: ${view.haengerLost[t] || '–'}`);
       if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl)`);
       pair.append(h);
     }
@@ -1721,6 +1916,10 @@ function renderResult(view, viewer) {
         : ' – die Gegner haben mehr als 30 Augen';
     }
     else if (res.points[d] === 60) why = ' – 60 Augen reichen nicht';
+    else {
+      const reicht60 = res.kontraStufe > 0 || (res.pflicht && r.pflicht.gleichstand === 'spieler');
+      why = ` – nötig ${reicht60 ? 'waren 60' : 'waren 61'} Augen`;
+    }
   } else if (res.level === 0 && res.points[d] === 60) {
     why = res.kontraStufe ? ' – nach Kontra reichen 60 Augen' : ' – beim Muss-Spiel reichen 60 Augen';
   }
@@ -1728,13 +1927,17 @@ function renderResult(view, viewer) {
   box.append(el('p', '', `${pairNames(d, names)} spielten ${res.pflicht ? 'Pflicht-' : ''}${declName}: ${ausgang}${why}.`));
   const order = neutral ? [0, 1] : [myTeam, 1 - myTeam];
   for (const t of order) {
-    box.append(el('p', 'abrechnung-paar', `${pairNames(t, names)}: ${res.points[t]} Augen, ${res.tricks[t]} ${res.tricks[t] === 1 ? 'Stich' : 'Stiche'}`));
+    const zeile = el('p', 'abrechnung-paar', `${pairNames(t, names)}: ${res.points[t]} `);
+    zeile.append(begriff('Augen', 'augen'), `, ${res.tricks[t]} ${res.tricks[t] === 1 ? 'Stich' : 'Stiche'}`);
+    box.append(zeile);
   }
 
   const table = el('table', 'abrechnung-zeilen');
-  const row = (a, b, cls) => {
+  const row = (a, b, cls, schluessel) => {
     const tr = el('tr', cls);
-    tr.append(el('td', '', a), el('td', '', b));
+    const zelle = el('td', '', schluessel ? undefined : a);
+    if (schluessel) zelle.append(begriff(a, schluessel));
+    tr.append(zelle, el('td', '', b));
     table.append(tr);
   };
   // Reihenfolge wie gerechnet: Wert aus der Tabelle × Einwurf × Kontra
@@ -1749,12 +1952,22 @@ function renderResult(view, viewer) {
     const wer = res.winner === d ? '' : 'Gegner: ';
     row(`${wer}Wert ${announceName(res.game, res.wertAngesagt)}${erreicht}`, String(res.basis));
   }
-  if (res.einwurfMult > 1) row('nach Einwurf', `× ${res.einwurfMult}`);
+  if (res.einwurfMult > 1) row('verdoppelt nach Einwurf', `× ${res.einwurfMult}`, '', 'einwurf');
   if (res.kontraStufe) {
-    row(KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', '), `× ${2 ** res.kontraStufe}`);
+    row(KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', '), `× ${2 ** res.kontraStufe}`, '', 'kontra');
   }
   row(`für ${pairNames(res.winner, names)}`, String(res.value), 'summe');
   box.append(table);
+  // Wie weit ist es noch bis zum Bobbl? Eine knappe Zeile, nur solange keiner voll ist.
+  if (!res.bobblEnded) {
+    const vorn = view.scores[0] >= view.scores[1] ? 0 : 1;
+    const rest = r.bobbl - view.scores[vorn];
+    if (view.scores[vorn] > 0) {
+      const zeile = el('p', 'abrechnung-paar', `${pairNames(vorn, names)} fehlen noch ${rest} bis zum `);
+      zeile.append(begriff('Bobbl', 'bobbl'), '.');
+      box.append(zeile);
+    }
+  }
   renderResultEnd(box, res, names, wasHidden);
 }
 
@@ -1882,7 +2095,9 @@ function loadOptions() {
     if (typeof o.ton === 'boolean') state.opt.ton = o.ton;
     if (Number.isInteger(o.laut) && o.laut >= 0 && o.laut <= 200) state.opt.laut = o.laut;
     if (typeof o.fraenkisch === 'boolean') state.opt.fraenkisch = o.fraenkisch;
+    if (typeof o.chat === 'boolean') state.opt.chat = o.chat;
   }
+  $('opt-chat').checked = state.opt.chat;
   $('opt-eck').checked = state.opt.eck;
   $('opt-trumpf').checked = state.opt.trumpf;
   $('opt-ton').checked = state.opt.ton;
@@ -1975,18 +2190,38 @@ function init() {
   // Startseite
   $('start-neu').addEventListener('click', () => {
     if (!confirmLeave()) return;
-    leaveGame(false);
-    writeRulesForm(state.rules);
-    showScreen('regeln');
+    frageName(() => {
+      leaveGame(false);
+      writeRulesForm(state.rules);
+      showScreen('regeln');
+    });
   });
+  $('start-schnell').addEventListener('click', () => {
+    if (!confirmLeave()) return;
+    frageName(schnellLosspielen);
+  });
+  $('name-ok').addEventListener('click', nameUebernehmen);
+  $('name-zurueck').addEventListener('click', () => $('name-dialog').close());
+  $('name-eingabe').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      nameUebernehmen();
+    }
+  });
+  const gemerkt = cleanName(storeGet(NAME_KEY));
+  if (gemerkt) {
+    state.names[0] = gemerkt;
+    $('gast-name').value = gemerkt;
+  }
   $('start-beitreten').addEventListener('click', () => {
     // Ein noch wartender Gast darf auf seine Seite zurück; alles andere wird beendet.
     const waitingGuest = state.mode === 'guest' && state.guest && !state.guestView;
-    if (!waitingGuest) {
-      if (!confirmLeave()) return;
+    if (waitingGuest) return showScreen('beitreten');
+    if (!confirmLeave()) return;
+    frageName(() => {
       leaveGame(false);
-    }
-    showScreen('beitreten');
+      showScreen('beitreten');
+    });
   });
   $('start-hilfe').addEventListener('click', () => showScreen('hilfe'));
   $('start-fortsetzen').addEventListener('click', partieFortsetzen);
@@ -2093,6 +2328,26 @@ function init() {
     rerender();
   });
   fuelleSpruchMenue();
+  begriffeAufbauen();
+  $('opt-chat').addEventListener('change', () => {
+    state.opt.chat = $('opt-chat').checked;
+    storeSet(OPT_KEY, state.opt);
+    chatAnzeigen();
+    rerender();
+  });
+  $('chat-senden').addEventListener('click', chatSenden);
+  $('chat-eingabe').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chatSenden();
+    }
+  });
+  $('spruch-menue').addEventListener('toggle', () => {
+    if ($('spruch-menue').open) {
+      $('spruch-knopf').classList.remove('ungelesen');
+      chatAnzeigen();
+    }
+  });
   $('opt-laut').addEventListener('input', () => Klang.setVolume(Number($('opt-laut').value) / 100));
   $('opt-laut').addEventListener('change', () => {
     state.opt.laut = Number($('opt-laut').value);

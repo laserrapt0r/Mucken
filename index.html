@@ -41,6 +41,7 @@
       <button type="button" id="start-tisch" class="brett brett-gross" hidden>Zurück an den Tisch</button>
       <button type="button" id="start-fortsetzen" class="brett brett-gross" hidden>Partie fortsetzen</button>
       <button type="button" id="start-neu" class="brett brett-gross">Neues Spiel</button>
+      <button type="button" id="start-schnell" class="brett">Schnell losspielen</button>
       <button type="button" id="start-beitreten" class="brett">Einem Spiel beitreten</button>
       <button type="button" id="start-hilfe" class="brett">Spielregeln &amp; Hilfe</button>
     </div>
@@ -146,10 +147,10 @@
                 <option value="angesagt">wie angesagt</option>
               </select>
             </label>
-            <label class="zeile">Ein Bobbl ist voll bei
+            <label class="zeile"><span>Ein <span data-begriff="bobbl">Bobbl</span> ist voll bei</span>
               <select id="bobbl"><option value="21">21 Punkten</option><option value="31">31 Punkten</option></select>
             </label>
-            <label class="haken"><input type="checkbox" id="haenger-on"><span>Mit Hänger: wer zuerst zwei Bobbl gewinnt</span></label>
+            <label class="haken"><input type="checkbox" id="haenger-on"><span>Mit <span data-begriff="haenger">Hänger</span>: wer zuerst zwei Bobbl gewinnt</span></label>
             <label class="zeile">Um Geld
               <select id="geld-art"><option value="aus">nein</option><option value="bobbl">pro Bobbl</option><option value="haenger">pro Hänger</option></select>
               <input type="number" id="geld-cent" class="geld-cent" min="1" max="10000" step="1" inputmode="numeric" aria-label="Betrag in Cent"> Cent
@@ -180,7 +181,7 @@
               <label class="haken"><input type="checkbox" id="pflicht-einpunkt"><span>zählt nur 1 Punkt (mal Kontra)</span></label>
               <p class="kreide-klein" id="muss-hinweis">Muss-Spiel: 60 Augen reichen, die Gegner sind schon mit 30 schneiderfrei.</p>
             </div>
-            <label class="haken" id="doppelt-zeile"><input type="checkbox" id="einwurf-doppelt"><span>Jeder Einwurf verdoppelt das nächste Spiel</span></label>
+            <label class="haken" id="doppelt-zeile"><input type="checkbox" id="einwurf-doppelt"><span>Jeder <span data-begriff="einwurf">Einwurf</span> verdoppelt das nächste Spiel</span></label>
           </fieldset>
         </div>
       </div>
@@ -325,8 +326,17 @@
         <button type="button" id="zeige-verlauf" class="brett brett-mini" aria-expanded="false" aria-controls="log">Verlauf</button>
         <button type="button" id="zeige-plaetze" class="brett brett-mini" hidden>Mitspieler</button>
         <details class="anzeige spruch-menue" id="spruch-menue">
-          <summary class="brett brett-mini">Spruch</summary>
-          <div class="anzeige-inhalt spruch-liste" id="spruch-liste" aria-label="Sprüche am Tisch"></div>
+          <summary class="brett brett-mini" id="spruch-knopf">Sagen</summary>
+          <div class="anzeige-inhalt sagen-inhalt">
+            <div class="chat-teil" id="chat-teil" hidden>
+              <ol class="chat-verlauf" id="chat-verlauf" aria-live="polite" aria-label="Chat"></ol>
+              <div class="chat-zeile">
+                <input id="chat-eingabe" maxlength="140" autocomplete="off" enterkeyhint="send" aria-label="Nachricht an den Tisch" placeholder="Nachricht an den Tisch">
+                <button type="button" id="chat-senden" class="brett brett-mini">Senden</button>
+              </div>
+            </div>
+            <div class="spruch-liste" id="spruch-liste" aria-label="Sprüche am Tisch"></div>
+          </div>
         </details>
         <details class="anzeige">
           <summary class="brett brett-mini">Anzeige</summary>
@@ -334,6 +344,7 @@
             <label class="werkzeug-haken"><input type="checkbox" id="opt-eck"> Eckzeichen als Lesehilfe (A, 10, K, O, U, 9)</label>
             <label class="werkzeug-haken"><input type="checkbox" id="opt-trumpf"> Trümpfe golden markieren</label>
             <label class="werkzeug-haken"><input type="checkbox" id="opt-fraenkisch"> Fränkisch reden</label>
+            <label class="werkzeug-haken"><input type="checkbox" id="opt-chat"> Chat und Sprüche der Mitspieler zeigen</label>
             <label class="werkzeug-haken"><input type="checkbox" id="opt-ton"> Klänge</label>
             <label class="werkzeug-laut">Lautstärke <input type="range" id="opt-laut" min="0" max="200" step="10"></label>
           </div>
@@ -350,6 +361,20 @@
   </main>
 
   <!-- ================= SICHTSCHUTZ (ein Gerät, mehrere Menschen) ================= -->
+  <dialog id="name-dialog" class="name-dialog" aria-labelledby="name-titel">
+    <h2 id="name-titel" class="tafel-titel">Wie heißt du?</h2>
+    <label class="name-feld">Dein Name am Tisch
+      <input id="name-eingabe" maxlength="20" autocomplete="nickname" spellcheck="false" enterkeyhint="go">
+    </label>
+    <p class="kreide-klein">Der Name wird nur in diesem Browser gemerkt.</p>
+    <div class="name-knoepfe">
+      <button type="button" id="name-zurueck" class="brett brett-klein">Zurück</button>
+      <button type="button" id="name-ok" class="brett">Weiter</button>
+    </div>
+  </dialog>
+
+  <div id="begriff-tipp" class="begriff-tipp" role="status" hidden></div>
+
   <div id="qr-ansicht" class="cover qr-ansicht" role="dialog" aria-modal="true" aria-labelledby="qr-titel" hidden>
     <div class="cover-box">
       <p id="qr-titel"></p>

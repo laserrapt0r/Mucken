@@ -76,6 +76,19 @@ export function cleanName(name) {
   return out.trim();
 }
 
+// Chat-Zeile: ohne Steuer- und Richtungszeichen, Leerraum zusammengefasst, höchstens 140 Zeichen.
+export const MAX_CHAT = 140;
+export function cleanChat(text) {
+  if (typeof text !== 'string') return '';
+  const t = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  let out = '';
+  for (const ch of t) {
+    if (out.length + ch.length > MAX_CHAT) break;
+    out += ch;
+  }
+  return out.trim();
+}
+
 // Einladungen werden als Link verschickt (…/#einladung=CODE); Eingabefelder nehmen Link oder Code.
 export const LINK_KEY = 'einladung';
 export function codeFromInput(text) {

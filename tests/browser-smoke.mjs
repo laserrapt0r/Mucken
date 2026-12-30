@@ -124,11 +124,19 @@ async function fits(page) {
   });
 }
 
+// Namensdialog beim Spielstart ausfüllen.
+async function nameDialog(page, name) {
+  await page.waitForSelector('#name-dialog[open]');
+  await page.fill('#name-eingabe', name);
+  await domClick(page.locator('#name-ok'));
+}
+
 // Startseite → Hausregeln → Tisch besetzen.
 async function toSeating(page) {
   await page.goto(URL_APP);
   await page.waitForSelector('#screen-start:not([hidden])');
   await domClick(page.locator('#start-neu'));
+  await nameDialog(page, 'Wirtin');
   await page.waitForSelector('#screen-regeln:not([hidden])');
   await domClick(page.locator('#regeln-weiter'));
   await page.waitForSelector('#screen-besetzen:not([hidden])');
@@ -157,6 +165,8 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await shot(page, `${size.name}-1-start`);
 
   await domClick(page.locator('#start-neu'));
+  check(await visible(page, '#name-dialog[open]'), `[${size.name}] Namensdialog erscheint beim Spielstart`);
+  await nameDialog(page, '  Kunni ');
   await page.waitForSelector('#screen-regeln:not([hidden])');
   check(await visible(page, '#screen-regeln'), `[${size.name}] „Neues Spiel“ beginnt mit den Hausregeln`);
   // Vorlage mit Geier wählen, Geier-Wert ändern
@@ -204,6 +214,12 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
     check(/für .+\d|nicht gewertet/.test(text), `[${size.name}] Abrechnung vorhanden: „${text.trim().slice(0, 70)}…“`);
     check(await imagesOk(page), `[${size.name}] Tisch: Kartenbilder geladen`);
     await shot(page, `${size.name}-6-abrechnung`);
+    // Begriffe: Erklärung nur auf Antippen, nächstes Tippen schließt sie.
+    check(!(await visible(page, '#begriff-tipp')), `[${size.name}] Keine Erklärung ohne Antippen`);
+    await domClick(page.locator('#result .begriff'));
+    check(await visible(page, '#begriff-tipp'), `[${size.name}] Begriff erklärt sich beim Antippen`);
+    await domClick(page.locator('#result h2'));
+    check(!(await visible(page, '#begriff-tipp')), `[${size.name}] Erklärung schließt beim nächsten Tippen`);
     await domClick(page.locator('#naechste-runde'));
     if (saidKontra) {
       check(/Kontra/.test(text), `[${size.name}] Abrechnung zeigt das gegebene Kontra`);
@@ -255,6 +271,17 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await domClick(page.locator('#reiter-quellen'));
   check(await visible(page, '#hilfe-quellen') && !(await visible(page, '#hilfe-grund')), `[${size.name}] Hilfe-Reiter wechseln das Kapitel`);
   await shot(page, `${size.name}-7-hilfe`);
+  // Schnell losspielen: Name bestätigen, sofort am Tisch gegen drei Bots.
+  await page.goto(URL_APP);
+  await page.waitForSelector('#screen-start:not([hidden])');
+  page.once('dialog', (d) => d.accept()); // gespeicherte Partie verlassen
+  await domClick(page.locator('#start-schnell'));
+  await page.waitForSelector('#name-dialog[open]');
+  check(await page.inputValue('#name-eingabe') === 'Kunni', `[${size.name}] Namensdialog merkt sich den Namen`);
+  await domClick(page.locator('#name-ok'));
+  await page.waitForSelector('#screen-tisch:not([hidden])');
+  check(await page.textContent('#platz-0 .deckel-name') === 'Kunni', `[${size.name}] Schnell losspielen setzt sich mit eigenem Namen an den Tisch`);
+  check(!(await visible(page, '#chat-teil')), `[${size.name}] Kein Chat an einem Gerät`);
   await ctx.close();
 }
 
@@ -319,6 +346,24 @@ async function connectPair() {
   await guest.waitForSelector('#platz-0 .sprechblase.spruch', { timeout: 5000 })
     .then(() => check(true, 'Gast sieht den eigenen Spruch nach dem Rückweg'))
     .catch(() => check(false, 'Gast sieht den eigenen Spruch nicht'));
+  // Chat: freier Text, nur als Text angezeigt, gesäubert.
+  await domClick(guest.locator('#spruch-menue summary'));
+  check(await visible(guest, '#chat-teil'), 'Gast hat einen Chat');
+  await guest.fill('#chat-eingabe', 'Servus <b>Wirt</b>\u202e!');
+  await domClick(guest.locator('#chat-senden'));
+  await host.waitForFunction(() => /Servus <b>Wirt<\/b> !/.test(document.querySelector('#chat-verlauf').textContent), null, { timeout: 5000 })
+    .then(() => check(true, 'Gastgeber bekommt die Chat-Zeile als reinen Text'))
+    .catch(() => check(false, 'Chat-Zeile kommt beim Gastgeber nicht an'));
+  check(await host.locator('#chat-verlauf b').count() === 1, 'Chat erzeugt kein HTML aus dem Text');
+  check(await host.evaluate(() => document.querySelector('#spruch-knopf').classList.contains('ungelesen')), 'Ungelesene Nachricht wird am Knopf markiert');
+  await domClick(host.locator('#spruch-menue summary'));
+  await host.fill('#chat-eingabe', 'Griaß di');
+  await host.press('#chat-eingabe', 'Enter');
+  await guest.waitForFunction(() => /Griaß di/.test(document.querySelector('#chat-verlauf').textContent), null, { timeout: 5000 })
+    .then(() => check(true, 'Gast bekommt die Chat-Zeile des Gastgebers'))
+    .catch(() => check(false, 'Chat-Zeile des Gastgebers kommt nicht an'));
+  await domClick(host.locator('#spruch-menue summary'));
+  await domClick(guest.locator('#spruch-menue summary'));
   const playing = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
   check(playing[0], 'Gastgeber sieht die Abrechnung der Mehrgeräte-Runde');
   check(playing[1], 'Gast sieht die Abrechnung der Mehrgeräte-Runde');

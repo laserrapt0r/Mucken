@@ -36,3 +36,43 @@ jobs:
           APP_ROOT: ${{ github.workspace }}
           NODE_PATH: /tmp/pw/node_modules
         run: cp tests/browser-smoke.mjs /tmp/pw/ && node /tmp/pw/browser-smoke.mjs
+
+  # Veröffentlicht die Seite erst, wenn beide Prüfungen grün sind. Greift nur, wenn unter
+  # Settings → Pages als Quelle „GitHub Actions“ gewählt ist; sonst bleibt es bei
+  # „Deploy from a branch“, und dieser Schritt überspringt sich selbst.
+  pages:
+    name: Veröffentlichen
+    needs: [engine, browser]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Pages-Quelle prüfen
+        id: quelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          art=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || echo unbekannt)
+          echo "Pages-Quelle: $art"
+          echo "art=$art" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.quelle.outputs.art == 'workflow'
+      - name: Nur die Seite zusammenstellen
+        if: steps.quelle.outputs.art == 'workflow'
+        run: |
+          mkdir -p _site
+          cp -r index.html manifest.webmanifest sw.js css js img fonts LICENSE THIRD-PARTY-NOTICES.md _site/
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.quelle.outputs.art == 'workflow'
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
+        id: deploy
+        if: steps.quelle.outputs.art == 'workflow'
