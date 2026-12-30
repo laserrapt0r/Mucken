@@ -9,6 +9,8 @@ import { apply, refresh } from './ui-spiellauf.js';
 import { SPRUCH_ABSTAND, chatErlaubt, sprichAmTisch, spruchErlaubt, zeigeChat, zeigeSpruch } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus } from './ui-tisch.js';
 import { leaveGame, wachHalten } from './app.js';
+import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
+import { statistikAnzeigen } from './ui-statistik.js';
 
 // ---------- Tisch besetzen ----------
 
@@ -434,6 +436,11 @@ export function drawGuestView() {
   if (queue.length) state.guestTimer = setTimeout(drawGuestView, GAST_ABSTAND);
   state.guestDrawn = performance.now();
   if (state.guestView?.phase === 'fertig' && view.phase !== 'fertig') resetAni(); // neue Runde
+  // Statistik des Gastes: nur beim Wechsel nach „fertig“, Zuschauer (Platz null) zählen nicht.
+  if (state.guestView && state.guestView.phase !== 'fertig' && view.phase === 'fertig') {
+    rundeVermerken(view, zaehlenderPlatz('guest', null, view.seat));
+    statistikAnzeigen();
+  }
   state.guestView = view;
   try {
     if (!state.tableShown) {
