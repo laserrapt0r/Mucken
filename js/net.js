@@ -41,9 +41,18 @@ export function gleicherSchluessel(a, b) {
 }
 
 // DTLS-Fingerabdruck einer Verbindungsbeschreibung („sha-256 AB:CD:…“) oder null.
+// Nur eindeutig: Stehen mehrere Zeilen mit verschiedenen Werten oder eine andere Hash-Art als sha-256
+// darin, ist die Beschreibung verdächtig (ein vorgeschobener fremder Abdruck) – dann gibt es keinen.
 export function fingerabdruck(sdp) {
-  const m = /^a=fingerprint:([A-Za-z0-9-]{1,16}) ([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){15,63})\s*$/m.exec(String(sdp ?? ''));
-  return m ? `${m[1].toLowerCase()} ${m[2].toUpperCase()}` : null;
+  const text = String(sdp ?? '');
+  const zeilen = text.match(/^a=fingerprint:.*$/gm) ?? [];
+  const werte = new Set();
+  for (const z of zeilen) {
+    const m = /^a=fingerprint:([A-Za-z0-9-]{1,16}) ([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){15,63})\s*$/.exec(z);
+    if (!m || m[1].toLowerCase() !== 'sha-256') return null;
+    werte.add(`sha-256 ${m[2].toUpperCase()}`);
+  }
+  return werte.size === 1 ? [...werte][0] : null;
 }
 
 // Erlaubte STUN-Adressen: nur stun:/stuns: mit Rechnername und Port, nichts anderes.
@@ -123,10 +132,18 @@ async function entpacken(bytes) {
 }
 
 // Name eines Gastes aus dem Antwortcode: ohne Steuerzeichen, höchstens 20 Zeichen (UTF-16 wie checkView).
+// Unsichtbare und steuernde Zeichen (Steuer-, Format- und Richtungszeichen, Tag-Zeichen) sowie
+// Stapel aus mehr als drei kombinierenden Zeichen („Zalgo“) fallen weg.
+const STEUERZEICHEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/gu;
+const ZU_VIELE_ZEICHEN_DARAUF = /(\p{M}{3})\p{M}+/gu;
+export function reinerText(text, ersatz = '') {
+  return String(text).replace(STEUERZEICHEN, ersatz).replace(ZU_VIELE_ZEICHEN_DARAUF, '$1');
+}
+
 export function cleanName(name) {
   if (typeof name !== 'string') return '';
   let out = '';
-  for (const ch of name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim()) {
+  for (const ch of reinerText(name).trim()) {
     if (out.length + ch.length > 20) break;
     out += ch;
   }
@@ -137,7 +154,7 @@ export function cleanName(name) {
 export const MAX_CHAT = 140;
 export function cleanChat(text) {
   if (typeof text !== 'string') return '';
-  const t = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = reinerText(text, ' ').replace(/\s+/g, ' ').trim();
   let out = '';
   for (const ch of t) {
     if (out.length + ch.length > MAX_CHAT) break;

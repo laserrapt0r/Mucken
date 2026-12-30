@@ -178,7 +178,10 @@ export function einladungAusAdresse() {
     setStatus('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.');
     return;
   }
-  if (state.guest) leaveGame(false);
+  if (state.guest) {
+    if (!gastOhneVerbindung && !confirmLeave()) return;
+    leaveGame(false);
+  }
   $('offer-code').value = hash.slice(LINK_KEY.length + 2);
   $('beitritt-antwort').hidden = true;
   setText('guest-status', 'Einladung übernommen. Namen eintragen (freiwillig) und „Antwortcode erzeugen“ drücken.');

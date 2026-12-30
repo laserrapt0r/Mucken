@@ -4,6 +4,7 @@ import { SPRUECHE, spruchText } from './sprache.js';
 import { $, SWEEP_DELAY_MS, button, el, state } from './ui-basis.js';
 import { humanCount } from './ui-spiellauf.js';
 import { rerender } from './app.js';
+import { freigegeben } from './ui-besetzen.js';
 
 // ---------- Sprüche am Tisch ----------
 // Nur feste Sprüche aus sprache.js; über das Netz geht allein die Kennung.
@@ -36,7 +37,8 @@ export function zeigeSpruch(seat, id, text = null) {
 export function anGaeste(msg) {
   if (state.mode !== 'host' || !state.host) return;
   for (let s = 1; s <= MAX_PLATZ; s++) {
-    if ((s >= ERSTER_ZUSCHAUER || state.seatTypes[s] === 'remote') && state.host.isOpen(s)) state.host.send(s, msg);
+    const offen = s >= ERSTER_ZUSCHAUER ? state.host.isOpen(s) : state.seatTypes[s] === 'remote' && freigegeben(s);
+    if (offen) state.host.send(s, msg); // ungeprüfte Geräte (Schlüssel noch offen) hören nicht mit
   }
 }
 

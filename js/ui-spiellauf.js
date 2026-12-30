@@ -239,6 +239,7 @@ export function partieFortsetzen() {
       if (state.hostTypes[i] === 'remote') {
         state.hostTypes[i] = 'bot';
         state.substituted.add(i);
+        state.ohneSchluessel.add(i); // die Schlüssel sind mit dem Neuladen verloren: Rückfrage beim Wiedereinstieg
       }
     }
     if (state.substituted.size) {

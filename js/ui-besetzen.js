@@ -1,6 +1,6 @@
 // Tisch besetzen, Einladungen, Zuschauer und Beitreten über das Netz. Alle Texte über textContent (kein innerHTML).
 import { Game, checkView } from './engine.js';
-import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, SCHLUESSEL_MUSTER, STUN_MUSTER, cleanChat, gleicherSchluessel, neuerSchluessel, nurLokal, turnEintrag } from './net.js';
+import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, SCHLUESSEL_MUSTER, STUN_MUSTER, cleanChat, reinerText, gleicherSchluessel, neuerSchluessel, nurLokal, turnEintrag } from './net.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
 import { SPRUECHE } from './sprache.js';
@@ -271,6 +271,10 @@ export function freierZuschauerPlatz() {
   for (let s = ERSTER_ZUSCHAUER; s <= MAX_PLATZ; s++) {
     if (!state.zuschauer[s] && !state.host?.isPending(s) && !state.host?.isOpen(s)) return s;
   }
+  // Alle belegt: eine noch unbeantwortete Zuschauer-Einladung wird ersetzt (etwa wenn der Link verloren ging).
+  for (let s = ERSTER_ZUSCHAUER; s <= MAX_PLATZ; s++) {
+    if (!state.zuschauer[s] && state.host?.isPending(s)) return s;
+  }
   return null;
 }
 
@@ -335,7 +339,7 @@ export function onHostStatus(seat, status) {
   }
   if (status === 'verbunden') {
     // Während einer Partie kommt auf einen schon vergebenen Platz nur, wer dessen Schlüssel hat.
-    if (state.game && state.schluessel[seat]) pruefungStarten(seat);
+    if (state.game && (state.schluessel[seat] || state.ohneSchluessel.has(seat))) pruefungStarten(seat);
     else {
       schluesselGeben(seat);
       platzFreigeben(seat);
@@ -354,6 +358,7 @@ export function onHostStatus(seat, status) {
 const PRUEF_MS = 5000; // so lange wartet der Gastgeber auf das „hallo“ des Gastes
 
 function schluesselGeben(seat) {
+  state.ohneSchluessel.delete(seat);
   state.schluessel[seat] = neuerSchluessel();
   state.host?.send(seat, { type: 'platz', schluessel: state.schluessel[seat] });
 }
@@ -472,6 +477,7 @@ export function netzAufraeumen() {
   for (const t of state.ungeprueft.values()) clearTimeout(t);
   state.ungeprueft.clear();
   state.schluessel = {};
+  state.ohneSchluessel.clear();
 }
 
 export function onHostMessage(seat, msg) {
@@ -539,6 +545,9 @@ export async function guestAnswer() {
   setText('guest-status', '');
   setText('guest-error', '');
   if (state.game || (state.host?.size ?? 0) > 0) return setText('guest-error', 'Erst die eigene Partie bzw. die offenen Einladungen beenden.');
+  if (state.antwortBusy) return; // Doppelklick: erst die laufende Antwort fertig erzeugen
+  state.antwortBusy = true;
+  $('guest-answer').disabled = true;
   try {
     state.guest?.close();
     state.guest = new Guest({ iceServers: stunServers('stun-gast'), turnServers: turnServers('turn-gast'), onMessage: onGuestMessage, onStatus: onGuestStatus });
@@ -555,6 +564,9 @@ export async function guestAnswer() {
     wachHalten();
   } catch (e) {
     setText('guest-error', e.message);
+  } finally {
+    state.antwortBusy = false;
+    $('guest-answer').disabled = false;
   }
 }
 
@@ -630,6 +642,9 @@ export function onGuestMessage(msg) {
     let view;
     try {
       view = checkView(msg.view); // Host-Nachricht vor der Anzeige prüfen
+      // Freie Texte des Gastgebers (Namen, Verlauf) ohne unsichtbare oder steuernde Zeichen anzeigen.
+      view.names = view.names.map((n) => reinerText(n));
+      for (const h of view.history) h.text = reinerText(h.text);
     } catch (e) {
       setText('guest-error', `Fehlerhafte Nachricht vom Gastgeber verworfen: ${e.message}`);
       return;
@@ -662,6 +677,6 @@ export function onGuestMessage(msg) {
       state.guestFehlerTon = jetzt;
       Klang.play('nein');
     }
-    setStatus(msg.text.slice(0, 200));
+    setStatus(reinerText(msg.text).slice(0, 200));
   }
 }

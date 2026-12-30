@@ -1,7 +1,7 @@
 // Hilfsfunktionen der Verbindung, die ohne Browser laufen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanChat, cleanName, nurMdnsAdressen, schlankeSdp, MAX_CHAT } from '../js/net.js';
+import { cleanChat, cleanName, fingerabdruck, nurMdnsAdressen, schlankeSdp, MAX_CHAT } from '../js/net.js';
 
 test('Chat-Zeile: Steuer- und Richtungszeichen weg, Länge begrenzt', () => {
   assert.equal(cleanChat('  Servus\u0007 <b>Wirt</b>\u202e!  '), 'Servus <b>Wirt</b> !');
@@ -73,7 +73,7 @@ test('Platz-Schlüssel: 128 Bit Zufall, Vergleich nur bei gültiger Form', async
 });
 
 test('DTLS-Fingerabdruck aus der Verbindungsbeschreibung', async () => {
-  const { fingerabdruck } = await import('../js/net.js');
+  // fingerabdruck ist oben eingebunden
   const fp = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0')).join(':');
   assert.equal(fingerabdruck(`v=0\r\na=fingerprint:sha-256 ${fp}\r\n`), `sha-256 ${fp.toUpperCase()}`);
   assert.equal(fingerabdruck('v=0\r\n'), null);
@@ -107,4 +107,19 @@ test('Einladung: TURN-Adresse wird nie als STUN-Eintrag übernommen', async () =
   const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
   const obj = await fromCode(code({ ...basis, stun: 'turn:relay.example.org:3478', turn: { urls: 'turn:x', username: 'u', credential: 'p' } }), 'offer');
   assert.equal(obj.stun, undefined);
+});
+
+test('Fingerabdruck: nur ein eindeutiger sha-256-Wert zählt', () => {
+  const a = 'a=fingerprint:sha-256 ' + Array(32).fill('AB').join(':');
+  const b = 'a=fingerprint:sha-256 ' + Array(32).fill('CD').join(':');
+  assert.equal(fingerabdruck(`v=0\r\n${a}\r\nm=application\r\n${a}\r\n`), 'sha-256 ' + Array(32).fill('AB').join(':'));
+  assert.equal(fingerabdruck(`v=0\r\n${a}\r\nm=application\r\n${b}\r\n`), null); // vorgeschobener fremder Abdruck
+  assert.equal(fingerabdruck('a=fingerprint:sha-1 ' + Array(20).fill('AB').join(':')), null);
+  assert.equal(fingerabdruck('v=0'), null);
+});
+
+test('Chat und Namen: unsichtbare Zeichen und Zalgo fallen weg', () => {
+  assert.equal(cleanChat('a\u061Cb\u2060c\u{E0041}d'), 'a b c d');
+  assert.equal(cleanChat('e' + '\u0301'.repeat(140)), 'e' + '\u0301'.repeat(3));
+  assert.equal(cleanName('Kl\u2063aus'), 'Klaus');
 });

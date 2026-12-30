@@ -21,7 +21,7 @@ const DATEIEN = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(DATEIEN.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -37,7 +37,9 @@ self.addEventListener('fetch', (event) => {
   // Nur eigene GET-Anfragen; alles andere (es gibt nichts anderes) geht unverändert durch.
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(req)
+    // no-cache: beim Server nachfragen (ETag), damit nach einer Veröffentlichung kein Mischstand
+    // aus HTTP-Zwischenspeicher und neuer Fassung entsteht.
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok && res.type === 'basic') {
           const kopie = res.clone();
