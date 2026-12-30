@@ -44,11 +44,12 @@ export function gleicherSchluessel(a, b) {
 // Nur eindeutig: Stehen mehrere Zeilen mit verschiedenen Werten oder eine andere Hash-Art als sha-256
 // darin, ist die Beschreibung verdächtig (ein vorgeschobener fremder Abdruck) – dann gibt es keinen.
 export function fingerabdruck(sdp) {
-  const text = String(sdp ?? '');
-  const zeilen = text.match(/^a=fingerprint:.*$/gm) ?? [];
+  // Jede Zeile, die irgendwie „fingerprint“ enthält, zählt – auch in anderer Schreibweise oder mit
+  // Leerraum davor (Firefox liest auch „a=FINGERPRINT:“ oder „ a=fingerprint:“) – und muss streng passen.
+  const zeilen = String(sdp ?? '').split(/\r?\n/).filter((z) => /f\s*i\s*n\s*g\s*e\s*r\s*p\s*r\s*i\s*n\s*t/i.test(z));
   const werte = new Set();
   for (const z of zeilen) {
-    const m = /^a=fingerprint:([A-Za-z0-9-]{1,16}) ([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){15,63})\s*$/.exec(z);
+    const m = /^a=fingerprint:([A-Za-z0-9-]{1,16}) ([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){15,63})[ \t]*$/.exec(z);
     if (!m || m[1].toLowerCase() !== 'sha-256') return null;
     werte.add(`sha-256 ${m[2].toUpperCase()}`);
   }
@@ -134,7 +135,9 @@ async function entpacken(bytes) {
 // Name eines Gastes aus dem Antwortcode: ohne Steuerzeichen, höchstens 20 Zeichen (UTF-16 wie checkView).
 // Unsichtbare und steuernde Zeichen (Steuer-, Format- und Richtungszeichen, Tag-Zeichen) sowie
 // Stapel aus mehr als drei kombinierenden Zeichen („Zalgo“) fallen weg.
-const STEUERZEICHEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}]/gu;
+// Ausgenommen sind die Verbinder U+200C/U+200D (Familien-Emoji, persische Schrift); dazu fallen
+// unsichtbar wirkende Füllzeichen (Hangul-Füller, leeres Braille) weg.
+const STEUERZEICHEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\u115F\u1160\u2800\u3164\uFFA0]/gu;
 const ZU_VIELE_ZEICHEN_DARAUF = /(\p{M}{3})\p{M}+/gu;
 export function reinerText(text, ersatz = '') {
   return String(text).replace(STEUERZEICHEN, ersatz).replace(ZU_VIELE_ZEICHEN_DARAUF, '$1');

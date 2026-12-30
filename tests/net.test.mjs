@@ -123,3 +123,17 @@ test('Chat und Namen: unsichtbare Zeichen und Zalgo fallen weg', () => {
   assert.equal(cleanChat('e' + '\u0301'.repeat(140)), 'e' + '\u0301'.repeat(3));
   assert.equal(cleanName('Kl\u2063aus'), 'Klaus');
 });
+
+test('Fingerabdruck: abweichende Schreibweisen einer zweiten Zeile machen ihn ungültig', () => {
+  const a = 'a=fingerprint:sha-256 ' + Array(32).fill('AB').join(':');
+  const fremd = Array(32).fill('CD').join(':');
+  for (const z of [`a=FINGERPRINT:sha-256 ${fremd}`, `a=Fingerprint:sha-256 ${fremd}`, ` a=fingerprint:sha-256 ${fremd}`, `a =fingerprint:sha-256 ${fremd}`]) {
+    assert.equal(fingerabdruck(`v=0\r\n${a}\r\nm=application\r\n${z}\r\n`), null, z);
+  }
+});
+
+test('Chat: Emoji-Verbinder bleiben, Leerbuchstaben fallen weg', () => {
+  assert.equal(cleanChat('👨\u200D👩\u200D👧'), '👨\u200D👩\u200D👧');
+  assert.equal(cleanName('\u3164\u3164'), '');
+  assert.equal(cleanName('Ba\u2800bett'), 'Babett');
+});
