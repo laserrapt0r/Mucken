@@ -115,17 +115,22 @@ export function scheduleBot() {
   }, delay);
 }
 
+// Spielstärke aus der Einstellung „Bots spielen“ (nur Gastgeber und Ein-Gerät haben Bots).
+const botStufe = () => ({ stufe: state.opt.bots });
+
 export function botAction(g, seat) {
   if (g.phase === 'ansage') return botAnnounceAction(seat);
+  const o = botStufe();
   const next = g.canDouble(seat);
-  if (g.kontra.frage) return next && botDouble(g, seat, next) ? { type: 'kontra' } : { type: 'gut' };
+  if (g.kontra.frage) return next && botDouble(g, seat, next, o) ? { type: 'kontra' } : { type: 'gut' };
   // Vor der eigenen Karte darf ein Bot Kontra geben, wenn die Hausregel es zulässt.
-  if (next && botDouble(g, seat, next)) return { type: 'kontra' };
-  return { type: 'karte', id: botPlay(g, seat) };
+  if (next && botDouble(g, seat, next, o)) return { type: 'kontra' };
+  return { type: 'karte', id: botPlay(g, seat, o) };
 }
 
 export function botAnnounceAction(seat) {
-  const a = state.game.pflichtWahl === seat ? botPflicht(state.game, seat) : botAnnounce(state.game, seat);
+  const o = botStufe();
+  const a = state.game.pflichtWahl === seat ? botPflicht(state.game, seat, o) : botAnnounce(state.game, seat, o);
   return { type: 'ansage', game: a ? a.game : null, level: a ? a.level ?? 0 : 0 };
 }
 

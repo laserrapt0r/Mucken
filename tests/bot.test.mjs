@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_RULES, Game, parseCard, trickWinner } from '../js/engine.js';
-import { botAnnounce, botDouble, botPflicht, botPlay } from '../js/bot.js';
+import { BOT_STUFEN, botAnnounce, botDouble, botPflicht, botPlay } from '../js/bot.js';
+import { vergleich } from './bot-staerke.mjs';
 
 const c = (id) => parseCard(id);
 
@@ -54,7 +55,7 @@ function blind(g, seat, f) {
   try { return f(); } finally { g.hands = echt; }
 }
 
-test('Bots spielen ganze Runden nur mit eigenem Wissen, immer legal und schnell', () => {
+for (const stufe of BOT_STUFEN) test(`Bots (${stufe}) spielen ganze Runden nur mit eigenem Wissen, immer legal und schnell`, () => {
   const configs = [
     rules(),
     rules({ games: { ...DEFAULT_RULES.games, geier: { ...DEFAULT_RULES.games.geier, enabled: true } }, order: ['geier', 'wenz', 'muck'] }),
@@ -66,21 +67,22 @@ test('Bots spielen ganze Runden nur mit eigenem Wissen, immer legal und schnell'
   for (const cfg of configs) {
     for (let seed = 1; seed <= 60; seed++) {
       const g = new Game(cfg, ['A', 'B', 'C', 'D'], { dealer: seed % 4, rng: seeded(seed * 4099) });
+      const o = { stufe, zufall: seeded(seed * 31) };
       let guard = 0;
       while (g.phase !== 'fertig' && guard++ < 500) {
         const seat = g.turnSeat;
         if (g.phase === 'ansage') {
-          const a = blind(g, seat, () => (g.pflichtWahl === seat ? botPflicht(g, seat) : botAnnounce(g, seat)));
+          const a = blind(g, seat, () => (g.pflichtWahl === seat ? botPflicht(g, seat, o) : botAnnounce(g, seat, o)));
           if (a) assert.ok(cfg.games[a.game].enabled && [0, 1, 2].includes(a.level));
           g.announce(seat, a ? a.game : null, a ? a.level : 0); // wirft bei ungültiger Ansage
           continue;
         }
         const next = g.canDouble(seat);
-        if (next && blind(g, seat, () => botDouble(g, seat, next))) { g.double(seat); continue; }
+        if (next && blind(g, seat, () => botDouble(g, seat, next, o))) { g.double(seat); continue; }
         if (g.kontra.frage) { g.kontraGut(seat); continue; }
         const legal = g.legal(seat);
         const t0 = performance.now();
-        const id = blind(g, seat, () => botPlay(g, seat));
+        const id = blind(g, seat, () => botPlay(g, seat, o));
         zeiten.push(performance.now() - t0);
         assert.ok(legal.includes(id), `${id} ist nicht legal (${legal})`);
         g.play(seat, id);
@@ -90,8 +92,10 @@ test('Bots spielen ganze Runden nur mit eigenem Wissen, immer legal und schnell'
   }
   zeiten.sort((a, b) => a - b);
   const mittel = zeiten.reduce((s, x) => s + x, 0) / zeiten.length;
-  assert.ok(mittel < 1, `Bot-Zug im Mittel ${mittel.toFixed(3)} ms`);
-  assert.ok(zeiten[Math.floor(zeiten.length * 0.99)] < 5, 'auch langsame Züge bleiben unter 5 ms');
+  // Der Stammtisch-Bot rechnet das Endspiel durch; auch das bleibt weit unter einer spürbaren Pause.
+  assert.ok(mittel < 3, `Bot-Zug im Mittel ${mittel.toFixed(3)} ms`);
+  const p99 = zeiten[Math.floor(zeiten.length * 0.99)];
+  assert.ok(p99 < 25, `auch langsame Züge bleiben unter 25 ms (99 %: ${p99.toFixed(1)} ms)`);
 });
 
 // ---- Ansage ----
@@ -209,4 +213,34 @@ test('Re: Ansager mit sehr starker Hand antwortet, schwacher nicht', () => {
   assert.equal(botDouble(g, 0, 2), true);
   g.hands[0] = ['SU', 'HU', 'H9', 'HK', 'G9', 'SK'].map(c);
   assert.equal(botDouble(g, 0, 2), false);
+});
+
+// ---- Spielstärke ----
+
+test('Stammtisch schmiert, wenn der Gegner hinten nachweislich keinen Trumpf mehr hat', () => {
+  // Platz 3 hat auf Trumpf eine Schelle gelegt: trumpffrei. Der Partner (0) liegt mit der Eichel-Sau vorn,
+  // Platz 2 hat kein Eichel mehr und darf frei zugeben.
+  const lage = () => spielStand({
+    ansager: 0, hands: [[], [], ['G10', 'S9', 'GK', 'HK', 'G9'], []],
+    stiche: [[[0, 'GO'], [1, 'HU'], [2, 'H9'], [3, 'SK']]],
+    trick: [[0, 'EA'], [1, 'E9']],
+  });
+  assert.equal(botPlay(lage(), 2), 'G10');
+});
+
+test('Gemütlich bleibt mit festem Zufall reproduzierbar', () => {
+  const lage = () => spielStand({ ansager: 0, leader: 1, hands: [[], ['GA', 'G9', 'S10', 'SK', 'H9', 'E9'], [], []] });
+  const zuege = (seed) => {
+    const z = seeded(seed);
+    return Array.from({ length: 30 }, () => botPlay(lage(), 1, { stufe: 'gemuetlich', zufall: z })).join();
+  };
+  assert.equal(zuege(5), zuege(5));
+});
+
+test('Stärke: Stammtisch schlägt das bisherige Verhalten, das bisherige schlägt Gemütlich', () => {
+  // Kleine Stichprobe mit festen Blättern (vollständige Messung: node tests/bot-staerke.mjs).
+  const st = vergleich('stammtisch', 'bisher', 150);
+  assert.ok(st.punkteJeRunde > 0.15, `Stammtisch gegen bisher: ${st.punkteJeRunde.toFixed(3)} Punkte je Runde`);
+  const gem = vergleich('bisher', 'gemuetlich', 150, { start: 1001 });
+  assert.ok(gem.punkteJeRunde > 0, `bisher gegen Gemütlich: ${gem.punkteJeRunde.toFixed(3)} Punkte je Runde`);
 });

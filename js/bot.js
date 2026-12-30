@@ -2,9 +2,58 @@
 // offen liegende und schon gefallene Karten (game.stiche, game.trick, game.vor), die Ansagen und den
 // Kontra-Stand. Fremde Hände (game.hands anderer Plätze) lesen sie nie.
 import {
-  GAMES, POINTS, TRUMP_ORDER, announceRank, cardId, cardPoints, followSuit, fullDeck, isTrump, levelsOf,
-  parseCard, strength, teamOf, trickWinner,
+  GAMES, POINTS, TRUMP_ORDER, announceRank, cardId, cardPoints, followSuit, fullDeck, isTrump, legalCards, levelsOf,
+  parseCard, strength, tableValue, teamOf, trickWinner,
 } from './engine.js';
+
+// ---- Spielstärke ---------------------------------------------------------------
+// „Stammtisch“ (Vorgabe) spielt so gut, wie es mit dem Wissen am Tisch geht; „Gemütlich“ sagt
+// vorsichtiger an, vergisst gefallene Karten und greift ab und zu daneben – aber immer regelkonform.
+// Alle Bot-Funktionen nehmen als letztes Argument { stufe, zufall } (zufall: Zahl in [0, 1),
+// nur für „Gemütlich“; Vorgabe Math.random). Ohne Angabe spielt der Bot „Stammtisch“.
+export const BOT_STUFEN = ['gemuetlich', 'stammtisch'];
+export const BOT_STUFE_NAME = { gemuetlich: 'Gemütlich', stammtisch: 'Stammtisch' };
+export const BOT_STUFE_VORGABE = 'stammtisch';
+
+// Grenzen für die Ansage. Mit „Muck ab 4 Trümpfen“ sagten die Bots fast jede Hand an und
+// verloren jedes vierte Spiel; die Grenzen halten die Einwurfquote dennoch niedrig.
+// Sagt sonst niemand an (letzter Platz der Runde, noch keine Ansage), reicht eine etwas schwächere Hand.
+const GRENZE = { normal: 0.65, letzter: 0.5, partner: 0.85, schneider: 0.62, schwarz: 0.93 };
+
+const PROFILE = {
+  // Verhalten bis Version 0.3.3, nur noch als Vergleich für die Stärkemessung (tests/bot-staerke.mjs).
+  bisher: {
+    grenze: GRENZE, partnerSchonen: false, schmierWissen: false, endspiel: 0,
+    vergesslich: false, fehler: 0, schmierLust: 1, ansageRauschen: 0, kontraAufschlag: 0,
+  },
+  stammtisch: {
+    // Weil der Stammtisch-Bot das Endspiel durchrechnet, gewinnt er knappere Hände und sagt früher an
+    // (Grenzen per Simulation bestimmt: zwischen 0,5 und 0,6 kaum Unterschied, 0,65 und 0,45 schwächer).
+    grenze: { normal: 0.55, letzter: 0.47, partner: 0.8, schneider: 0.62, schwarz: 0.93 },
+    partnerSchonen: true, // sticht nicht über einen Partner, der den Stich sicher hat
+    schmierWissen: true, // rechnet beim Schmieren mit, wer welche Farbe nicht mehr hat
+    endspiel: 4, // ab vier Karten auf der Hand: zum Wissen passende Verteilungen durchrechnen
+    vergesslich: false, fehler: 0, schmierLust: 1, ansageRauschen: 0, kontraAufschlag: 0,
+  },
+  gemuetlich: {
+    // Vorsichtiger: höhere Grenzen, Schneider seltener, Schwarz nur mit sicherer Hand.
+    grenze: { normal: 0.7, letzter: 0.55, partner: 0.9, schneider: 0.72, schwarz: 0.97 },
+    partnerSchonen: false, schmierWissen: false, endspiel: 0,
+    vergesslich: true, // merkt sich nur den letzten Stich
+    fehler: 0.12, // greift ab und zu zu einer anderen erlaubten Karte
+    schmierLust: 0.5, // denkt nur jedes zweite Mal ans Schmieren
+    ansageRauschen: 0.08, // schätzt seine Hand mal besser, mal schlechter ein
+    kontraAufschlag: 0.05,
+  },
+};
+
+function profilVon(opts) {
+  const p = PROFILE[opts?.stufe] || PROFILE[BOT_STUFE_VORGABE];
+  return { ...p, zufall: opts?.zufall || Math.random };
+}
+
+// Leichte Schwankung (±rauschen), nur bei „Gemütlich“.
+const rauschen = (p) => (p.ansageRauschen ? (p.zufall() - 0.5) * 2 * p.ansageRauschen : 0);
 
 // ---- Handbewertung -----------------------------------------------------------
 
@@ -70,11 +119,6 @@ function chancen(hand, g, vorhand) {
   return { p, pS: Math.min(pS, p), pW: Math.min(pW, pS, p) };
 }
 
-// Grenzen für die Ansage. Mit „Muck ab 4 Trümpfen“ sagten die Bots fast jede Hand an und
-// verloren jedes vierte Spiel; die Grenzen halten die Einwurfquote dennoch niedrig.
-// Sagt sonst niemand an (letzter Platz der Runde, noch keine Ansage), reicht eine etwas schwächere Hand.
-const GRENZE = { normal: 0.65, letzter: 0.5, partner: 0.85, schneider: 0.62, schwarz: 0.93 };
-
 // Erwarteter Wert einer Ansage aus Sicht des Ansagepaars (ohne Einwurf und Kontra).
 function erwartung(r, g, level, ch) {
   const w = r.games[g].werte;
@@ -103,7 +147,9 @@ function kandidaten(game, seat) {
 }
 
 // Ansage nach Güte der Hand: Spiel und Stufe mit dem besten Erwartungswert, sofern die Hand reicht.
-export function botAnnounce(game, seat) {
+export function botAnnounce(game, seat, opts) {
+  const pr = profilVon(opts);
+  const G = pr.grenze;
   const r = game.rules;
   const ann = game.ann;
   const ueber = ann ? announceRank(r, ann.game, ann.level) : -1;
@@ -111,11 +157,12 @@ export function botAnnounce(game, seat) {
   const partnerHaelt = ann && teamOf(ann.seat) === teamOf(seat) && ann.seat !== seat;
   // Hat der Partner schon „weiter“ gesagt, ist von ihm wenig Hilfe zu erwarten.
   const partnerSchwach = game.calls[(seat + 2) % 4] === 'weiter' ? 0.03 : 0;
+  const laune = rauschen(pr);
   const ok = (k) => {
     if (k.rank <= ueber) return false;
-    const normal = !ann && game.ansageTurn === 3 ? GRENZE.letzter : GRENZE.normal;
-    const grenze = k.level === 2 ? GRENZE.schwarz : k.level === 1 ? GRENZE.schneider : normal;
-    return k.p >= Math.max(grenze, partnerHaelt ? GRENZE.partner : 0) + partnerSchwach;
+    const normal = !ann && game.ansageTurn === 3 ? G.letzter : G.normal;
+    const grenze = k.level === 2 ? G.schwarz : k.level === 1 ? G.schneider : normal;
+    return k.p + laune >= Math.max(grenze, partnerHaelt ? G.partner : 0) + partnerSchwach;
   };
   const moeglich = kandidaten(game, seat).filter(ok);
   if (!moeglich.length) return null;
@@ -141,12 +188,13 @@ function schwarzSicher(hand, g) {
 }
 
 // Freies Pflichtspiel: Der Bot muss ansagen und nimmt das Spiel, für das seine Hand am besten passt.
-export function botPflicht(game, seat) {
+export function botPflicht(game, seat, opts) {
+  const G = profilVon(opts).grenze;
   const liste = kandidaten(game, seat);
   const normal = liste.filter((k) => k.level === 0).sort((a, b) => b.ev - a.ev);
   const best = normal[0];
   const schneider = liste.find((k) => k.game === best.game && k.level === 1);
-  if (schneider && schneider.p >= GRENZE.schneider && schneider.ev > best.ev) return { game: best.game, level: 1 };
+  if (schneider && schneider.p >= G.schneider && schneider.ev > best.ev) return { game: best.game, level: 1 };
   return { game: best.game, level: 0 };
 }
 
@@ -154,12 +202,13 @@ export function botPflicht(game, seat) {
 
 // Was jeder am Tisch weiß: gefallene Karten, welche Farbe (oder Trumpf, 'T') ein Platz nicht mehr hat,
 // wie oft eine Farbe schon angespielt wurde, und welche Karten noch unbekannt in fremden Händen sind.
-function wissen(game, seat) {
+// vergesslich: nur der letzte Stich und der laufende bleiben im Kopf (für „Gemütlich“).
+function wissen(game, seat, vergesslich = false) {
   const g = game.contract.game;
   const gefallen = new Set();
   const frei = [new Set(), new Set(), new Set(), new Set()];
   const angespielt = {};
-  const stiche = game.stiche.map((s) => s.plays);
+  const stiche = (vergesslich ? game.stiche.slice(-1) : game.stiche).map((s) => s.plays);
   if (game.trick.length) {
     const laufend = [...game.trick];
     game.vor.forEach((card, s) => { if (card) laufend.push({ seat: s, card }); });
@@ -202,13 +251,20 @@ function stechKosten(c, g) {
 
 const billigste = (list, f) => list.reduce((a, b) => (f(b) < f(a) ? b : a));
 
-export function botPlay(game, seat) {
+export function botPlay(game, seat, opts) {
+  const p = profilVon(opts);
   const legal = game.legal(seat);
   if (legal.length === 1) return legal[0];
+  // „Gemütlich“: ab und zu eine andere erlaubte Karte, wie sie einem am Tisch halt passiert.
+  if (p.fehler && p.zufall() < p.fehler) return legal[Math.floor(p.zufall() * legal.length)];
   const cards = legal.map(parseCard);
-  const w = wissen(game, seat);
-  if (game.trick.length === 0) return cardId(ausspielen(game, seat, cards, w));
-  return cardId(zugeben(game, seat, cards, w));
+  const w = wissen(game, seat, p.vergesslich);
+  const faustregel = game.trick.length === 0 ? ausspielen(game, seat, cards, w) : zugeben(game, seat, cards, w, p);
+  if (p.endspiel && game.hands[seat].length <= p.endspiel) {
+    const gerechnet = endspiel(game, seat, cards, w, faustregel);
+    if (gerechnet) return cardId(gerechnet);
+  }
+  return cardId(faustregel);
 }
 
 function ausspielen(game, seat, cards, w) {
@@ -279,7 +335,7 @@ function ausspielen(game, seat, cards, w) {
   return best;
 }
 
-function zugeben(game, seat, cards, w) {
+function zugeben(game, seat, cards, w, p) {
   const { g } = w;
   const hand = game.hands[seat];
   const team = teamOf(seat);
@@ -304,15 +360,20 @@ function zugeben(game, seat, cards, w) {
     return ids.size;
   };
 
-  if (teamOf(trickWinner(game.trick, g)) === team && trickWinner(game.trick, g) === partner) {
+  const partnerVorn = trickWinner(game.trick, g) === partner;
+  if (partnerVorn && (p.schmierLust >= 1 || p.zufall() < p.schmierLust)) {
     // Schmieren: Ist der Stich dem eigenen Paar sicher, die Karte mit den meisten Augen dazulegen.
-    const schmier = schmierKarte(game, seat, cards);
+    const schmier = schmierKarte(game, seat, cards, p.schmierWissen ? w : null);
     if (schmier) return schmier;
+    // Hat der Partner den Stich ohnehin sicher, nicht darüber stechen: billig abwerfen.
+    if (p.partnerSchonen && !schwarz) {
+      const billig = billigste(cards, (c) => abwurfKosten(c, hand, g));
+      if (schlaeger(billig) === 0) return billig;
+    }
   }
 
   const mitSchlaeger = cards.map((c) => ({ c, n: schlaeger(c) }));
   const sichere = mitSchlaeger.filter((x) => x.n === 0).map((x) => x.c);
-  const partnerVorn = trickWinner(game.trick, g) === partner;
 
   if (sichere.length) {
     const c = billigste(sichere, (x) => stechKosten(x, g));
@@ -354,19 +415,21 @@ function unbekannteKarten(game, seat) {
 // Sucht eine Schmierkarte: nur wenn der Stich nach dieser Karte für das eigene Paar nicht mehr zu
 // verlieren ist. Später sitzende Spieler, deren Karte schon offen vorgeworfen liegt, zählen mit dieser
 // Karte; für die übrigen wird jede unbekannte Karte angenommen (vorsichtig, ohne Bedienpflicht).
-function schmierKarte(game, seat, cards) {
+// Mit Wissen (w) nur die Karten, die der Platz nach seinen Fehlfarben noch haben kann.
+function schmierKarte(game, seat, cards, w) {
   const g = game.contract.game;
   const team = seat % 2;
   const spaeter = [];
   for (let i = 1; i <= 3 - game.trick.length; i++) spaeter.push((seat + i) % 4);
   const bekannt = spaeter.filter((s) => game.vor[s]).map((s) => ({ seat: s, card: game.vor[s] }));
   const offen = spaeter.filter((s) => !game.vor[s]);
-  const fremd = offen.length ? unbekannteKarten(game, seat) : [];
+  const alle = offen.length && !w ? unbekannteKarten(game, seat) : [];
+  const fremd = (s) => (w ? w.kannHaben(s) : alle);
   const sicher = (c) => {
     const stich = [...game.trick, { seat, card: c }, ...bekannt];
     if (trickWinner(stich, g) % 2 !== team) return false;
     // Reihenfolge der Plätze im Stich spielt für trickWinner keine Rolle, nur wer was gelegt hat.
-    return offen.every((s) => fremd.every((x) => trickWinner([...stich, { seat: s, card: x }], g) % 2 === team));
+    return offen.every((s) => fremd(s).every((x) => trickWinner([...stich, { seat: s, card: x }], g) % 2 === team));
   };
   const kandidaten = cards.filter((c) => POINTS[c.r] > 0 && sicher(c));
   if (!kandidaten.length) return null;
@@ -374,6 +437,192 @@ function schmierKarte(game, seat, cards) {
   const ohneOber = kandidaten.filter((c) => c.r !== 'O');
   const liste = ohneOber.length ? ohneOber : kandidaten;
   return liste.sort((a, b) => POINTS[b.r] - POINTS[a.r] || strength(a, g) - strength(b, g))[0];
+}
+
+// ---- Endspiel: durchrechnen --------------------------------------------------
+// Mit wenigen Karten auf der Hand verteilt der Bot die unbekannten Karten mehrmals zufällig auf die
+// anderen Plätze – passend zu dem, was am Tisch zu sehen war (wer welche Farbe nicht bedienen konnte,
+// wie viele Karten jeder noch hat) – und rechnet jede Verteilung bis zum letzten Stich durch. Er nimmt
+// die Karte, die über alle Verteilungen das beste Ergebnis bringt. Fremde Hände liest er dabei nicht.
+
+// Rechenzeit begrenzen: höchstens 20 Verteilungen; ab rund 10 000 Suchschritten keine weitere
+// (mindestens aber vier), und eine Verteilung, die über 30 000 hinausliefe, zählt nicht mehr.
+// So bleibt ein Zug am PC unter etwa 15 ms, auf dem Handy ohne spürbare Pause.
+const EINST = { WELTEN: 20, MIN: 4, BUDGET: 10000, HART: 30000 };
+let knoten = 0;
+
+// Karten je Platz, nur aus offen Gelegtem abgeleitet (jeder hat anfangs sechs).
+function handGroessen(game) {
+  const n = [6, 6, 6, 6];
+  for (const st of game.stiche) for (const p of st.plays) n[p.seat]--;
+  for (const p of game.trick) n[p.seat]--;
+  game.vor.forEach((c, s) => { if (c) n[s]--; });
+  return n;
+}
+
+// Fester Zufall aus dem Spielstand (xorshift): gleiche Lage, gleiche Rechnung.
+function standZufall(game, seat) {
+  let x = Math.floor(launeVon(game.hands[seat], seat, 7 + game.stiche.length * 4 + game.trick.length) * 2 ** 32) || 1;
+  return () => {
+    x ^= x << 13; x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5; x >>>= 0;
+    return x / 2 ** 32;
+  };
+}
+
+// Eine zufällige Verteilung der unbekannten Karten, die zu den Fehlfarben passt; null, wenn keine gelingt.
+function verteilen(seat, w, groessen, rnd) {
+  const andere = [0, 1, 2, 3].filter((s) => s !== seat);
+  const karten = w.unbekannt.map((c) => ({ c, plaetze: andere.filter((s) => !w.frei[s].has(followSuit(c, w.g))), z: 0 }));
+  for (let versuch = 0; versuch < 12; versuch++) {
+    for (const k of karten) k.z = rnd();
+    // Eng eingeschränkte Karten zuerst verteilen, sonst zufällig.
+    karten.sort((a, b) => a.plaetze.length - b.plaetze.length || a.z - b.z);
+    const platz = groessen.slice();
+    const haende = [[], [], [], []];
+    let ok = true;
+    for (const k of karten) {
+      const frei = k.plaetze.filter((s) => platz[s] > 0);
+      if (!frei.length) { ok = false; break; }
+      let summe = 0;
+      for (const s of frei) summe += platz[s];
+      let r = rnd() * summe;
+      let s = frei[frei.length - 1];
+      for (const f of frei) { r -= platz[f]; if (r < 0) { s = f; break; } }
+      haende[s].push(k.c);
+      platz[s]--;
+    }
+    if (ok) return haende;
+  }
+  return null;
+}
+
+// Bewertung am Ende der Runde aus Sicht eines Paares, wie sie die Abrechnung zählt (ohne Einwurf und Kontra-Faktor).
+function zielFunktion(game, team) {
+  const r = game.rules;
+  const { game: g, level, seat } = game.contract;
+  const d = teamOf(seat);
+  const o = 1 - d;
+  const pflicht = game.contract.pflicht === true;
+  const kontra = game.kontra.stufe > 0 ? r.kontra.uebernimmt : 'aus';
+  const muss = pflicht && r.pflicht.gleichstand === 'spieler';
+  const einPunkt = pflicht && r.pflicht.einPunkt;
+  return (P, T) => {
+    let gewinnt;
+    if (kontra === 'ganz' && level > 0) gewinnt = level === 2 ? T[d] > 0 : P[d] > 30;
+    else if (level === 2) gewinnt = T[o] === 0;
+    else if (level === 1) gewinnt = P[o] <= (muss ? 29 : 30);
+    else if (P[d] === 60) {
+      if (pflicht && r.pflicht.gleichstand === 'ungewertet') return 0;
+      gewinnt = muss || kontra !== 'aus';
+    } else gewinnt = P[d] > 60;
+    const sieger = gewinnt ? d : o;
+    const verlierer = 1 - sieger;
+    let erreicht = 0;
+    if (r.schwarz.enabled && T[verlierer] === 0) erreicht = 2;
+    else if (r.schneider.enabled && P[verlierer] <= (muss && sieger === d ? 29 : 30)) erreicht = 1;
+    const angesagt = sieger === d ? level : (r.verloren === 'angesagt' ? level : 0);
+    const wert = einPunkt ? 1 : tableValue(r, g, angesagt, Math.max(erreicht, angesagt));
+    // Kleiner Zuschlag für Augen, damit bei gleichem Ausgang die Karte mit mehr Augen gewinnt.
+    return (sieger === team ? wert : -wert) + (P[team] - P[1 - team]) / 1000;
+  };
+}
+
+// Vollständige Suche (Alpha-Beta) über eine Verteilung: Wert aus Sicht von „team“.
+function durchrechnen(lage, g, team, ziel, alpha, beta) {
+  if (++knoten > EINST.HART) return 0; // Rechenzeit aufgebraucht: diese Verteilung zählt nicht
+  const { haende, stich, vor, P, T } = lage;
+  if (stich.length === 4) {
+    const sieger = trickWinner(stich, g);
+    const t = teamOf(sieger);
+    const augen = cardPoints(stich.map((x) => x.card));
+    P[t] += augen;
+    T[t]++;
+    let wert;
+    if (haende.every((h) => h.length === 0)) wert = ziel(P, T);
+    else {
+      const alt = lage.stich;
+      const fuehrteAlt = lage.fuehrt;
+      lage.stich = [];
+      lage.fuehrt = sieger;
+      wert = durchrechnen(lage, g, team, ziel, alpha, beta);
+      lage.stich = alt;
+      lage.fuehrt = fuehrteAlt;
+    }
+    P[t] -= augen;
+    T[t]--;
+    return wert;
+  }
+  const s = (lage.fuehrt + stich.length) % 4;
+  const max = teamOf(s) === team;
+  let best = max ? -Infinity : Infinity;
+  if (vor[s]) {
+    const c = vor[s];
+    vor[s] = null;
+    stich.push({ seat: s, card: c });
+    best = durchrechnen(lage, g, team, ziel, alpha, beta);
+    stich.pop();
+    vor[s] = c;
+    return best;
+  }
+  const hand = haende[s];
+  const moeglich = legalCards(hand, stich.length ? stich[0].card : null, g);
+  for (const c of moeglich) {
+    const i = hand.indexOf(c);
+    hand.splice(i, 1);
+    stich.push({ seat: s, card: c });
+    const v = durchrechnen(lage, g, team, ziel, alpha, beta);
+    stich.pop();
+    hand.splice(i, 0, c);
+    if (max) {
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+    } else {
+      if (v < best) best = v;
+      if (best < beta) beta = best;
+    }
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+
+function endspiel(game, seat, cards, w, faustregel) {
+  const g = w.g;
+  const team = teamOf(seat);
+  const groessen = handGroessen(game);
+  const rnd = standZufall(game, seat);
+  const ziel = zielFunktion(game, team);
+  const summe = new Array(cards.length).fill(0);
+  let welten = 0;
+  knoten = 0;
+  for (let i = 0; i < EINST.WELTEN && (welten < EINST.MIN || knoten < EINST.BUDGET); i++) {
+    const haende = verteilen(seat, w, groessen, rnd);
+    if (!haende) break;
+    haende[seat] = game.hands[seat].slice();
+    const werte = cards.map((c) => {
+      const hand = haende[seat];
+      const eigen = hand.find((x) => cardId(x) === cardId(c));
+      const lage = {
+        haende: haende.map((h) => (h === hand ? hand.filter((x) => x !== eigen) : h.slice())),
+        stich: [...game.trick, { seat, card: c }],
+        vor: game.vor.slice(),
+        fuehrt: game.leader,
+        P: game.points.slice(),
+        T: game.tricks.slice(),
+      };
+      return durchrechnen(lage, g, team, ziel, -Infinity, Infinity);
+    });
+    if (knoten > EINST.HART) break;
+    werte.forEach((v, k) => { summe[k] += v; });
+    welten++;
+  }
+  if (welten < 4) return null;
+  // Die Faustregel-Karte behält den Vorzug, wenn sie im Schnitt gleich gut ist.
+  const iF = cards.findIndex((c) => cardId(c) === cardId(faustregel));
+  let iB = iF;
+  for (let k = 0; k < cards.length; k++) if (summe[k] > summe[iB] + 1e-9) iB = k;
+  return cards[iB];
 }
 
 // ---- Kontra, Re, Hirsch, Supra -------------------------------------------------
@@ -394,7 +643,8 @@ function launeVon(hand, seat, stufe) {
 // Kontra/Hirsch (Gegner) und Re/Supra (Ansagepaar) mit deutlich überdurchschnittlicher Hand.
 // Berücksichtigt: eigene Gewinnchance im angesagten Spiel, ob man hinter dem Ansager sitzt (dann
 // spielt man nach ihm), ob die eigene Ansage überboten wurde, und eine kleine feste Laune.
-export function botDouble(game, seat, next) {
+export function botDouble(game, seat, next, opts) {
+  const pr = profilVon(opts);
   const g = game.contract.game;
   const hand = game.hands[seat];
   const ansager = game.contract.seat;
@@ -410,6 +660,6 @@ export function botDouble(game, seat, next) {
     // Re (2) und Supra (4): Ansager selbst braucht mehr als für die Ansage, sein Partner eine gute Hand.
     grenze = seat === ansager ? (next === 2 ? 0.86 : 0.93) : (next === 2 ? 0.75 : 0.88);
   }
-  grenze += (launeVon(hand, seat, next) - 0.5) * 0.08;
+  grenze += (launeVon(hand, seat, next) - 0.5) * 0.08 + pr.kontraAufschlag;
   return p >= grenze;
 }

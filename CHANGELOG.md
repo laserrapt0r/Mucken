@@ -6,12 +6,15 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 
 ### Neu
 - **Statistik** als Reiter in der Hilfe: Runden gewonnen und verloren, selbst angesagte Spiele je Spielart, Schneider und Schwarz, Kontra & Co., Bobbl, Hänger und bei „um Geld“ der Saldo des eigenen Paares. Gezählt wird jede Runde genau einmal und nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast); am gemeinsamen Gerät und als Zuschauer nicht. Die Werte bleiben auf dem Gerät und lassen sich zurücksetzen.
+- **Spielstärke der Bots** unter „Tisch besetzen“ wählbar, gespeichert wie die Anzeige-Einstellungen; bei Partien über mehrere Geräte gilt die Wahl des Gastgebers.
+  - **Wie am Stammtisch** (Vorgabe): rechnet ab vier Karten auf der Hand die möglichen Kartenverteilungen bis zum letzten Stich durch – nur aus dem, was am Tisch zu sehen war (gefallene Karten, wer welche Farbe oder Trumpf nicht mehr hat). Beim Schmieren zählt mit, wer nicht mehr stechen kann; über einen Partner, der den Stich sicher hat, sticht er nicht. Sagt mit knapperen Händen an. In der Simulation (2000 Blätter, jedes doppelt mit vertauschten Plätzen) holt ein Stammtisch-Paar gegen das bisherige Verhalten im Schnitt 0,58 Punkte je Runde mehr und gewinnt 58 % der Runden; Bedenkzeit am PC im Schnitt unter 1 ms, höchstens rund 20 ms.
+  - **Gemütlich, mit Fehlern:** sagt vorsichtiger und launischer an, merkt sich nur den letzten Stich, denkt nicht immer ans Schmieren und greift ab und zu zu einer anderen erlaubten Karte. Gegen das bisherige Verhalten verliert es im Schnitt 0,36 Punkte je Runde.
+- `tests/bot-staerke.mjs` misst die Stufen gegeneinander.
 
 ### Geändert
 - **Dezente Bewegung am Tisch:** Eine gespielte Karte gleitet jetzt von ihrem Platz (aus der eigenen Hand bzw. vom Kartenfächer des Mitspielers) in die Tischmitte, statt plötzlich zu erscheinen. Ein voller Stich bleibt kurz liegen und gleitet dann zum Platz des Gewinners. Das Spieltempo bleibt gleich; bei „Bewegung reduzieren“ im System entfällt beides.
 - Beim Austeilen kommen die Karten ungeordnet in die Hand, so wie sie fallen; erst danach ordnen sie sich sichtbar ein.
 - Der Schriftzug „Mucken“ ist jetzt eine Grafik; die Frakturschrift wird nicht mehr geladen (schnellerer Start).
-
 - **Mundart oberfränkischer:** Statuszeilen und Sprüche klingen jetzt nach Oberfranken statt nach Oberbayern (etwa „gsacht“, „is dra“, „Gout gspielt!“, „Massl ghabt“, „Nu a Ründla“).
 
 ### Behoben
