@@ -37,6 +37,8 @@ export const sag = {
   duSpielstAus: () => t('Du spielst aus.', 'Etz spielst du raus.'),
   duBistDran: () => t('Du bist dran.', 'Etz bist du dra!'),
   nameIstDran: (name) => t(`${name} ist dran.`, `${name} is dra.`),
+  mussRaus: () => t('spielt als Erstes aus', 'muss als erstes raus'),
+  mussRausKurz: () => t('beginnt', 'raus!'),
   nameSpieltAus: (name) => t(`${name} spielt aus.`, `${name} spielt raus.`),
   // Ergebnis
   gewonnen: () => t('Gewonnen!', 'Gwunna!'),

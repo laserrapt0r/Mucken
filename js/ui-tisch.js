@@ -241,6 +241,16 @@ export function renderSeat(view, seat, k, viewer) {
   const zuschauer = view.seat === null && state.mode === 'guest';
   if (!(k === 0 && state.mode === 'local' && humanCount() > 1) && !zuschauer) deckel.append(el('span', 'deckel-zeile', sub));
   if (view.dealer === seat) deckel.append(el('span', 'rolle geber', 'gibt'));
+  // Wer die erste Karte spielt (Vorhand): während der Ansage und bis die erste Karte liegt.
+  const vorDemErstenStich = view.phase === 'ansage'
+    || (view.phase === 'spiel' && view.tricks[0] + view.tricks[1] === 0 && view.trick.length === 0);
+  if (view.vorhand === seat && vorDemErstenStich) {
+    // Auf schmalen Schirmen die Kurzform (CSS wählt), der volle Text bleibt für Bildschirmleser.
+    const schild = el('span', 'rolle geber vorhand');
+    schild.append(el('span', 'lang', sag.mussRaus()), el('span', 'kurz', sag.mussRausKurz()));
+    schild.lastChild.setAttribute('aria-hidden', 'true');
+    deckel.append(schild);
+  }
   // Kontra-Stufen, die dieser Platz gesagt hat (z. B. „Kontra · Hirsch“)
   const kw = view.phase !== 'ansage' ? view.kontra.wer.map((x, i) => (x === seat ? KONTRA_NAME[i + 1] : null)).filter(Boolean) : [];
   const kText = kw.length ? ` · ${kw.join(' · ')}` : '';

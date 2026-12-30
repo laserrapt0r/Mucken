@@ -776,6 +776,12 @@ button:disabled { cursor: default; }
   box-shadow: 0 0.0625rem 0.1875rem rgba(0, 0, 0, 0.5);
 }
 .rolle.geber { background: #d8cfb8; top: -0.45rem; bottom: auto; }
+.rolle.vorhand { background: var(--gold-hell); }
+.rolle.vorhand .kurz { display: none; }
+@media (max-width: 600px), (max-height: 520px) and (orientation: landscape) {
+  .rolle.vorhand .lang { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rolle.vorhand .kurz { display: inline; }
+}
 /* Plätze am linken bzw. rechten Rand: Schild bündig ausrichten, damit es nicht aus dem Tisch ragt. */
 .platz.pos-0 .rolle, .platz.pos-1 .rolle { left: 0; translate: none; }
 .platz.pos-3 .rolle { left: auto; right: 0; translate: none; }

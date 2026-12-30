@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.4.2 – 30.12.2026
+
+### Neu
+- Am Bierdeckel steht jetzt auch, wer als Erstes ausspielt („muss als erstes raus“, auf schmalen Handys kurz „raus!“) – während der Ansage und bis die erste Karte liegt.
+- Die Hilfe erklärt unter „Grundregeln“, was Schneider und Schwarz bedeuten.
+
 ## 0.4.1 – 30.12.2026
 
 ### Behoben
