@@ -226,7 +226,9 @@ export async function startInvite(seat) {
 export async function applyAnswer() {
   if (!state.host) return setText('lobby-error', 'Erst eine Einladung erzeugen.');
   try {
-    const { seat, name } = await state.host.acceptAnswer($('answer-code').value.trim());
+    const { seat, name, nurMdns } = await state.host.acceptAnswer($('answer-code').value.trim());
+    state.nurMdns ??= {};
+    state.nurMdns[seat] = nurMdns;
     // Der Gast nennt seinen Namen selbst; in einer laufenden Partie bleiben die Namen fest.
     if (seat >= ERSTER_ZUSCHAUER) state.zuschauer[seat] = { name: name || 'Zuschauer', verbunden: false };
     else if (name && !partyVisible()) state.names[seat] = name;
@@ -290,6 +292,8 @@ export function tauscheSitze(a, b) {
 }
 
 // Typische Gründe, warum eine Direktverbindung nicht zustande kommt (für Gastgeber und Gast).
+// Haben beide Seiten nur mDNS-Adressen ausgetauscht, ist die wahrscheinlichste Ursache der Router.
+export const MDNS_URSACHE = 'Die Geräte haben nur verdeckte WLAN-Adressen (mDNS) ausgetauscht und sich darüber nicht gefunden. Viele Router lassen das zwischen zwei Geräten nicht durch (Mesh, Gastnetz, „Geräte voneinander abschirmen“). Abhilfe: unten bei „Verbindung klappt nicht?“ auf beiden Seiten denselben STUN-Server eintragen, z. B. stun:stun.l.google.com:19302, und neu einladen. Am Handy die Mucken-Seite bis zum Austeilen möglichst nicht verlassen.';
 export const URSACHEN = 'Häufige Ursachen: nicht im selben WLAN (dann brauchen beide Seiten denselben STUN-Server) · Gäste-WLAN, in dem sich die Geräte nicht sehen · beide im Mobilfunknetz (ohne Relay-Server klappt das oft nicht).';
 
 // Verbindungsstatus eines Gastes. Bricht während einer Partie ein Gast ab, übernimmt ein Bot.
@@ -301,7 +305,7 @@ export function onHostStatus(seat, status) {
     $('einladung').hidden = true;
     setText('lobby-error', status === 'verbunden'
       ? ''
-      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${URSACHEN} Bitte neu einladen.`);
+      : `Die Verbindung zu ${state.names[seat]} ist nicht zustande gekommen. ${state.nurMdns?.[seat] ? MDNS_URSACHE : `${URSACHEN} Bitte neu einladen.`}`);
   }
   if (state.game) {
     if (status === 'getrennt' && state.seatTypes[seat] === 'remote') {
@@ -411,7 +415,7 @@ export function onGuestStatus(status) {
     state.guestLost = true;
     setText('guest-status', state.guestVerbunden
       ? 'Verbindung zum Gastgeber getrennt. Für einen Wiedereinstieg eine neue Einladung erbitten.'
-      : `Die Verbindung ist nicht zustande gekommen. ${URSACHEN} Bitte um eine neue Einladung.`);
+      : `Die Verbindung ist nicht zustande gekommen. ${state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? MDNS_URSACHE.replace('unten bei „Verbindung klappt nicht?“', 'beim Beitreten') : URSACHEN} Bitte um eine neue Einladung.`);
     if (state.guestView) renderTable(state.guestView, state.guestView.seat ?? 0, true);
   }
 }

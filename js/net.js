@@ -141,6 +141,13 @@ export async function nurLokal(code, expectType) {
   }
 }
 
+// Nur verdeckte lokale Adressen (mDNS, „….local“) und keine über STUN? Dann müssen sich die Geräte
+// per Multicast im WLAN finden – das blocken viele Router. Dient nur für einen besseren Hinweis.
+export function nurMdnsAdressen(sdp) {
+  const kandidaten = sdp.split(/\r?\n/).filter((z) => z.startsWith('a=candidate:'));
+  return kandidaten.length > 0 && kandidaten.every((z) => /\.local \d+ typ host/.test(z));
+}
+
 // Verbindungsabbruch erkennen (Channel schließt nicht immer sauber).
 // „disconnected“ kann sich von selbst erholen (Netzaussetzer); erst nach einer Karenzzeit als verloren werten.
 const RECOVER_MS = 15000;
@@ -257,7 +264,7 @@ export class Host {
     } catch {
       throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
     }
-    return { seat: peer.seat, name: obj.name };
+    return { seat: peer.seat, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(peer.pc.localDescription?.sdp ?? '') };
   }
 
   // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
@@ -348,6 +355,7 @@ export class Guest {
 
   async answer(code, name = '') {
     const { sdp, seat, inv } = await fromCode(code, 'offer');
+    this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
     this.pc = new RTCPeerConnection({ iceServers: this.iceServers });
     const pc = this.pc;

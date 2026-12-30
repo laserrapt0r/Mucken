@@ -17,6 +17,7 @@ Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Seman
 - Abrechnung nennt die nötigen Augen und den Abstand zum Bobbl.
 
 ### Geändert
+- Scheitert die Verbindung, weil sich zwei Geräte im WLAN nicht über ihre verdeckten mDNS-Adressen finden, sagt die Meldung das jetzt genau und rät zu einem STUN-Server. Gäste werden gebeten, die Seite bis zum Austeilen offen zu lassen.
 - `js/app.js` in mehrere Module aufgeteilt.
 - GitHub Actions kann die Seite erst nach grünen Tests veröffentlichen (Pages-Quelle „GitHub Actions“).
 

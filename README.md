@@ -61,7 +61,7 @@ GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinde
 
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
-Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Über das Internet braucht es einen STUN-Server. Beide Seiten tragen ihn beim Einladen bzw. Beitreten ein. Der STUN-Server sieht dann die IP-Adressen der Spieler. Ein Relay (TURN) für schwierige Netze ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
+Ohne STUN-Server klappt die Verbindung nur im selben Netz (WLAN, LAN). Dabei tauschen die Browser ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus; manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Dann hilft auch im selben WLAN oft ein STUN-Server. Über das Internet braucht es einen STUN-Server. Beide Seiten tragen ihn beim Einladen bzw. Beitreten ein. Der STUN-Server sieht dann die IP-Adressen der Spieler. Ein Relay (TURN) für schwierige Netze ist nicht vorgesehen, weil dafür ein eigener Server nötig wäre.
 
 ## Sicherheit
 
@@ -110,7 +110,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, Maßkrug, App-Symbole (`img/symbole/`) |
 | `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |
-| `tests/` | Engine-, Bot- und QR-Tests sowie Browser-Test |
+| `tests/` | Engine-, Bot-, Netz- und QR-Tests sowie Browser-Test |
 
 ### Veröffentlichen auf GitHub Pages
 

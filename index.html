@@ -254,9 +254,9 @@
       </div>
 
       <details class="tafel-details" id="stun-details">
-        <summary>Mitspieler außerhalb eures WLANs? (optional)</summary>
+        <summary>Verbindung klappt nicht? Oder Mitspieler außerhalb eures WLANs?</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun" placeholder="leer lassen" autocomplete="off" spellcheck="false"></label>
-        <p class="kreide-klein">Ohne Eintrag klappt die Verbindung nur im selben Netz (z. B. alle im Wirtshaus-WLAN). Ein STUN-Server (Form: stun:server:3478) hilft über das Internet, sieht dabei aber die IP-Adressen der Mitspieler. Beide Seiten müssen denselben Eintrag nutzen.</p>
+        <p class="kreide-klein">Ohne Eintrag klappt die Verbindung nur im selben Netz (z. B. alle im Wirtshaus-WLAN). Manche WLANs lassen aber nicht zu, dass sich zwei Geräte darin finden. Ein STUN-Server (z. B. stun:stun.l.google.com:19302) hilft dann oft, und auch über das Internet; er sieht dabei die IP-Adressen der Mitspieler. Beide Seiten müssen denselben Eintrag nutzen.</p>
       </details>
 
       <p id="lobby-error" class="fehler" role="alert"></p>
@@ -286,7 +286,7 @@
           <button type="button" id="guest-answer" class="kreide-knopf">Antwortcode erzeugen</button>
         </li>
         <li id="beitritt-antwort" hidden>
-          <span>Diesen Antwortcode an den Gastgeber zurückschicken:</span>
+          <span>Diesen Antwortcode an den Gastgeber zurückschicken – und danach zu dieser Seite zurückkehren und sie offen lassen, bis der Tisch erscheint:</span>
           <textarea id="guest-answer-out" readonly rows="3" aria-label="Antwortcode"></textarea>
           <span class="knopfreihe">
             <button type="button" id="guest-copy" class="kreide-knopf">Kopieren</button>
@@ -296,7 +296,7 @@
       </ol>
       <p id="guest-status" class="kreide-status" aria-live="polite"></p>
       <details class="tafel-details">
-        <summary>Verbindung über das Internet (optional)</summary>
+        <summary>Verbindung klappt nicht? Oder über das Internet?</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun-gast" placeholder="leer lassen" autocomplete="off" spellcheck="false"></label>
         <p class="kreide-klein">Nur nötig, wenn der Gastgeber auch einen eingetragen hat. Der Server sieht dabei eure IP-Adressen.</p>
       </details>
@@ -465,7 +465,7 @@
         <li>„Eckzeichen“ druckt eine kleine Lesehilfe (A, 10, K, O, U, 9) in Kreideschrift in die Kartenecken; die Originalkarten haben keine. Ohne sie erkennt man die Karten wie am Wirtshaustisch: Beim <b>Ober</b> sitzt das Farbzeichen oben, beim <b>Unter</b> unten. Der <b>König</b> thront mit Krone. Das <b>Ass</b> zeigt zwei große Farbzeichen und ein Tier, die <b>10</b> trägt oben eine römische X, die <b>9</b> hat neun Farbzeichen.</li>
         <li>„Trümpfe markieren“ umrandet deine Trümpfe golden, sobald das Spiel feststeht.</li>
         <li>Bei der Ansage steht, wie viele Trümpfe du im jeweiligen Spiel hättest. Berührst du einen Ansage-Knopf (oder wählst ihn mit der Tastatur an), leuchten diese Karten in deiner Hand auf.</li>
-        <li>„Spruch“ lässt dich einen Satz an den Tisch rufen; er erscheint als Sprechblase an deinem Platz. Auch die Bots reden ab und zu. Über das Netz gehen nur feste Sprüche aus der Liste, kein freier Text.</li>
+        <li>„Spruch“ (beim Spiel über das Netz „Sagen“) lässt dich einen Satz an den Tisch rufen; er erscheint als Sprechblase an deinem Platz. Auch die Bots reden ab und zu. Über das Netz gibt es dazu einen Chat: nur reiner Text, höchstens 140 Zeichen. Unter „Anzeige“ lassen sich Chat und Sprüche der Mitspieler ausblenden.</li>
         <li>Die Partie wird nach jedem Zug im Browser gespeichert. Schließt du die Seite oder stehst auf, geht es auf der Startseite mit „Partie fortsetzen“ weiter, bis ein neues Spiel beginnt. Als Gastgeber halten danach Bots die Plätze frei; über „Mitspieler“ lädst du die anderen neu ein.</li>
         <li>Tastatur am Tisch: <kbd>1</kbd>–<kbd>6</kbd> spielt die entsprechende Karte der Hand, <kbd>W</kbd> sagt „weiter“ bzw. „gut“, <kbd>K</kbd> gibt Kontra, <kbd>L</kbd> zeigt den letzten Stich, <kbd>V</kbd> den Verlauf, <kbd>S</kbd> öffnet „Sagen“, <kbd>N</kbd> startet die nächste Runde. In Eingabefeldern gelten die Tasten nicht.</li>
         <li>Bildschirmleser sagen jede gespielte Karte und den Stand des Spiels an.</li>
