@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.4.5 – 30.12.2026
+
+### Behoben
+- Fliegende Karten waren manchmal zuerst weiß, weil das Bild erst während des Flugs nachgeladen wurde. Die Kartenbilder bleiben jetzt vorgeladen im Speicher und werden sofort gezeichnet; ist ein Bild beim allerersten Austeilen noch nicht da, fliegt die Karte erst sichtbar los, wenn es geladen ist.
+
 ## 0.4.4 – 30.12.2026
 
 ### Neu

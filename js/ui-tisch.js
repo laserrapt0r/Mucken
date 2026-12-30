@@ -1,6 +1,6 @@
 // Darstellung des Tisches: Plätze, Stich, Ansage, Hand, Abrechnung, Austeilen, Tastenkürzel. Alle Texte über textContent (kein innerHTML).
 import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, spielErlaubt, isTrump, parseCard, sortHand } from './engine.js';
-import { cardFace, cardLabel } from './cards.js';
+import { cardFace, cardLabel, erstGeladenZeigen } from './cards.js';
 import { Klang } from './klang.js';
 import { sag, spruchText } from './sprache.js';
 import { $, SWEEP_DELAY_MS, ani, button, contractName, el, euro, geldStand, pairNames, setText, state } from './ui-basis.js';
@@ -213,6 +213,7 @@ export function flyCard(g, from, to) {
   const b = center(dst);
   const fly = el('div', 'flug-karte');
   fly.append(cardFace(null));
+  erstGeladenZeigen(fly);
   fly.style.left = `${a.x}px`;
   fly.style.top = `${a.y}px`;
   document.body.append(fly);
@@ -426,6 +427,7 @@ export function stichFlug(id, f) {
   const karte = cardFace(id, { eck: state.opt.eck });
   karte.style.setProperty('--w', `${breite}px`);
   node.append(karte);
+  erstGeladenZeigen(node);
   node.style.left = `${b.x}px`;
   node.style.top = `${b.y}px`;
   // In den Tisch-Bildschirm: Wechselt die Ansicht (Hilfe), verschwindet die Kopie mit.

@@ -28,7 +28,8 @@ export function cardFace(id, { eck = false } = {}) {
   img.src = id === null ? BACK_SRC : cardSrc(id);
   img.alt = id === null ? 'verdeckte Karte' : cardLabel(id);
   img.draggable = false;
-  img.decoding = 'async';
+  // Kleine Bilder (300×520), vorab geladen: gleich mit dem ersten Bild zeichnen, nie erst weiß.
+  img.decoding = 'sync';
   wrap.append(img);
   if (id !== null && eck) {
     // oben links und unten rechts (auf dem Kopf), wie bei Karten mit Eckzeichen üblich
@@ -43,13 +44,28 @@ export function cardFace(id, { eck = false } = {}) {
   return wrap;
 }
 
-// Lädt alle Bilder vor, damit beim ersten Austeilen nichts flackert.
+// Lädt alle Bilder vor und entschlüsselt sie, damit beim Austeilen nichts flackert. Die Bilder
+// bleiben hier festgehalten: So wirft der Browser sie nicht wieder aus dem Speicher.
+const vorrat = [];
 export function preloadCards() {
+  if (vorrat.length) return;
   const ids = [];
   for (const s of 'EGHS') for (const r of ['A', '10', 'K', 'O', 'U', '9']) ids.push(s + r);
   for (const src of [...ids.map(cardSrc), BACK_SRC]) {
     const img = new Image();
-    img.decoding = 'async';
     img.src = src;
+    img.decode().catch(() => {});
+    vorrat.push(img);
   }
+}
+
+// Für fliegende Karten: Ist das Bild noch nicht geladen (etwa beim allerersten Austeilen),
+// bleibt die Karte unsichtbar, bis es da ist – statt weiß zu fliegen.
+export function erstGeladenZeigen(node) {
+  const img = node.querySelector('img');
+  if (!img) return;
+  if (img.complete && img.naturalWidth) return;
+  node.style.visibility = 'hidden';
+  const zeigen = () => { node.style.visibility = ''; };
+  img.decode().then(zeigen, () => img.addEventListener('load', zeigen, { once: true }));
 }
