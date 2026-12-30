@@ -7,6 +7,8 @@ import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet,
 import { setMode, substituteDisconnected } from './ui-besetzen.js';
 import { botSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, startGeben } from './ui-tisch.js';
+import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
+import { statistikAnzeigen } from './ui-statistik.js';
 import { leaveGame } from './app.js';
 
 // ---------- Spiellauf ----------
@@ -14,6 +16,7 @@ import { leaveGame } from './app.js';
 // Wendet eine Aktion für einen Sitz an. Gibt eine Fehlermeldung zurück oder null.
 export function apply(seat, action) {
   if (!state.game) return 'Kein Spiel aktiv.';
+  const vorher = state.game.phase;
   try {
     if (action?.type === 'ansage') {
       const game = action.game ?? null;
@@ -35,6 +38,11 @@ export function apply(seat, action) {
     }
   } catch (e) {
     return e.message;
+  }
+  // Statistik: jede Runde genau einmal, beim Wechsel nach „fertig“ (nicht beim Neuzeichnen oder Fortsetzen).
+  if (vorher !== 'fertig' && state.game.phase === 'fertig') {
+    rundeVermerken(state.game.view(null), zaehlenderPlatz(state.mode, state.localTypes, null));
+    statistikAnzeigen();
   }
   refresh();
   return null;

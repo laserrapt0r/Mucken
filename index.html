@@ -410,6 +410,7 @@
           <button type="button" role="tab" id="reiter-truempfe" aria-controls="hilfe-truempfe" aria-selected="false" class="papier-knopf" tabindex="-1">Trümpfe &amp; Stechen</button>
           <button type="button" role="tab" id="reiter-abrechnung" aria-controls="hilfe-abrechnung" aria-selected="false" class="papier-knopf" tabindex="-1">Abrechnung &amp; Anzeige</button>
           <button type="button" role="tab" id="reiter-quellen" aria-controls="hilfe-quellen" aria-selected="false" class="papier-knopf" tabindex="-1">Quellen &amp; Lizenzen</button>
+          <button type="button" role="tab" id="reiter-statistik" aria-controls="hilfe-statistik" aria-selected="false" class="papier-knopf" tabindex="-1">Statistik</button>
         </div>
       </div>
 
@@ -483,6 +484,14 @@
         <li>Regeln: Wikipedia-Artikel „Mucken (Kartenspiel)“ und „Mucken“, Turnierregeln der JU Leupoldsgrün (muckturnier.org), Schafkopf-Regeln auf pagat.com; Details in RECHERCHE.md.</li>
         <li>Entstanden mit Hilfe von KI: Programmcode, Texte und Regelrecherche mit Claude, dem KI-Assistenten von Anthropic.</li>
       </ul>
+      </section>
+
+      <section class="hilfe-teil statistik" id="hilfe-statistik" role="tabpanel" aria-labelledby="reiter-statistik" hidden>
+      <h3>Deine Statistik</h3>
+      <p id="statistik-leer">Noch keine Runde gezählt.</p>
+      <table class="statistik-tabelle"><tbody id="statistik-tabelle"></tbody></table>
+      <p class="statistik-hinweis">Gezählt wird nur auf diesem Gerät und nur, wenn hier genau ein Mensch mitspielt: gegen Bots, als Gastgeber oder als Gast. Sitzen mehrere am selben Gerät oder schaust du zu, zählt die Runde nicht. Die Werte bleiben in diesem Browser und werden nie übertragen.</p>
+      <p><button type="button" id="statistik-loeschen" class="papier-knopf">Statistik zurücksetzen</button></p>
       </section>
       </div>
       <div class="aktionen">

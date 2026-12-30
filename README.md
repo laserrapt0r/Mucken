@@ -29,6 +29,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Texte auf Hochdeutsch oder Fränkisch, dazu feste Sprüche am Tisch als Sprechblasen.
   - Namensdialog beim Spielstart und „Schnell losspielen“ gegen drei Bots.
   - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
+  - Kleine Statistik in der Hilfe (Reiter „Statistik“): Runden, gewonnene eigene Ansagen je Spiel, Schneider/Schwarz, Kontra, Bobbl und Geld. Gezählt wird nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast), nicht beim gemeinsamen Gerät oder als Zuschauer. Sie bleibt im Browser und wird nie übertragen.
 - **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
 - **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots. Mit Chat, bis zu drei Zuschauern und Platztausch vor Spielbeginn.
 - **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
@@ -70,6 +71,7 @@ Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server 
 - Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
 - Chat: nur reiner Text (`textContent`), ohne Steuer- und Richtungszeichen, höchstens 140 Zeichen und gedrosselt. Der Gastgeber prüft und verteilt, Gäste prüfen erneut. Wer ihn nicht sehen will, blendet ihn unter „Anzeige“ aus.
 - Die Seite lässt sich nicht in fremden Rahmen (iframes) spielen.
+- Statistik, Name, Einstellungen und die laufende Partie liegen nur im Speicher des Browsers (localStorage) und werden nie übertragen.
 
 ## Entwicklung
 
@@ -107,6 +109,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/ui-tisch.js` | Darstellung des Tisches, Austeilen, Tastenkürzel |
 | `js/ui-einsteiger.js` | Namensdialog, Schnellstart, Tipps, Begriffe |
 | `js/ui-gespraech.js` | Sprüche und Chat |
+| `js/statistik.js`, `js/ui-statistik.js` | eigene Statistik (Zählung ohne DOM, Anzeige in der Hilfe) |
 | `sw.js`, `manifest.webmanifest` | Offline-Betrieb und Installation als App |
 | `img/` | Kartenscans (WebP), Holzmaserung, App-Symbole (`img/symbole/`) |
 | `fonts/` | „Mucken Fraktur“ (aus UnifrakturMaguntia) und Caveat (als `kreide.woff2`) mit Lizenztexten |

@@ -11,6 +11,7 @@ import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
 import { begriffeAufbauen, frageName, nameUebernehmen, schnellLosspielen, uebungsrunde } from './ui-einsteiger.js';
 import { chatAnzeigen, chatSenden, fuelleSpruchMenue, loescheSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, tastenkuerzel } from './ui-tisch.js';
+import { statistikAnzeigen, statistikEinrichten } from './ui-statistik.js';
 
 // ---------- Verlassen ----------
 
@@ -93,6 +94,7 @@ export function setupHelpTabs() {
       $(t.getAttribute('aria-controls')).hidden = !on;
     }
     document.querySelector('.hilfe-inhalt').scrollTop = 0;
+    if (tab.id === 'reiter-statistik') statistikAnzeigen(); // Stand aus einem anderen Tab übernehmen
     if (focus) tab.focus();
   };
   tabs.forEach((tab, i) => {
@@ -260,6 +262,7 @@ export function init() {
     else showScreen(ziel);
   });
   setupHelpTabs();
+  statistikEinrichten();
 
   // Hausregeln
   for (const id of ['g-muck', 'g-wenz', 'g-geier', 'schneider-on', 'schwarz-on', 'allpass', 'pflicht-gleichstand', 'kontra-on', 'haenger-on', 'geld-art']) {

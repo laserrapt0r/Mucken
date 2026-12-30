@@ -44,6 +44,8 @@ function watchErrors(page, label) {
 }
 
 const visible = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);
+// Gezählte Runden der Statistik in diesem Browser (null = nichts gespeichert).
+const statRunden = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('mucken.statistik.v1') ?? 'null')?.runden ?? null);
 
 // Klick direkt am DOM: Hintergrund-Tabs liefern kein requestAnimationFrame, Playwright-Klicks würden hängen.
 const domClick = (loc) => loc.first().evaluate((el) => el.click());
@@ -218,6 +220,7 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   check(done, `[${size.name}] Ein-Gerät-Runde mit Bots endet mit Abrechnung`);
   if (done) {
     await page.waitForTimeout(2300);
+    check(await statRunden(page) === 1, `[${size.name}] Statistik zählt die erste Runde genau einmal`);
     const text = await page.textContent('#result');
     check(/für .+\d|nicht gewertet/.test(text), `[${size.name}] Abrechnung vorhanden: „${text.trim().slice(0, 70)}…“`);
     check(await imagesOk(page), `[${size.name}] Tisch: Kartenbilder geladen`);
@@ -234,6 +237,7 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
     }
     const done2 = await playUntilResult(page, { sayKontra: handy });
     check(done2, `[${size.name}] Zweite Runde nach „Nächste Runde“ endet ebenfalls`);
+    check(!done2 || await statRunden(page) === 2, `[${size.name}] Statistik zählt die zweite Runde`);
     if (handy) {
       // Bis zur ersten Kontra-Frage weiterspielen (die Bots sagen an, der Mensch ist mal Gegner).
       for (let i = 0; i < 8 && !saidKontra; i++) {
@@ -260,6 +264,7 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   }
   // Partie überlebt das Neuladen der Seite und lässt sich fortsetzen.
   const standVorher = await page.textContent('#stand');
+  const statVorher = await statRunden(page);
   await page.reload();
   await page.waitForSelector('#screen-start:not([hidden])');
   check(await visible(page, '#start-fortsetzen'), `[${size.name}] Startseite bietet „Partie fortsetzen“ an`);
@@ -268,6 +273,7 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await page.waitForTimeout(300);
   check(await page.textContent('#stand') === standVorher, `[${size.name}] Fortgesetzte Partie hat denselben Spielstand`);
   check(await fits(page), `[${size.name}] Fortgesetzter Tisch scrollt nicht`);
+  check(await statRunden(page) === statVorher, `[${size.name}] Fortsetzen zählt keine Runde doppelt (${statVorher})`);
   // Ein Spruch erscheint als Sprechblase am eigenen Platz.
   await domClick(page.locator('#spruch-menue summary'));
   await domClick(page.locator('#spruch-liste button').first());
@@ -281,6 +287,20 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   check(await fits(page), `[${size.name}] Hilfeseite scrollt nicht`);
   await domClick(page.locator('#reiter-quellen'));
   check(await visible(page, '#hilfe-quellen') && !(await visible(page, '#hilfe-grund')), `[${size.name}] Hilfe-Reiter wechseln das Kapitel`);
+  // Statistik im eigenen Reiter, mit Zurücksetzen nach Rückfrage.
+  check(await statRunden(page) === statVorher, `[${size.name}] Neuzeichnen zählt keine Runde`);
+  await domClick(page.locator('#reiter-statistik'));
+  const statText = await page.textContent('#hilfe-statistik');
+  check(new RegExp(`Runden gespielt${statVorher ?? 0}`).test(statText), `[${size.name}] Statistik-Reiter zeigt ${statVorher} Runden`);
+  check(await fits(page), `[${size.name}] Statistik-Reiter scrollt nicht`);
+  await shot(page, `${size.name}-7-statistik`);
+  page.once('dialog', (d) => d.dismiss());
+  await domClick(page.locator('#statistik-loeschen'));
+  check(await statRunden(page) === statVorher, `[${size.name}] Abbrechen behält die Statistik`);
+  page.once('dialog', (d) => d.accept());
+  await domClick(page.locator('#statistik-loeschen'));
+  check(await statRunden(page) === null && await visible(page, '#statistik-leer'), `[${size.name}] Statistik lässt sich zurücksetzen`);
+  await domClick(page.locator('#reiter-quellen'));
   await shot(page, `${size.name}-7-hilfe`);
   // Schnell losspielen: Name bestätigen, sofort am Tisch gegen drei Bots.
   await page.goto(URL_APP);
@@ -482,6 +502,9 @@ async function beitreten(page, link, name) {
   await opa.waitForSelector('#result:not([hidden])', { timeout: 15000 })
     .then(() => check(true, 'Zuschauer sieht die Abrechnung'))
     .catch(() => check(false, 'Zuschauer sieht keine Abrechnung'));
+  await opa.waitForTimeout(500);
+  const [rH, rG, rZ] = await Promise.all([host, gast, opa].map(statRunden));
+  check(rH === 1 && rG === 1 && rZ === null, `Statistik: Gastgeber und Gast zählen die Runde, der Zuschauer nicht (${rH}/${rG}/${rZ})`);
   for (const c of ctxs) await c.close();
 }
 
