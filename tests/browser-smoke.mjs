@@ -280,7 +280,6 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   // Schnell losspielen: Name bestätigen, sofort am Tisch gegen drei Bots.
   await page.goto(URL_APP);
   await page.waitForSelector('#screen-start:not([hidden])');
-  page.once('dialog', (d) => d.accept()); // gespeicherte Partie verlassen
   await domClick(page.locator('#start-schnell'));
   await page.waitForSelector('#name-dialog[open]');
   check(await page.inputValue('#name-eingabe') === 'Kunni', `[${size.name}] Namensdialog merkt sich den Namen`);
@@ -288,6 +287,37 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await page.waitForSelector('#screen-tisch:not([hidden])');
   check(await page.textContent('#platz-0 .deckel-name') === 'Kunni', `[${size.name}] Schnell losspielen setzt sich mit eigenem Namen an den Tisch`);
   check(!(await visible(page, '#chat-teil')), `[${size.name}] Kein Chat an einem Gerät`);
+  check(await page.locator('.tipp').count() === 0, `[${size.name}] Ohne Übungsrunde keine Tipps`);
+  // Übungsrunde aus der Hilfe: Tipps erscheinen, Tastatur spielt Karten, Bildschirmleser hören mit.
+  await domClick(page.locator('#nav-hilfe'));
+  await page.waitForSelector('#screen-hilfe:not([hidden])');
+  page.once('dialog', (d) => d.accept());
+  await domClick(page.locator('#uebungsrunde'));
+  await nameDialog(page, 'Kunni');
+  await page.waitForSelector('#screen-tisch:not([hidden])');
+  await page.waitForSelector('.tipp', { timeout: 20000 })
+    .then(() => check(true, `[${size.name}] Übungsrunde zeigt einen Tipp`))
+    .catch(() => check(false, `[${size.name}] Übungsrunde zeigt keinen Tipp`));
+  let gespielt = false;
+  for (let i = 0; i < 200 && !gespielt; i++) {
+    const erlaubt = await page.evaluate(() => [...document.querySelectorAll('#hand .karte-knopf')].findIndex((b) => b.classList.contains('erlaubt')));
+    if (erlaubt >= 0 && erlaubt < 6) {
+      const vorher = await page.locator('#hand .karte-knopf').count();
+      await page.locator('body').press(String(erlaubt + 1));
+      await page.waitForTimeout(300);
+      gespielt = (await page.locator('#hand .karte-knopf').count()) === vorher - 1;
+      check(gespielt, `[${size.name}] Zifferntaste spielt die Karte`);
+      break;
+    }
+    if (await visible(page, '#ansage:not([hidden]) .brett.weiter')) await page.locator('body').press('w');
+    else if (await visible(page, '#ansage:not([hidden]) .brett')) await domClick(page.locator('#ansage .brett').first());
+    if (await visible(page, '#result:not([hidden])')) await domClick(page.locator('#naechste-runde'));
+    await page.waitForTimeout(150);
+  }
+  check(gespielt, `[${size.name}] Mit der Tastatur gespielt`);
+  await page.waitForFunction(() => document.querySelector('#sr-ansage').textContent.length > 3, null, { timeout: 10000 })
+    .then(() => check(true, `[${size.name}] Bildschirmleser-Ansage der gespielten Karten`))
+    .catch(() => check(false, `[${size.name}] Keine Bildschirmleser-Ansage`));
   await ctx.close();
 }
 

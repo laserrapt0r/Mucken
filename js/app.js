@@ -44,7 +44,7 @@ const state = {
   botTimer: null,
   host: null,
   guest: null,
-  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true },
+  opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false },
   chatLog: [], // letzte Chat-Zeilen { seat, name, text }
   zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
@@ -1003,6 +1003,42 @@ function schnellLosspielen() {
   startLocalGame();
 }
 
+// ---------- Tipps für Einsteiger ----------
+// Nur wenn eingeschaltet (Anzeige → „Tipps für Einsteiger“ oder Übungsrunde): Der Knopf bzw. die
+// Karte, die ein Bot an dieser Stelle wählen würde, bekommt ein kleines „Tipp“-Schild.
+// Gäste haben die Partie nicht vorliegen und bekommen keine Tipps.
+
+function berechneTipp(view) {
+  const g = state.game;
+  if (!state.opt.tipps || state.mode === 'guest' || !g || view.seat === null || state.seatTypes[view.seat] === 'bot') return null;
+  const seat = view.seat;
+  try {
+    if (g.phase === 'ansage' && g.turnSeat === seat) {
+      const a = g.pflichtWahl === seat ? botPflicht(g, seat) : botAnnounce(g, seat);
+      return { art: 'ansage', game: a?.game ?? null, level: a?.level ?? 0 };
+    }
+    if (g.phase !== 'spiel') return null;
+    if (g.kontra.frage && view.kontra.frage?.seat === seat) {
+      const next = g.canDouble(seat);
+      return { art: 'kontra', ja: !!next && botDouble(g, seat, next) };
+    }
+    if (g.turnSeat === seat && !g.kontra.frage) return { art: 'karte', id: botPlay(g, seat) };
+  } catch {
+    // Ein Tipp ist Beiwerk: lieber keiner als ein Fehler am Tisch.
+  }
+  return null;
+}
+
+function uebungsrunde() {
+  if (!confirmLeave()) return;
+  frageName(() => {
+    state.opt.tipps = true;
+    $('opt-tipps').checked = true;
+    storeSet(OPT_KEY, state.opt);
+    schnellLosspielen();
+  });
+}
+
 // ---------- Begriffe zum Antippen ----------
 // Fachwörter sind dezent gepunktet unterstrichen. Erst ein Antippen zeigt eine kurze Erklärung;
 // das nächste Tippen irgendwo schließt sie wieder. Geübte Spieler sehen davon nichts.
@@ -1169,6 +1205,7 @@ function loescheSprueche() {
   state.spruchZuletzt = [-1e9, -1e9, -1e9, -1e9];
   state.spruchStand = null;
   state.chatLog = [];
+  state.srStich = null;
   state.chatZuletzt = null;
   $('spruch-knopf').classList.remove('ungelesen');
 }
@@ -1380,6 +1417,7 @@ function resetAni() {
 const rel = (seat, viewer) => (seat - viewer + 4) % 4;
 
 function renderTable(view, viewer, showHand) {
+  state.tipp = showHand ? berechneTipp(view) : null;
   if (playSounds(view, viewer) === 'neue-runde') startGeben(view, viewer);
   renderStand(view, viewer);
   for (let k = 0; k < 4; k++) renderSeat(view, (viewer + k) % 4, k, viewer);
@@ -1390,6 +1428,44 @@ function renderTable(view, viewer, showHand) {
   renderLog(view);
   renderResult(view, viewer);
   if ($('chat-teil').hidden === chatAktiv()) chatAnzeigen();
+  ansageFuerBildschirmleser(view);
+}
+
+// Bildschirmleser: jede neu gespielte Karte einmal ansagen („Sepp: Herz-Ass“).
+function ansageFuerBildschirmleser(view) {
+  const jetzt = view.trick.map((p) => `${p.seat}${p.id}`);
+  const vorher = state.srStich ?? [];
+  // Neuer Stich: Was im alten fehlte, steckt im letzten Stich.
+  const neu = view.trick.filter((p) => !vorher.includes(`${p.seat}${p.id}`));
+  state.srStich = jetzt;
+  if (!neu.length || neu.length > 2) return; // Erstaufbau oder Sprung: nicht alles vorlesen
+  setText('sr-ansage', neu.map((p) => `${view.names[p.seat]}: ${cardLabel(p.id)}`).join('. '));
+}
+
+// ---------- Tastenkürzel am Tisch ----------
+// Nur am Tisch, nicht in Eingabefeldern, nicht mit Strg/Alt/Meta und nicht bei offenem Dialog.
+function tastenkuerzel(e) {
+  if (state.screen !== 'tisch' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || $('name-dialog').open || !$('cover').hidden || !$('qr-ansicht').hidden) return;
+  const klick = (knopf) => {
+    if (!knopf || knopf.disabled || knopf.closest('[hidden]')) return false;
+    knopf.click();
+    return true;
+  };
+  const taste = e.key.toLowerCase();
+  let ok = false;
+  if (/^[1-6]$/.test(taste)) ok = klick(document.querySelectorAll('#hand .karte-knopf')[Number(taste) - 1]);
+  else if (taste === 'w') ok = klick(document.querySelector('#ansage:not([hidden]) .brett.weiter'));
+  else if (taste === 'k') ok = klick(document.querySelector('#kontra-leiste .kontra-knopf')) || klick([...document.querySelectorAll('#ansage:not([hidden]) .brett:not(.weiter)')].find((b) => /!$/.test(b.textContent)));
+  else if (taste === 'l') ok = klick($('zeige-letzten'));
+  else if (taste === 'v') ok = klick($('zeige-verlauf'));
+  else if (taste === 'n') ok = klick(document.getElementById('naechste-runde'));
+  else if (taste === 's') {
+    $('spruch-menue').open = true;
+    (chatAktiv() && !$('chat-eingabe').closest('[hidden]') ? $('chat-eingabe') : $('spruch-liste').querySelector('button'))?.focus();
+    ok = true;
+  }
+  if (ok) e.preventDefault();
 }
 
 // Klänge aus dem Unterschied zur letzten Ansicht: So klingt es beim Gastgeber, am gemeinsamen
@@ -1723,6 +1799,10 @@ function renderAnsage(view, showHand) {
       if (announceRank(r, g, level) <= curRank) continue;
       const knopf = button('brett', announceName(g, level), () => sendAction({ type: 'ansage', game: g, level }));
       trumpfVorschau(knopf, g);
+      if (state.tipp?.art === 'ansage' && state.tipp.game === g && state.tipp.level === level) {
+        knopf.classList.add('tipp');
+        if (level > 0) higher.open = true;
+      }
       row.append(knopf);
     }
     if (!row.childElementCount) continue;
@@ -1743,7 +1823,9 @@ function renderAnsage(view, showHand) {
   }
   if (muss) return;
   const last = el('div', 'ansage-reihe');
-  last.append(button('brett weiter', 'Weiter', () => sendAction({ type: 'ansage', game: null, level: 0 })));
+  const weiter = button('brett weiter', 'Weiter', () => sendAction({ type: 'ansage', game: null, level: 0 }));
+  if (state.tipp?.art === 'ansage' && state.tipp.game === null) weiter.classList.add('tipp');
+  last.append(weiter);
   box.append(last);
   // Hält ein Gegner die höchste Ansage, kurz sagen, wann Kontra möglich ist: erst wenn die Ansage steht.
   if (r.kontra.enabled && cur && cur.seat % 2 !== view.seat % 2) {
@@ -1770,8 +1852,11 @@ function renderKontraFrage(view, box) {
   const ein = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
   if (k.stufe || ein > 1) box.append(el('p', 'kreide-klein ansage-hinweis', `Das Spiel zählt jetzt ${ein * 2 ** k.stufe}-fach, mit ${KONTRA_NAME[next]} ${ein * 2 ** next}-fach.`));
   const row = el('div', 'ansage-reihe');
-  if (view.kontra.darf) row.append(button('brett', `${KONTRA_NAME[next]}!`, () => sendAction({ type: 'kontra' })));
-  row.append(button('brett weiter', sag.keinKontra(), () => sendAction({ type: 'gut' })));
+  const ja = view.kontra.darf ? button('brett', `${KONTRA_NAME[next]}!`, () => sendAction({ type: 'kontra' })) : null;
+  const nein = button('brett weiter', sag.keinKontra(), () => sendAction({ type: 'gut' }));
+  if (state.tipp?.art === 'kontra') (state.tipp.ja && ja ? ja : nein).classList.add('tipp');
+  if (ja) row.append(ja);
+  row.append(nein);
   box.append(row);
   box.classList.add('im-spiel'); // am unteren Tischrand, damit der Stich sichtbar bleibt
   box.hidden = false;
@@ -1818,6 +1903,7 @@ function renderHand(view, showHand) {
     b.append(cardFace(id, { eck: state.opt.eck }));
     b.setAttribute('aria-label', cardLabel(id) + (ok ? ' – ausspielen' : vor ? ' – vorwerfen' : ''));
     if (ok) b.classList.add('erlaubt');
+    if (ok && state.tipp?.art === 'karte' && state.tipp.id === id) b.classList.add('tipp');
     else if (vor) b.classList.add('vorwurf');
     else if (myTurnPlay || vorLegal.size) b.classList.add('gesperrt');
     if (state.opt.trumpf && game && view.phase !== 'ansage' && isTrump(c, game)) b.classList.add('trumpf');
@@ -2169,8 +2255,10 @@ function loadOptions() {
     if (Number.isInteger(o.laut) && o.laut >= 0 && o.laut <= 200) state.opt.laut = o.laut;
     if (typeof o.fraenkisch === 'boolean') state.opt.fraenkisch = o.fraenkisch;
     if (typeof o.chat === 'boolean') state.opt.chat = o.chat;
+    if (typeof o.tipps === 'boolean') state.opt.tipps = o.tipps;
   }
   $('opt-chat').checked = state.opt.chat;
+  $('opt-tipps').checked = state.opt.tipps;
   $('opt-eck').checked = state.opt.eck;
   $('opt-trumpf').checked = state.opt.trumpf;
   $('opt-ton').checked = state.opt.ton;
@@ -2406,6 +2494,13 @@ function init() {
   });
   fuelleSpruchMenue();
   begriffeAufbauen();
+  document.addEventListener('keydown', tastenkuerzel);
+  $('opt-tipps').addEventListener('change', () => {
+    state.opt.tipps = $('opt-tipps').checked;
+    storeSet(OPT_KEY, state.opt);
+    rerender();
+  });
+  $('uebungsrunde').addEventListener('click', uebungsrunde);
   $('opt-chat').addEventListener('change', () => {
     state.opt.chat = $('opt-chat').checked;
     storeSet(OPT_KEY, state.opt);
