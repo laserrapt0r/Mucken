@@ -18,10 +18,19 @@ class_name = "Einladung"
 name = "ZAEHLER"
 class_name = "Zaehler"
 
+[[durable_objects.bindings]]
+name = "TISCH"
+class_name = "Tisch"
+
 # Im kostenlosen Tarif gibt es nur SQLite-Durable-Objects
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Einladung", "Zaehler"]
+
+# Ein Link für alle: ein Tisch mit Wartebereich und Gastgeberwechsel
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Tisch"]
 
 # Geheimnisse (nicht hier eintragen, sondern mit „wrangler secret put“):
 #   TURN_KEY_ID     – Kennung des TURN-Schlüssels (Cloudflare Dashboard → Realtime → TURN)

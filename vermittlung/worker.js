@@ -173,15 +173,20 @@ export default {
     if (!herkunft) return antwort(403, { fehler: 'herkunft' }, origin);
 
     try {
-      const m = url.pathname.match(/^\/v1\/e\/([^/]+)(\/einloesen|\/antwort|\/warten)?$/);
-      if (!m || !ID_MUSTER.test(m[1])) return antwort(404, { fehler: 'unbekannt' }, herkunft);
+      const m = url.pathname.match(/^\/v1\/(e|t)\/([^/]+)(?:\/(einloesen|antwort|warten|klopfen|angebot|abholen|nachfolge|uebernehmen|uebergeben))?$/);
+      if (!m || !ID_MUSTER.test(m[2])) return antwort(404, { fehler: 'unbekannt' }, herkunft);
+      const tisch = m[1] === 't';
+      const pfad = m[3] ?? '';
+      if (tisch ? ['einloesen'].includes(pfad) : !['', 'einloesen', 'antwort', 'warten'].includes(pfad)) return antwort(404, { fehler: 'unbekannt' }, herkunft);
       if (Number(request.headers.get('content-length') ?? 0) > MAX_RUMPF) return antwort(413, { fehler: 'gross' }, herkunft);
-      const art = request.method === 'PUT' ? 'einladung' : m[2] === '/warten' ? 'warten' : 'lesen';
+      const art = request.method === 'PUT' ? 'einladung' : pfad === 'warten' || pfad === 'abholen' ? 'warten' : 'lesen';
       if (await grenzeErreicht(env, request, art)) return antwort(429, { fehler: 'grenze' }, herkunft);
       const rumpf = request.method === 'GET' ? null : await request.text();
       if (rumpf !== null && rumpf.length > MAX_RUMPF) return antwort(413, { fehler: 'gross' }, herkunft);
-      const stub = env.EINLADUNG.get(env.EINLADUNG.idFromName(m[1]));
-      const r = await stub.fetch(new Request(`https://intern/${(m[2] ?? '').slice(1) || 'e'}`, { method: request.method, body: rumpf }));
+      const ns = tisch ? env.TISCH : env.EINLADUNG;
+      const stub = ns.get(ns.idFromName(m[2]));
+      const kopf = tisch ? { 'x-verwaist-s': String(env.VERWAIST_S ?? ''), 'x-staffel-s': String(env.STAFFEL_S ?? '') } : {};
+      const r = await stub.fetch(new Request(`https://intern/${pfad || (tisch ? 't' : 'e')}`, { method: request.method, body: rumpf, headers: kopf }));
       if (r.status === 204) return antwort(204, null, herkunft);
       const daten = await r.json();
       // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen).
@@ -329,6 +334,310 @@ export class Zaehler {
   }
 
   async alarm() {
+    await this.state.storage.deleteAll();
+  }
+}
+
+// ---------- Tisch: ein Link für alle ----------
+// Ein Tisch hat einen Gastgeber (nachgewiesen über sein Geheimnis, gespeichert nur als Hash) und
+// beliebig viele Gäste, die mit demselben Link anklopfen. Ablauf je Gast: klopfen → der Gastgeber holt
+// das Klopfen mit „warten“ ab → legt für genau diesen Gast ein Angebot ab → der Gast holt es mit
+// „abholen“ → legt seine Antwort ab → der Gastgeber holt sie mit „warten“. Danach ist der Eintrag erledigt.
+// Inhalte (Name, Angebot, Antwort) sind wie bei der Einladung im Browser verschlüsselt.
+//
+// Das Warten des Gastgebers ist zugleich sein Herzschlag. Bleibt er aus, gilt der Tisch als verwaist:
+// Dann darf ein vom Gastgeber benannter Nachfolger (Token, hier nur als Hash) den Tisch übernehmen –
+// der erste in der Rangfolge sofort, jeder weitere STAFFEL später. Genau einer gewinnt (Epoche).
+//
+//   PUT    /v1/t/:id              { geheim, info?, turn? }          Tisch öffnen oder auffrischen
+//   GET    /v1/t/:id                                                → { info, epoche, verwaist }
+//   POST   /v1/t/:id/klopfen      { gast?, anfrage }                → { gast, epoche, verwaist, iceServers? }
+//   POST   /v1/t/:id/warten       { geheim }                        → { epoche, ereignisse: [...] } (bis 20 s)
+//   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt }
+//   POST   /v1/t/:id/abholen      { gast }                          → { angebot } | { abgelehnt } | { warte } (bis 20 s)
+//   POST   /v1/t/:id/antwort      { gast, antwort }
+//   POST   /v1/t/:id/nachfolge    { geheim, liste: [sha256(token)…] }
+//   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, iceServers? }
+//   POST   /v1/t/:id/uebergeben   { geheim }                        Gastgeber geht, Nachfolger darf sofort
+//   DELETE /v1/t/:id              { geheim }                        Tisch auflösen
+
+const TISCH_LEBEN_MS = 30 * 60 * 1000; // so lange lebt ein Tisch ohne Lebenszeichen des Gastgebers
+const GAST_MS = 120 * 1000; // so lange darf ein Klopfen bis zur Antwort dauern
+const MAX_OFFEN = 30; // gleichzeitig laufende Beitritte je Tisch
+const KLOPFEN_PRO_STUNDE = 600;
+const TURN_JE_TISCH_TAG = 250;
+const TURN_JE_GAST = 3;
+const MAX_INFO = 2000; // Zeichen für verschlüsselten Namen bzw. Tischinfo
+const MAX_NACHFOLGE = 3;
+const VERWAIST_S = 45; // ohne Herzschlag so lange, bis der erste Nachfolger übernehmen darf
+const STAFFEL_S = 10; // Abstand zwischen den Rängen der Nachfolger
+const AUFRAEUMEN_MS = 5 * 60 * 1000;
+const HASH_MUSTER = /^[0-9a-f]{64}$/;
+
+async function sha256Hex(text) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const zufallHex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const infoOk = (s) => nutzlastOk(s) && s.length <= MAX_INFO;
+
+export class Tisch {
+  constructor(state) {
+    this.state = state;
+    this.hostWarten = new Set(); // offene Warte-Anfragen des Gastgebers
+    this.gastWarten = new Map(); // gast -> Set offener Abhol-Anfragen
+  }
+
+  wecken(gast, grund) {
+    for (const w of this.gastWarten.get(gast) ?? []) w(grund);
+  }
+
+  alleWecken(grundHost, grundGast) {
+    for (const w of this.hostWarten) w(grundHost);
+    for (const g of [...this.gastWarten.keys()]) this.wecken(g, grundGast);
+  }
+
+  warteAuf(menge, ms) {
+    return new Promise((resolve) => {
+      const fertig = (grund) => { clearTimeout(t); menge.delete(fertig); resolve(grund); };
+      const t = setTimeout(() => fertig('zeit'), ms);
+      menge.add(fertig);
+    });
+  }
+
+  // Abgelaufene Beitritte entfernen (im Kopf und im Speicher).
+  async aufraeumen(t, jetzt) {
+    const alt = Object.entries(t.gaeste).filter(([, z]) => jetzt - z > GAST_MS).map(([g]) => g);
+    for (const g of alt) {
+      delete t.gaeste[g];
+      this.wecken(g, 'weg');
+    }
+    if (alt.length) await this.state.storage.delete(alt.map((g) => `g:${g}`));
+  }
+
+  turnFrei(t, jetzt) {
+    const tag = Math.floor(jetzt / 86400000);
+    if (t.turnTag?.a !== tag) t.turnTag = { a: tag, n: 0 };
+    if (t.turnTag.n >= TURN_JE_TISCH_TAG) return false;
+    t.turnTag.n++;
+    return true;
+  }
+
+  async fetch(request) {
+    const art = new URL(request.url).pathname.slice(1);
+    const verwaistMs = (Number(request.headers.get('x-verwaist-s')) || VERWAIST_S) * 1000;
+    const staffelMs = (Number(request.headers.get('x-staffel-s')) || STAFFEL_S) * 1000;
+    const body = request.method === 'GET' ? {} : await jsonLesen(request);
+    // Alle Hashes vor dem ersten Speicherzugriff: Zwischen Lesen und Schreiben darf kein anderes
+    // await liegen, sonst könnte eine zweite Anfrage dazwischenkommen.
+    const geheimH = GEHEIM_MUSTER.test(body.geheim ?? '') ? await sha256Hex(body.geheim) : null;
+    const tokenH = GEHEIM_MUSTER.test(body.token ?? '') ? await sha256Hex(body.token) : null;
+    const neuH = GEHEIM_MUSTER.test(body.geheimNeu ?? '') ? await sha256Hex(body.geheimNeu) : null;
+    const gast = GEHEIM_MUSTER.test(body.gast ?? '') ? body.gast : null;
+    const json = (status, obj) => new Response(obj === null ? null : JSON.stringify(obj), { status });
+    const speicher = this.state.storage;
+
+    const lesen = async () => {
+      const t = (await speicher.get('t')) ?? null;
+      const jetzt = Date.now();
+      const lebt = !!t && !t.grab && jetzt - t.zeit < TISCH_LEBEN_MS;
+      const gastgeber = lebt && !!geheimH && geheimH === t.geheimH;
+      const verwaist = lebt && this.hostWarten.size === 0 && jetzt - t.herzschlag > verwaistMs;
+      return { t, jetzt, lebt, gastgeber, verwaist };
+    };
+    // Falsches Geheimnis: abgelöst (früherer Gastgeber dieses Tisches) oder schlicht falsch.
+    const nichtGastgeber = (t, lebt) => (t?.alt?.includes(geheimH) && geheimH ? json(409, { fehler: 'abgeloest' }) : lebt ? json(403, { fehler: 'geheim' }) : json(404, { fehler: 'abgelaufen' }));
+
+    let { t, jetzt, lebt, gastgeber, verwaist } = await lesen();
+
+    if (art === 't' && request.method === 'PUT') {
+      if (!geheimH || (body.info !== undefined && !infoOk(body.info))) return json(400, { fehler: 'daten' });
+      if (lebt && !gastgeber) return json(409, { fehler: t.alt?.includes(geheimH) ? 'abgeloest' : 'belegt' });
+      if (!lebt && t && t.geheimH !== geheimH && jetzt - t.zeit < GRABSTEIN_MS) {
+        return t.alt?.includes(geheimH) ? json(409, { fehler: 'abgeloest' }) : json(409, { fehler: 'belegt' });
+      }
+      if (!lebt) {
+        if (body.info === undefined) return json(400, { fehler: 'daten' });
+        if (t) await speicher.deleteAll(); // Reste eines früheren Tisches unter derselben Kennung
+        t = { geheimH, info: body.info, epoche: (t?.epoche ?? 0) + 1, herzschlag: jetzt, zeit: jetzt, hostTurnZeit: 0, nachfolge: [], queue: [], gaeste: {}, alt: t?.alt ?? [], klopfen: { a: 0, n: 0 } };
+      } else {
+        if (body.info !== undefined) t.info = body.info;
+        t.herzschlag = jetzt;
+        t.zeit = jetzt;
+      }
+      const turn = body.turn === true && jetzt - (t.hostTurnZeit ?? 0) > TURN_ERNEUERN_MS && this.turnFrei(t, jetzt);
+      if (turn) t.hostTurnZeit = jetzt;
+      await speicher.put('t', t);
+      if (!(await speicher.getAlarm())) await speicher.setAlarm(jetzt + AUFRAEUMEN_MS);
+      return json(200, { ok: true, epoche: t.epoche, turn });
+    }
+    if (art === 't' && request.method === 'GET') {
+      if (!lebt) return json(404, { fehler: 'abgelaufen' });
+      return json(200, { info: t.info, epoche: t.epoche, verwaist });
+    }
+    if (art === 't' && request.method === 'DELETE') {
+      if (!gastgeber) return nichtGastgeber(t, lebt);
+      await speicher.deleteAll();
+      await speicher.put('t', { grab: true, geheimH: t.geheimH, alt: t.alt, epoche: t.epoche, zeit: jetzt });
+      await speicher.setAlarm(jetzt + GRABSTEIN_MS);
+      this.alleWecken('weg', 'weg');
+      return json(200, { ok: true });
+    }
+    if (art === 'klopfen' && request.method === 'POST') {
+      if (!lebt) return json(404, { fehler: 'abgelaufen' });
+      if (!infoOk(body.anfrage)) return json(400, { fehler: 'daten' });
+      await this.aufraeumen(t, jetzt);
+      const stunde = Math.floor(jetzt / 3600000);
+      if (t.klopfen.a !== stunde) t.klopfen = { a: stunde, n: 0 };
+      const bekannt = gast && t.gaeste[gast] !== undefined;
+      if (t.klopfen.n >= KLOPFEN_PRO_STUNDE || (!bekannt && Object.keys(t.gaeste).length >= MAX_OFFEN)) return json(429, { fehler: 'voll' });
+      t.klopfen.n++;
+      const id = bekannt ? gast : zufallHex();
+      const alt = bekannt ? await speicher.get(`g:${id}`) : null;
+      const e = { anfrage: body.anfrage, angebot: null, abgelehnt: false, antwort: null, turnN: alt?.turnN ?? 0 };
+      const turn = e.turnN < TURN_JE_GAST && this.turnFrei(t, jetzt);
+      if (turn) e.turnN++;
+      t.gaeste[id] = jetzt;
+      t.queue = t.queue.filter((q) => q.g !== id);
+      t.queue.push({ a: 'k', g: id });
+      await speicher.put({ t, [`g:${id}`]: e });
+      this.wecken(id, 'neu'); // ein altes Abholen desselben Gastes gilt nicht mehr
+      for (const w of this.hostWarten) w('neu');
+      return json(200, { gast: id, epoche: t.epoche, verwaist, turn });
+    }
+    if (art === 'warten' && request.method === 'POST') {
+      for (let gewartet = false; ;) {
+        if (!gastgeber) return nichtGastgeber(t, lebt);
+        t.herzschlag = jetzt;
+        t.zeit = jetzt;
+        await this.aufraeumen(t, jetzt);
+        const ereignisse = [];
+        if (t.queue.length) {
+          const eintraege = await speicher.get(t.queue.map((q) => `g:${q.g}`));
+          const erledigt = [];
+          for (const q of t.queue) {
+            const e = eintraege.get(`g:${q.g}`);
+            if (!e) continue;
+            if (q.a === 'k') ereignisse.push({ art: 'klopfen', gast: q.g, anfrage: e.anfrage });
+            else if (e.antwort) {
+              ereignisse.push({ art: 'antwort', gast: q.g, antwort: e.antwort });
+              erledigt.push(q.g);
+            }
+          }
+          t.queue = [];
+          for (const g of erledigt) delete t.gaeste[g];
+          if (erledigt.length) await speicher.delete(erledigt.map((g) => `g:${g}`));
+        }
+        await speicher.put('t', t);
+        if (ereignisse.length || gewartet) return json(200, { epoche: t.epoche, ereignisse });
+        const grund = await this.warteAuf(this.hostWarten, WARTEN_MS);
+        if (grund === 'abgeloest') return json(409, { fehler: 'abgeloest' });
+        if (grund === 'weg') return json(404, { fehler: 'abgelaufen' });
+        gewartet = grund === 'zeit';
+        ({ t, jetzt, lebt, gastgeber } = await lesen());
+      }
+    }
+    if (art === 'angebot' && request.method === 'POST') {
+      if (!gastgeber) return nichtGastgeber(t, lebt);
+      if (!gast || (body.abgelehnt !== true && !nutzlastOk(body.angebot))) return json(400, { fehler: 'daten' });
+      const e = t.gaeste[gast] !== undefined ? await speicher.get(`g:${gast}`) : null;
+      if (!e) return json(404, { fehler: 'abgelaufen' });
+      if (body.abgelehnt === true) e.abgelehnt = true;
+      else e.angebot = body.angebot;
+      e.antwort = null;
+      t.herzschlag = jetzt;
+      await speicher.put({ t, [`g:${gast}`]: e });
+      this.wecken(gast, 'angebot');
+      return json(200, { ok: true });
+    }
+    if (art === 'abholen' && request.method === 'POST') {
+      if (!gast) return json(400, { fehler: 'daten' });
+      for (let gewartet = false; ;) {
+        if (!lebt || t.gaeste[gast] === undefined) return json(404, { fehler: 'abgelaufen' });
+        const e = await speicher.get(`g:${gast}`);
+        if (!e) return json(404, { fehler: 'abgelaufen' });
+        if (e.abgelehnt) {
+          delete t.gaeste[gast];
+          await speicher.delete(`g:${gast}`);
+          await speicher.put('t', t);
+          return json(200, { abgelehnt: true });
+        }
+        if (e.angebot) return json(200, { angebot: e.angebot, epoche: t.epoche });
+        if (gewartet) return json(200, { warte: true, verwaist });
+        if (!this.gastWarten.has(gast)) this.gastWarten.set(gast, new Set());
+        const menge = this.gastWarten.get(gast);
+        const grund = await this.warteAuf(menge, WARTEN_MS);
+        if (!menge.size) this.gastWarten.delete(gast);
+        if (grund === 'neu') return json(409, { fehler: 'ersetzt' });
+        gewartet = grund === 'zeit';
+        ({ t, jetzt, lebt, verwaist } = await lesen());
+      }
+    }
+    if (art === 'antwort' && request.method === 'POST') {
+      if (!lebt) return json(404, { fehler: 'abgelaufen' });
+      if (!gast || !nutzlastOk(body.antwort)) return json(400, { fehler: 'daten' });
+      const e = t.gaeste[gast] !== undefined ? await speicher.get(`g:${gast}`) : null;
+      if (!e) return json(404, { fehler: 'abgelaufen' });
+      if (!e.angebot || e.antwort) return json(409, { fehler: 'vergeben' });
+      e.antwort = body.antwort;
+      t.queue.push({ a: 'a', g: gast });
+      await speicher.put({ t, [`g:${gast}`]: e });
+      for (const w of this.hostWarten) w('neu');
+      return json(200, { ok: true });
+    }
+    if (art === 'nachfolge' && request.method === 'POST') {
+      if (!gastgeber) return nichtGastgeber(t, lebt);
+      const liste = body.liste;
+      if (!Array.isArray(liste) || liste.length > MAX_NACHFOLGE || !liste.every((h) => typeof h === 'string' && HASH_MUSTER.test(h))) return json(400, { fehler: 'daten' });
+      t.nachfolge = liste;
+      t.herzschlag = jetzt;
+      await speicher.put('t', t);
+      return json(200, { ok: true });
+    }
+    if (art === 'uebernehmen' && request.method === 'POST') {
+      if (!lebt) return json(404, { fehler: 'abgelaufen' });
+      if (!tokenH || !neuH || !Number.isInteger(body.epoche)) return json(400, { fehler: 'daten' });
+      if (body.epoche !== t.epoche) return json(409, { fehler: 'epoche', epoche: t.epoche });
+      const rang = t.nachfolge.indexOf(tokenH);
+      if (rang < 0) return json(403, { fehler: 'token' });
+      const frei = t.herzschlag + verwaistMs + rang * staffelMs;
+      if (this.hostWarten.size > 0 || jetzt <= frei) return json(409, { fehler: 'frueh', warte: Math.max(1000, frei - jetzt) });
+      await speicher.delete(Object.keys(t.gaeste).map((g) => `g:${g}`));
+      t.alt = [...(t.alt ?? []), t.geheimH].slice(-5);
+      Object.assign(t, { geheimH: neuH, epoche: t.epoche + 1, herzschlag: jetzt, zeit: jetzt, nachfolge: [], queue: [], gaeste: {}, hostTurnZeit: 0 });
+      const turn = this.turnFrei(t, jetzt);
+      if (turn) t.hostTurnZeit = jetzt;
+      await speicher.put('t', t);
+      this.alleWecken('abgeloest', 'weg');
+      return json(200, { ok: true, epoche: t.epoche, turn });
+    }
+    if (art === 'uebergeben' && request.method === 'POST') {
+      if (!gastgeber) return nichtGastgeber(t, lebt);
+      t.herzschlag = 0; // sofort verwaist: der erste Nachfolger darf gleich übernehmen
+      await speicher.put('t', t);
+      for (const w of this.hostWarten) w('weg');
+      return json(200, { ok: true });
+    }
+    return json(405, { fehler: 'methode' });
+  }
+
+  async alarm() {
+    const t = await this.state.storage.get('t');
+    const jetzt = Date.now();
+    if (t && !t.grab && jetzt - t.zeit < TISCH_LEBEN_MS) {
+      await this.aufraeumen(t, jetzt);
+      await this.state.storage.put('t', t);
+      await this.state.storage.setAlarm(jetzt + AUFRAEUMEN_MS);
+      return;
+    }
+    if (t && !t.grab) {
+      // Verlassen: Grabstein, damit niemand sonst die Kennung aus verschickten Links übernimmt.
+      this.alleWecken('weg', 'weg');
+      await this.state.storage.deleteAll();
+      await this.state.storage.put('t', { grab: true, geheimH: t.geheimH, alt: t.alt, epoche: t.epoche, zeit: jetzt });
+      await this.state.storage.setAlarm(jetzt + GRABSTEIN_MS);
+      return;
+    }
     await this.state.storage.deleteAll();
   }
 }
