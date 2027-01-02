@@ -108,7 +108,7 @@ export const TEXTE_EN = Object.freeze({
   "TURN-Server": "TURN server",
   "Benutzer": "Username",
   "Passwort": "Password",
-  "Nur für schwierige Netze (etwa beide im Mobilfunk): Ein eigener TURN-Server leitet die verschlüsselten Spieldaten weiter. Die Zugangsdaten reisen nicht in der Einladung mit; das Passwort wird nicht gespeichert.": "Only for awkward networks (e.g. both on mobile data): your own TURN server relays the encrypted game data. The login details don’t travel in the invitation; the password isn’t saved.",
+  "Für schwierige Netze (etwa beide im Mobilfunk) ist ein TURN-Server über den Vermittlungsdienst schon eingebaut, hier ist nichts einzutragen. Das Feld ist nur für einen zusätzlichen eigenen TURN-Server, etwa wenn der Dienst nicht erreichbar ist. Diese Zugangsdaten reisen nicht in der Einladung mit; das Passwort wird nicht gespeichert.": "For awkward networks (e.g. both on mobile data) a TURN server is already built in via the relay service – nothing to enter here. This field is only for an extra TURN server of your own, e.g. if the service can’t be reached. These login details don’t travel in the invitation; the password isn’t saved.",
   "Austeilen!": "Deal!",
   "Den Einladungslink vom Gastgeber öffnen oder hier einfügen:": "Open the host’s invitation link or paste it here:",
   "Dein Name": "Your name",

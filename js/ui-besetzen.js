@@ -293,15 +293,25 @@ export function alleEinladungenBeenden() {
 }
 
 // Angebot für einen Platz erzeugen; mit Vermittlung beim Dienst ablegen. Gibt den Eintrag zurück.
+const TURN_AUFFRISCHEN_MS = 65 * 60 * 1000;
+
 async function angebotErzeugen(host, seat, einl) {
   let dienstFehler = null;
-  if (einl && !einl.ice) {
-    // Kennung reservieren und dabei TURN holen, damit es schon im Angebot steht.
+  // Kennung reservieren und dabei TURN holen, damit es schon im Angebot steht. Beim Erneuern nach
+  // über einer Stunde frische Zugangsdaten holen (sie gelten beim Dienst sechs Stunden).
+  if (einl && (!einl.ice || Date.now() - (einl.iceZeit ?? 0) > TURN_AUFFRISCHEN_MS)) {
     try {
-      einl.ice = await reservieren(einl);
+      const neu = await reservieren(einl);
+      if (neu.length || !einl.ice) {
+        einl.ice = neu;
+        einl.iceZeit = Date.now();
+      }
     } catch (e) {
-      dienstFehler = e;
-      einl = null;
+      // Nur beim ersten Reservieren ein Grund für den Rückfall; beim Auffrischen die alten Daten behalten.
+      if (!einl.ice) {
+        dienstFehler = e;
+        einl = null;
+      }
     }
   }
   const code = await host.createInvite(seat, { hostName: state.names[0], extraIce: einl?.ice ?? [] });

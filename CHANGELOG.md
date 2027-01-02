@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.5 – 02.01.2027
+
+- TURN-Zugangsdaten gelten 6 statt 2 Stunden, und der Gastgeber frischt seine beim Erneuern eines Links nach einer Stunde auf. Eine lange Partie über TURN reißt damit nicht mehr nach 2 Stunden ab.
+- Der Hilfetext beim TURN-Feld sagt jetzt, dass TURN über den Vermittlungsdienst schon eingebaut ist; das Feld ist nur für einen eigenen, zusätzlichen Server.
+
 ## 0.5.4 – 02.01.2027
 
 - TURN ist eingeschaltet: Die Verbindung klappt jetzt auch dort, wo keine Direktverbindung zustande kommt, etwa wenn beide im Mobilfunk sind.

@@ -12,7 +12,7 @@ const j = async (method, path, body, origin = 'http://test') => {
 };
 let fehl = 0;
 const ok = (c, m) => { if (!c) fehl++; console.log(c ? 'OK  ' : 'FEHL', m); };
-const id = 'A'.repeat(21) + 'B', geheim = 'a'.repeat(32);
+const id = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url'), geheim = 'a'.repeat(32); // je Lauf neu: wrangler dev behält den Speicher
 const [s0, , c0] = await j('GET', `/v1/e/${id}`, undefined, 'http://boese');
 ok(s0 === 403 && c0 === 'http://boese', 'fremde Herkunft: 403 mit CORS-Kopf');
 ok((await j('GET', `/v1/e/${id}`))[0] === 404, 'unbekannt 404');

@@ -31,9 +31,11 @@ const MAX_RUMPF = MAX_NUTZLAST + 400;
 const ID_MUSTER = /^[A-Za-z0-9_-]{22}$/; // 128 Bit, base64url
 const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
-// Zwei Stunden: Eine übliche Partie reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
-// ausgegebene Zugangsdaten nicht mehr lange weiter.
-const TURN_GUELTIG_S = 2 * 3600;
+// Sechs Stunden: Ein Spieleabend reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
+// ausgegebene Zugangsdaten nicht endlos weiter. Läuft eine Verbindung über TURN länger, trennt
+// Cloudflare sie; der Gast kommt über denselben Link zurück und beide holen frische Zugangsdaten.
+const TURN_GUELTIG_S = 6 * 3600;
+const TURN_ERNEUERN_MS = 60 * 60 * 1000; // frühestens so oft bekommt der Gastgeber neue Zugangsdaten
 const TURN_GB_PRO_MONAT_VORGABE = 50; // eigene Monatsgrenze, weit unter den 1.000 freien GB von Cloudflare
 const STATISTIK_CACHE_S = 300; // so lange gilt eine Abfrage des Verbrauchs
 const TURN_JE_EINLOESUNG = 3;
@@ -227,15 +229,18 @@ export class Einladung {
         // Reservierung (vor dem Angebot, damit der Gastgeber TURN schon ins Angebot nehmen kann)
         // TURN nur beim ersten Reservieren: Der Gastgeber behält die Zugangsdaten für die Kennung,
         // wiederholte PUTs auf dieselbe Reservierung liefern keine neuen.
-        if (!lebt) {
-          await this.state.storage.put('d', neu(null));
-          await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
-        }
-        return json(200, { ok: true, turn: body.turn === true && !lebt });
+        // Ausnahme: Sind die Zugangsdaten des Gastgebers über eine Stunde alt, darf er neue holen,
+        // damit sie bei einem Wiedereinstieg spät am Abend nicht schon abgelaufen sind.
+        const turn = body.turn === true && (!lebt || jetzt - (d.hostTurnZeit ?? 0) > TURN_ERNEUERN_MS);
+        const daten = lebt ? d : neu(null);
+        if (turn) daten.hostTurnZeit = jetzt;
+        if (!lebt || turn) await this.state.storage.put('d', daten);
+        if (!lebt) await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
+        return json(200, { ok: true, turn });
       }
       if (!nutzlastOk(body.angebot)) return json(400, { fehler: 'daten' });
       // Neues oder erneuertes Angebot: Antwort und Einlösung verfallen, die Frist beginnt neu.
-      await this.state.storage.put('d', neu(body.angebot));
+      await this.state.storage.put('d', { ...neu(body.angebot), hostTurnZeit: lebt ? d.hostTurnZeit : 0 });
       await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
       for (const w of this.wartende) w(undefined); // Wartende fragen neu
       return json(200, { ok: true });
