@@ -33,11 +33,12 @@ const MAX_RUMPF = MAX_NUTZLAST + 400;
 const ID_MUSTER = /^[A-Za-z0-9_-]{22}$/; // 128 Bit, base64url
 const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
-// Zehn Stunden: Ein Spieleabend reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
-// ausgegebene Zugangsdaten nicht endlos weiter. Läuft eine Verbindung über TURN länger, trennt
-// Cloudflare sie (die Seite warnt 30 Minuten vorher); der Gast kommt über denselben Link zurück,
-// und beide holen frische Zugangsdaten.
-const TURN_GUELTIG_S = 10 * 3600;
+// Zwei Stunden: Schon ausgegebene Zugangsdaten laufen nach Erreichen der Monatsgrenze nicht lange
+// weiter. Damit ein Spieleabend trotzdem nicht abreißt, holt der Gastgeber 30 Minuten vor dem Ablauf
+// frische (höchstens stündlich, TURN_ERNEUERN_MS) und tauscht sie unbemerkt in die laufenden
+// Verbindungen ein. Klappt das nicht, trennt Cloudflare die Verbindung, und der Gast kommt über
+// denselben Link von selbst zurück.
+const TURN_GUELTIG_S = 2 * 3600;
 const TURN_ERNEUERN_MS = 60 * 60 * 1000; // frühestens so oft bekommt der Gastgeber neue Zugangsdaten
 const TURN_GB_PRO_MONAT_VORGABE = 50; // eigene Monatsgrenze, weit unter den 1.000 freien GB von Cloudflare
 const STATISTIK_CACHE_S = 300; // so lange gilt eine Abfrage des Verbrauchs

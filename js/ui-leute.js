@@ -6,7 +6,7 @@
 // zuschauen oder schickt es weg. Wer schon da war, kommt mit demselben Gerät von selbst auf seinen Platz.
 // Ohne Dienst lädt der Gastgeber von Hand ein (Code hin, Antwortcode zurück); danach gilt dasselbe.
 import { DEFAULT_RULES, Game, validateRules } from './engine.js';
-import { Host, PROTOKOLL, cleanChat, cleanName } from './net.js';
+import { Host, PROTOKOLL, cleanChat, cleanName, turnBisAus } from './net.js';
 import { TID_MUSTER, ausweisPruefen, ausweisText, meinAusweis } from './ausweis.js';
 import { angebotSenden, gastAblehnen, nachfolgeSetzen, neuerTisch, sha256Hex, tischLink, tischOeffnen, tischSchliessen, tischUebergeben, tischWarten, vermittlungAn, zufallHex } from './vermittlung.js';
 import { neueKiste, reservePacken, stuecke, MAX_STUECKE } from './reserve.js';
@@ -363,6 +363,41 @@ async function antwortVon(gast, code) {
   } catch { /* unbrauchbar: Der Gast klopft nach einer Weile neu an */ }
 }
 
+// ---------- TURN-Zugangsdaten unbemerkt erneuern ----------
+// Läuft eine Verbindung über das TURN-Relais, trennt Cloudflare sie, wenn die Zugangsdaten ablaufen.
+// Vorher holt der Gastgeber frische (der Dienst gibt sie ihm höchstens stündlich), schickt sie dem Gast
+// und handelt die Verbindung über den Datenkanal neu aus. Die Partie läuft dabei einfach weiter.
+const TURN_ERNEUERN_VERSUCH_MS = 5 * 60 * 1000; // so oft höchstens ein Versuch je Verbindung
+
+async function turnFrisch() {
+  const t = state.tisch;
+  if (!t?.offen) return [];
+  if (Date.now() - (t.iceZeit ?? 0) > 61 * 60 * 1000) {
+    t.iceZeit = Date.now();
+    try {
+      const r = await tischOeffnen(t, null);
+      if (r.ice.length && state.tisch === t) t.ice = r.ice;
+    } catch { /* dann mit dem, was da ist */ }
+  }
+  return t.ice ?? [];
+}
+
+// → true, wenn die Verbindung jetzt mit Zugangsdaten läuft, die länger gelten.
+// gastBis: Ablauf der Zugangsdaten des Gastes, wenn er selbst darum bittet (dann zählt seiner).
+export async function turnErneuernFuer(vid, gastBis = null) {
+  const host = state.host;
+  const peer = host?.peers.get(vid);
+  if (!peer?.open || Date.now() - (peer.turnVersuch ?? 0) < TURN_ERNEUERN_VERSUCH_MS) return false;
+  peer.turnVersuch = Date.now();
+  const ice = await turnFrisch();
+  const bis = turnBisAus(ice);
+  // Nur, wenn die neuen wirklich länger gelten (sonst gäbe es nichts zu gewinnen).
+  const altBis = Math.min(Number.isFinite(peer.turnBis) ? peer.turnBis : Infinity, Number.isFinite(gastBis) ? gastBis : Infinity);
+  if (!ice.length || !bis || (Number.isFinite(altBis) && bis < altBis + 10 * 60 * 1000)) return false;
+  if (state.host !== host) return false;
+  return host.turnErneuern(vid, ice);
+}
+
 // ---------- Einladung von Hand (ohne Dienst) ----------
 
 export async function handEinladen() {
@@ -547,7 +582,9 @@ export function onHostMessage(vid, msg) {
     return; // vor dem Ausweis zählt nichts anderes
   }
   const p = state.leute.get(tid);
-  if (!p || p.vid !== vid || state.mode !== 'host' || !state.game) return;
+  if (!p || p.vid !== vid || state.mode !== 'host') return;
+  if (msg.type === 'turn-bitte') return void turnErneuernFuer(vid, Number.isFinite(msg.bis) ? msg.bis : null); // der Gast nutzt sein Relais, sein Zugang läuft ab
+  if (!state.game) return;
   const seat = p.rolle === 'platz' ? state.sitz.indexOf(tid) : -1;
   if (seat < 0 || state.hostTypes[seat] !== 'remote') return; // nur wer gerade selbst spielt
   if (msg.type === 'action') {

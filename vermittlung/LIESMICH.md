@@ -52,11 +52,13 @@ daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur an einem of
   seit Monatsanfang lief, und gibt ab `TURN_GB_PRO_MONAT` (voreingestellt 50 GB) keine Zugangsdaten
   mehr aus. Ohne Statistik-Zugang (`STATISTIK_TOKEN`, `KONTO_ID`) oder wenn die Abfrage scheitert,
   gibt es vorsichtshalber gar kein TURN.
-- **Gültigkeit der Zugangsdaten:** 10 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
-  Grenze also höchstens noch so lange. Die Seite warnt 30 Minuten vor dem Ablauf, wenn die Verbindung
-  über das eigene Relais läuft. Läuft eine Verbindung über TURN länger, trennt Cloudflare sie;
-  der Gast kommt über denselben Link von selbst zurück. Der Gastgeber holt beim nächsten Klopfer
-  frische Zugangsdaten, sobald seine älter als eine Stunde sind.
+- **Gültigkeit der Zugangsdaten:** 2 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
+  Grenze also höchstens noch so lange. Läuft eine Verbindung über das Relais, holt der Gastgeber 30 Minuten
+  vor dem Ablauf frische (der Dienst gibt ihm höchstens stündlich neue), schickt sie dem Gast über die
+  bestehende Verbindung und handelt sie neu aus – die Spielenden merken davon nichts. Nutzt die
+  Verbindung das Relais des Gastes, bittet der Gast den Gastgeber darum. Nur wenn das 10 Minuten vor dem
+  Ablauf nicht geklappt hat, warnt die Seite; dann trennt Cloudflare die Verbindung, und der Gast kommt
+  über denselben Link von selbst zurück. Ist die Monatsgrenze erreicht, gibt es keine frischen mehr.
 
 Ehrlich gesagt: Ohne Anmeldung kann jeder, der die Seite nachbaut, Tische anlegen und so
 TURN-Zugangsdaten bekommen. Die Grenzen deckeln, wie viele das sind, aber nicht, wie viel Verkehr

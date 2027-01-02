@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.4 – 02.01.2027
+
+- **TURN-Zugang erneuert sich unbemerkt:** Die Zugangsdaten für das Relais gelten jetzt nur noch zwei Stunden statt zehn. Rund eine halbe Stunde vor dem Ablauf holt der Gastgeber neue und stellt die laufende Verbindung im Hintergrund darauf um. Die Partie läuft dabei einfach weiter, niemand fliegt raus und niemand muss etwas tun. Nur wenn das nicht klappt, kommt wie bisher kurz vor dem Ablauf ein Hinweis.
+
 ## 0.7.3 – 02.01.2027
 
 Fehlerprüfung quer durchs Spiel (Regeln, Oberfläche, Netzspiel, Sicherheit, Speichern):

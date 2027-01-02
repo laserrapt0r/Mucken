@@ -16,7 +16,7 @@ import { renderTable, resetAni, setStatus } from './ui-tisch.js';
 import { leaveGame, wachHalten } from './app.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
 import { statistikAnzeigen } from './ui-statistik.js';
-import { einladungZeigen, gastgeberBeenden, gastgeberStarten, gastgeberWerden, handKarteZeigen, leuteAnzeigen, leuteReihen, menuPerson, menuPlatz, personAufPlatz, platzRolle, sitzVerbunden, sortierteLeute, tischInfoAuffrischen } from './ui-leute.js';
+import { einladungZeigen, gastgeberBeenden, turnErneuernFuer, gastgeberStarten, gastgeberWerden, handKarteZeigen, leuteAnzeigen, leuteReihen, menuPerson, menuPlatz, personAufPlatz, platzRolle, sitzVerbunden, sortierteLeute, tischInfoAuffrischen } from './ui-leute.js';
 
 // Meldung unter dem Tischplan; sie wird in Sicht gerollt, damit sie nicht unbemerkt bleibt.
 // ok = Erfolgsmeldung (grün statt rot).
@@ -867,12 +867,16 @@ function wiederAnklopfen(text, verzoegerung = 1500) {
   }, Math.min(20000, verzoegerung * Math.max(1, wiederVersuche)));
 }
 
-// ---------- Warnung vor dem Ablauf der TURN-Zugangsdaten ----------
+// ---------- Ablauf der TURN-Zugangsdaten ----------
 // Läuft eine Verbindung über das eigene TURN-Relais, trennt Cloudflare sie, wenn die Zugangsdaten
-// ablaufen. 30 Minuten vorher einmal Bescheid geben; danach kommt der Gast von selbst zurück.
-const TURN_WARNUNG_MS = 30 * 60 * 1000;
+// ablaufen. 30 Minuten vorher erneuert der Gastgeber sie unbemerkt (turnErneuernFuer); nutzt die
+// Verbindung das Relais des Gastes, bittet der Gast darum. Nur wenn das 10 Minuten vor dem Ablauf noch
+// nicht geklappt hat, gibt es einmal Bescheid; danach kommt der Gast von selbst zurück.
+const TURN_ERNEUERN_MS = 30 * 60 * 1000;
+const TURN_WARNUNG_MS = 10 * 60 * 1000;
 const gewarnt = new WeakSet();
 let turnUhr = null;
+let turnBitteZeit = 0;
 
 export function turnUhrStarten() {
   if (!turnUhr) turnUhr = setInterval(turnAblaufPruefen, 60 * 1000);
@@ -880,19 +884,28 @@ export function turnUhrStarten() {
 
 async function turnAblaufPruefen() {
   const jetzt = Date.now();
-  const bald = (bis) => Number.isFinite(bis) && jetzt >= bis - TURN_WARNUNG_MS && jetzt < bis;
+  const vor = (bis, ms) => Number.isFinite(bis) && jetzt >= bis - ms && jetzt < bis;
   const minuten = (bis) => Math.max(1, Math.round((bis - jetzt) / 60000));
   if (state.mode === 'guest' && state.guest?.pc && state.guestVerbunden) {
-    const { pc, turnBis } = state.guest;
-    if (bald(turnBis) && !gewarnt.has(pc) && await ueberEigenesRelais(pc)) {
-      gewarnt.add(pc);
-      netzHinweis(tr(`Deine Verbindung läuft über den TURN-Server. Dessen Zugang endet in etwa ${minuten(turnBis)} Minuten, dann wird sie kurz getrennt. Du kommst danach von selbst an deinen Platz zurück.`,
-        `Your connection runs via the TURN server. Its access ends in about ${minuten(turnBis)} minutes, and the connection will drop briefly. You’ll get back to your seat on your own afterwards.`));
+    const g = state.guest;
+    if (vor(g.turnBis, TURN_ERNEUERN_MS) && await ueberEigenesRelais(g.pc)) {
+      // Den Gastgeber um frische Zugangsdaten bitten (höchstens alle 5 Minuten).
+      if (jetzt - turnBitteZeit > 5 * 60 * 1000) {
+        turnBitteZeit = jetzt;
+        g.send({ type: 'turn-bitte', bis: g.turnBis });
+      }
+      if (vor(g.turnBis, TURN_WARNUNG_MS) && !gewarnt.has(g.pc)) {
+        gewarnt.add(g.pc);
+        netzHinweis(tr(`Deine Verbindung läuft über den TURN-Server. Dessen Zugang endet in etwa ${minuten(g.turnBis)} Minuten, dann wird sie kurz getrennt. Du kommst danach von selbst an deinen Platz zurück.`,
+          `Your connection runs via the TURN server. Its access ends in about ${minuten(g.turnBis)} minutes, and the connection will drop briefly. You’ll get back to your seat on your own afterwards.`));
+      }
     }
   }
   if (state.mode === 'host' && state.host) {
-    for (const [vid, peer] of state.host.peers) {
-      if (!peer.open || !bald(peer.turnBis) || gewarnt.has(peer.pc) || !(await ueberEigenesRelais(peer.pc))) continue;
+    for (const [vid, peer] of [...state.host.peers]) {
+      if (!peer.open || !vor(peer.turnBis, TURN_ERNEUERN_MS) || !(await ueberEigenesRelais(peer.pc))) continue;
+      if (await turnErneuernFuer(vid)) continue;
+      if (!vor(peer.turnBis, TURN_WARNUNG_MS) || gewarnt.has(peer.pc)) continue;
       gewarnt.add(peer.pc);
       const name = state.leute.get(state.vidTid.get(vid))?.name ?? tr('einem Gast', 'a guest');
       netzHinweis(tr(`Die Verbindung zu ${name} läuft über den TURN-Server. Dessen Zugang endet in etwa ${minuten(peer.turnBis)} Minuten, dann wird sie kurz getrennt. ${name} kommt danach über denselben Link von selbst zurück; das Spiel wartet so lange.`,

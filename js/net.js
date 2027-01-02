@@ -376,10 +376,33 @@ function parseMessage(data) {
 
 // Host: erstellt je Gast eine eigene Verbindung über einen Einladungscode.
 // Ablauf der TURN-Zugangsdaten vom Vermittlungsdienst (Millisekunden seit 1970) oder null.
-function turnBisAus(ice) {
+export function turnBisAus(ice) {
   const bis = ice.map((s) => s?.bis).filter((b) => Number.isFinite(b));
   return bis.length ? Math.min(...bis) : null;
 }
+
+// Vom Gastgeber nachgereichte TURN-Zugangsdaten streng prüfen (wie die des Dienstes): nur stun:/turn(s):-
+// Adressen, kurze Texte, höchstens vier Einträge, Ablauf in den nächsten Stunden.
+function turnPruefen(liste, bis) {
+  if (!Array.isArray(liste)) return null;
+  const jetzt = Date.now();
+  const ablauf = Number.isFinite(bis) && bis > jetzt && bis < jetzt + 12 * 3600 * 1000 ? bis : null;
+  const aus = liste.slice(0, 4).map((s) => ({
+    urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && /^(stun|turns?):[^\s]{1,200}$/.test(u)).slice(0, 8),
+    ...(typeof s?.username === 'string' ? { username: s.username.slice(0, 512) } : {}),
+    ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512), ...(ablauf ? { bis: ablauf } : {}) } : {}),
+  })).filter((s) => s.urls.length);
+  return aus.length ? aus : null;
+}
+
+// Für die Leitung: nur die Felder, die WebRTC braucht (ohne „bis“, das reist getrennt).
+// Verbindung auf neue ICE-Server umstellen. Die übrige Einstellung (auch die Zertifikate) muss genau
+// gleich mitgegeben werden, sonst werfen Chrome und Firefox.
+function serverTauschen(pc, iceServers) {
+  pc.setConfiguration({ ...pc.getConfiguration(), iceServers });
+}
+
+const iceFuerLeitung = (ice) => ice.map((s) => ({ urls: s.urls, ...(s.username ? { username: s.username } : {}), ...(s.credential ? { credential: s.credential } : {}) }));
 
 // Läuft die Verbindung über das eigene TURN-Relais? Nur dann trennt sie der Ablauf der eigenen
 // Zugangsdaten.
@@ -533,6 +556,23 @@ export class Host {
     }
   }
 
+  // Neue TURN-Zugangsdaten für eine laufende Verbindung, ohne dass die Spielenden etwas merken:
+  // eintragen, dem Gast schicken, dann über den Datenkanal neu aushandeln (die Verbindung bleibt stehen).
+  async turnErneuern(vid, ice) {
+    const peer = this.peers.get(vid);
+    const bis = turnBisAus(ice);
+    if (!peer?.open || peer.neustart || !ice.length) return false;
+    try {
+      serverTauschen(peer.pc, [...this.iceServers, ...ice]);
+    } catch {
+      return false; // Browser kann die Server nicht tauschen: dann bleibt es beim Neuverbinden nach dem Ablauf
+    }
+    if (!safeSend(peer.channel, { type: 'turn', ice: iceFuerLeitung(ice), bis })) return false;
+    const ok = await this.iceNeustart(vid);
+    if (ok) peer.turnBis = bis;
+    return ok;
+  }
+
   async iceAntwort(peer, msg) {
     const fertig = peer.neustartFertig;
     if (!fertig || peer.pc.signalingState !== 'have-local-offer' || !nurDatenkanal(msg.sdp)) return;
@@ -608,7 +648,8 @@ export class Guest {
     // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung, aber nur einen bekannten.
     // Ein Gastgeber ohne STUN (nur im selben WLAN) bleibt so.
     const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stunErlaubt(stun) ? stun : STUN_VORGABE }] : [];
-    this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers, ...extraIce] });
+    this.basisIce = [...stunListe, ...this.turnServers];
+    this.pc = new RTCPeerConnection({ iceServers: [...this.basisIce, ...extraIce] });
     this.turnBis = turnBisAus(extraIce);
     const pc = this.pc;
     let done = false;
@@ -628,6 +669,7 @@ export class Guest {
         const msg = parseMessage(ev.data);
         if (!msg) return;
         if (msg.type === 'ice') return this.iceAntwort(pc, msg);
+        if (msg.type === 'turn') return this.turnUebernehmen(pc, msg);
         this.onMessage?.(msg);
       };
     };
@@ -643,6 +685,16 @@ export class Guest {
     this.ohneRelay = ohneRelay(sdp, obj.sdp);
     if (cleanName(name)) obj.name = cleanName(name);
     return toCode(obj);
+  }
+
+  // Neue TURN-Zugangsdaten vom Gastgeber: vor seinem Neustart-Angebot eintragen (der Kanal ist geordnet).
+  turnUebernehmen(pc, msg) {
+    const ice = turnPruefen(msg.ice, msg.bis);
+    if (this.pc !== pc || !ice) return;
+    try {
+      serverTauschen(pc, [...(this.basisIce ?? []), ...ice]);
+      this.turnBis = turnBisAus(ice);
+    } catch { /* dann bleibt es beim Neuverbinden nach dem Ablauf */ }
   }
 
   // ICE-Neustart des Gastgebers beantworten (kommt über den bestehenden Datenkanal).
