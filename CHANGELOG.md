@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.6 – 02.01.2027
+
+- TURN-Zugangsdaten gelten 10 Stunden. Läuft eine Verbindung über das TURN-Relais, warnt die Seite 30 Minuten vor dem Ablauf; danach kommt der Gast über denselben Link von selbst zurück.
+- „Jeder am eigenen Gerät“ ist jetzt die Vorgabe beim Tischbesetzen. Freie Plätze spielen wie bisher Bots, „An einem Gerät“ bleibt einen Klick entfernt.
+- Mit Vermittlungsdienst gibt es kein Antwortcode-Feld mehr. Ist der Dienst kurz weg, bittet die Seite des Gastes, noch einmal zu drücken; erst ein neuer Link fällt notfalls auf den Antwortcode zurück.
+
 ## 0.5.5 – 02.01.2027
 
 - TURN-Zugangsdaten gelten 6 statt 2 Stunden, und der Gastgeber frischt seine beim Erneuern eines Links nach einer Stunde auf. Eine lange Partie über TURN reißt damit nicht mehr nach 2 Stunden ab.

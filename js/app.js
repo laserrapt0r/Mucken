@@ -37,6 +37,7 @@ export function leaveGame(goHome = true) {
   }
   state.guestView = null;
   state.tableShown = false;
+  $('netz-hinweis').hidden = true;
   loescheSprueche();
   for (const seat of state.substituted) if (state.hostTypes[seat] === 'bot') state.hostTypes[seat] = 'remote';
   state.substituted.clear();
@@ -338,12 +339,7 @@ export function init() {
   $('invite-copy').addEventListener('click', () => copyField('invite-code', 'invite-rueckmeldung'));
   $('invite-share').addEventListener('click', () => shareField('invite-code', 'invite-rueckmeldung'));
   $('invite-neu').addEventListener('click', neuerLink);
-  $('antwort-zeigen').addEventListener('click', () => {
-    state.antwortFeldOffen = true;
-    $('antwort-schritt').hidden = false;
-    $('antwort-zeigen').hidden = true;
-    $('answer-code').focus();
-  });
+  $('netz-hinweis-zu').addEventListener('click', () => { $('netz-hinweis').hidden = true; });
   $('invite-qr').addEventListener('click', zeigeQr);
   $('zuschauer-einladen').addEventListener('click', () => {
     const platz = freierZuschauerPlatz();

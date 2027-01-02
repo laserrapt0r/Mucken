@@ -223,7 +223,7 @@ export function rulesNext() {
   state.rules = r;
   storeSet(STORE_KEY, r);
   regelKurzZeigen(r);
-  setMode(state.mode === 'host' ? 'host' : 'local');
+  setMode('host'); // Standard: jeder am eigenen Gerät (freie Plätze spielen Bots)
   showScreen('besetzen');
 }
 

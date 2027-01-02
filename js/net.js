@@ -394,6 +394,30 @@ function parseMessage(data) {
 }
 
 // Host: erstellt je Gast eine eigene Verbindung über einen Einladungscode.
+// Ablauf der TURN-Zugangsdaten vom Vermittlungsdienst (Millisekunden seit 1970) oder null.
+function turnBisAus(ice) {
+  const bis = ice.map((s) => s?.bis).filter((b) => Number.isFinite(b));
+  return bis.length ? Math.min(...bis) : null;
+}
+
+// Läuft die Verbindung über das eigene TURN-Relais? Nur dann trennt sie der Ablauf der eigenen
+// Zugangsdaten.
+export async function ueberEigenesRelais(pc) {
+  try {
+    const stats = await pc.getStats();
+    for (const r of stats.values()) {
+      if (r.type === 'transport' && r.selectedCandidatePairId) {
+        const paar = stats.get(r.selectedCandidatePairId);
+        return stats.get(paar?.localCandidateId)?.candidateType === 'relay';
+      }
+    }
+    for (const r of stats.values()) {
+      if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) return stats.get(r.localCandidateId)?.candidateType === 'relay';
+    }
+  } catch { /* geschlossen */ }
+  return false;
+}
+
 export class Host {
   constructor({ iceServers = [], onMessage, onStatus }) {
     this.iceServers = iceServers;
@@ -421,7 +445,7 @@ export class Host {
     const zert = await this.zertifikat();
     const pc = new RTCPeerConnection({ iceServers: [...this.iceServers, ...extraIce], ...(zert ? { certificates: [zert] } : {}) });
     const channel = pc.createDataChannel(CHANNEL, { ordered: true });
-    const peer = { pc, channel, open: false, inv: newInviteId(), seat };
+    const peer = { pc, channel, open: false, inv: newInviteId(), seat, turnBis: turnBisAus(extraIce) };
     this.peers.set(seat, peer);
     this.wire(seat, peer);
     const stale = () => {
@@ -622,6 +646,7 @@ export class Guest {
     // Ein Gastgeber ohne STUN (nur im selben WLAN) bleibt so.
     const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stunErlaubt(stun) ? stun : STUN_VORGABE }] : [];
     this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers, ...extraIce] });
+    this.turnBis = turnBisAus(extraIce);
     const pc = this.pc;
     let done = false;
     const lost = () => {

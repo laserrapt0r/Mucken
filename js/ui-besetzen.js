@@ -1,6 +1,6 @@
 // Tisch besetzen, Einladungen, Zuschauer und Beitreten über das Netz. Alle Texte über textContent (kein innerHTML).
 import { Game, checkView } from './engine.js';
-import { ERSTER_ZUSCHAUER, Guest, Host, LINK_KEY, MAX_PLATZ, SCHLUESSEL_MUSTER, STUN_MUSTER, cleanChat, cleanName, codeFromInput, fromCode, gleicherSchluessel, nachsicht, neuerSchluessel, nurLokal, reinerText, turnEintrag } from './net.js';
+import { ERSTER_ZUSCHAUER, Guest, Host, ueberEigenesRelais, LINK_KEY, MAX_PLATZ, SCHLUESSEL_MUSTER, STUN_MUSTER, cleanChat, cleanName, codeFromInput, fromCode, gleicherSchluessel, nachsicht, neuerSchluessel, nurLokal, reinerText, turnEintrag } from './net.js';
 import { TISCH_KEY, angebotAblegen, angebotHolen, antwortAblegen, aufAntwortWarten, einladungLoeschen, einloesen, neueEinladung, reservieren, tischAusText, tischLink, vermittlungAn } from './vermittlung.js';
 import { tr } from './i18n.js';
 import { Klang } from './klang.js';
@@ -390,7 +390,7 @@ async function aufAntwortLauschen(eintrag, host) {
     const seat = eintragPlatz(eintrag);
     if (e.art === 'abbruch' || ab.signal.aborted || state.host !== host || seat === null) return;
     if (e.art === 'abgelaufen') return einladungAbgelaufen(seat);
-    if (e.art) return lobbyMeldung(`${e.message} ${tr('Falls dein Gast dir einen Antwortcode schickt: in der Einladungskarte einfügen.', 'If your guest sends you a reply code: paste it into the invitation card.')}`);
+    if (e.art) return lobbyMeldung(`${e.message} ${tr('Klappt es nicht wieder, über „Neuer Link“ einen neuen schicken – notfalls geht es dann mit Antwortcode.', 'If it doesn’t recover, send a new one via “New link” – if need be it then works with a reply code.')}`);
     return antwortVerwerfen(eintrag, host, tr('Eine Antwort ließ sich nicht lesen und wurde verworfen.', 'A reply could not be read and was discarded.'));
   }
   if (state.host !== host || eintragPlatz(eintrag) === null) return;
@@ -509,9 +509,8 @@ function einladungsTexte() {
   setText('einladung-text2', e.manuell
     ? tr('Dein Gast schickt einen Antwortcode zurück. Hier einfügen – das verbindet sofort:', 'Your guest sends a reply code back. Paste it here – that connects straight away:')
     : tr('Antwortcode hier einfügen – das verbindet sofort:', 'Paste the reply code here – that connects straight away:'));
-  // Mit Vermittlung ist der Antwortcode nur der Notweg: erst auf Antippen zeigen.
-  $('antwort-schritt').hidden = !e.manuell && !state.antwortFeldOffen;
-  $('antwort-zeigen').hidden = e.manuell || state.antwortFeldOffen;
+  // Mit Vermittlung gibt es keinen Antwortcode: Das Feld erscheint nur beim Austausch von Hand.
+  $('antwort-schritt').hidden = !e.manuell;
   $('invite-hinweis').hidden = !e.hinweis;
   setText('invite-hinweis', e.hinweis ?? '');
   warteText();
@@ -522,7 +521,6 @@ export function einladungZeigen(seat) {
   const e = state.einladungen[seat];
   if (!e) return;
   state.inviteSeat = seat;
-  state.antwortFeldOffen = false;
   $('invite-code').value = e.link;
   $('answer-code').value = '';
   setText('invite-rueckmeldung', '');
@@ -710,6 +708,7 @@ async function verbindungGescheitert(seat, warVerbunden = false) {
 // eine Weile frei (siehe platzHalten); erst danach übernimmt ein Bot.
 export function onHostStatus(seat, status) {
   if (state.mode !== 'host') return;
+  if (status === 'verbunden') turnUhrStarten();
   if (seat >= ERSTER_ZUSCHAUER) return zuschauerStatus(seat, status);
   const angezeigt = state.inviteSeat === seat;
   const warBeantwortet = state.beantwortet.has(seat);
@@ -1246,8 +1245,15 @@ export async function guestAnswer() {
           beitretenAnzeigen();
           return;
         }
-        // Dienst nicht erreichbar: Antwortcode von Hand zurückschicken.
-        setText('beitritt-antwort-text', tr(`Der Vermittlungsdienst ist gerade nicht erreichbar. Schick diesen Antwortcode an ${von} und komm danach hierher zurück:`, `The relay service cannot be reached right now. Send this reply code to ${von} and then come back here:`));
+        // Dienst gerade nicht erreichbar: noch einmal drücken (die Einlösung gilt weiter).
+        guest.close();
+        state.guest = null;
+        state.mode = 'local';
+        setText('guest-status', '');
+        setText('guest-error', tr(`Der Vermittlungsdienst antwortet gerade nicht. Bitte gleich noch einmal drücken. Klappt es weiter nicht, soll ${von} dir über „Neuer Link“ einen neuen schicken.`,
+          `The relay service isn’t answering right now. Please press again in a moment. If it still fails, ask ${von} to send you a new one via “New link”.`));
+        beitretenAnzeigen();
+        return;
       }
     } else {
       setText('beitritt-antwort-text', tr(`Diesen Antwortcode an ${von} zurückschicken – danach hierher zurückkommen und die Seite offen lassen, bis der Tisch erscheint:`, `Send this reply code back to ${von} – then come back here and keep the page open until the table appears:`));
@@ -1288,6 +1294,45 @@ function gastUhrStarten(frist, von, manuell) {
   }, 1000);
 }
 
+// ---------- Warnung vor dem Ablauf der TURN-Zugangsdaten ----------
+// Läuft eine Verbindung über das eigene TURN-Relais, trennt Cloudflare sie, wenn die Zugangsdaten
+// ablaufen. 30 Minuten vorher einmal Bescheid geben; danach kommt der Gast von selbst zurück.
+const TURN_WARNUNG_MS = 30 * 60 * 1000;
+const gewarnt = new WeakSet();
+let turnUhr = null;
+
+export function turnUhrStarten() {
+  if (!turnUhr) turnUhr = setInterval(turnAblaufPruefen, 60 * 1000);
+}
+
+async function turnAblaufPruefen() {
+  const jetzt = Date.now();
+  const bald = (bis) => Number.isFinite(bis) && jetzt >= bis - TURN_WARNUNG_MS && jetzt < bis;
+  const minuten = (bis) => Math.max(1, Math.round((bis - jetzt) / 60000));
+  if (state.mode === 'guest' && state.guest?.pc && state.guestVerbunden) {
+    const { pc, turnBis } = state.guest;
+    if (bald(turnBis) && !gewarnt.has(pc) && await ueberEigenesRelais(pc)) {
+      gewarnt.add(pc);
+      netzHinweis(tr(`Deine Verbindung läuft über den TURN-Server. Dessen Zugang endet in etwa ${minuten(turnBis)} Minuten, dann wird sie kurz getrennt. Du kommst danach von selbst an deinen Platz zurück.`,
+        `Your connection runs via the TURN server. Its access ends in about ${minuten(turnBis)} minutes, and the connection will drop briefly. You’ll get back to your seat on your own afterwards.`));
+    }
+  }
+  if (state.mode === 'host' && state.host) {
+    for (const [seat, peer] of state.host.peers) {
+      if (!peer.open || !bald(peer.turnBis) || gewarnt.has(peer.pc) || !(await ueberEigenesRelais(peer.pc))) continue;
+      gewarnt.add(peer.pc);
+      const name = platzName(seat);
+      netzHinweis(tr(`Die Verbindung zu ${name} läuft über den TURN-Server. Dessen Zugang endet in etwa ${minuten(peer.turnBis)} Minuten, dann wird sie kurz getrennt. ${name} kommt danach über denselben Link von selbst zurück; das Spiel wartet so lange.`,
+        `The connection to ${name} runs via the TURN server. Its access ends in about ${minuten(peer.turnBis)} minutes, and the connection will drop briefly. ${name} will come back on their own via the same link; the game waits meanwhile.`));
+    }
+  }
+}
+
+export function netzHinweis(text) {
+  setText('netz-hinweis-text', text);
+  $('netz-hinweis').hidden = false;
+}
+
 export function onGuestStatus(status) {
   if (state.mode !== 'guest') return;
   gastUhrStoppen();
@@ -1296,6 +1341,7 @@ export function onGuestStatus(status) {
   if (status === 'verbunden') {
     state.guestVerbunden = true;
     state.gastWiederversuch = false;
+    turnUhrStarten();
     wachHalten();
     hallo();
     freudenSignal();

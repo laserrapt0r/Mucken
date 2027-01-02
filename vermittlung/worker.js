@@ -31,10 +31,11 @@ const MAX_RUMPF = MAX_NUTZLAST + 400;
 const ID_MUSTER = /^[A-Za-z0-9_-]{22}$/; // 128 Bit, base64url
 const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
-// Sechs Stunden: Ein Spieleabend reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
+// Zehn Stunden: Ein Spieleabend reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
 // ausgegebene Zugangsdaten nicht endlos weiter. Läuft eine Verbindung über TURN länger, trennt
-// Cloudflare sie; der Gast kommt über denselben Link zurück und beide holen frische Zugangsdaten.
-const TURN_GUELTIG_S = 6 * 3600;
+// Cloudflare sie (die Seite warnt 30 Minuten vorher); der Gast kommt über denselben Link zurück,
+// und beide holen frische Zugangsdaten.
+const TURN_GUELTIG_S = 10 * 3600;
 const TURN_ERNEUERN_MS = 60 * 60 * 1000; // frühestens so oft bekommt der Gastgeber neue Zugangsdaten
 const TURN_GB_PRO_MONAT_VORGABE = 50; // eigene Monatsgrenze, weit unter den 1.000 freien GB von Cloudflare
 const STATISTIK_CACHE_S = 300; // so lange gilt eine Abfrage des Verbrauchs
@@ -188,7 +189,10 @@ export default {
         delete daten.turn;
         if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env)) && !(await turnMonatVoll(env))) {
           const server = await turnDaten(env);
-          if (server) daten.iceServers = server;
+          if (server) {
+            daten.iceServers = server;
+            daten.turnBis = Date.now() + TURN_GUELTIG_S * 1000;
+          }
         }
       }
       return antwort(r.status, daten, herkunft);

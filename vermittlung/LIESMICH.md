@@ -42,8 +42,9 @@ daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb e
   seit Monatsanfang lief, und gibt ab `TURN_GB_PRO_MONAT` (voreingestellt 50 GB) keine Zugangsdaten
   mehr aus. Ohne Statistik-Zugang (`STATISTIK_TOKEN`, `KONTO_ID`) oder wenn die Abfrage scheitert,
   gibt es vorsichtshalber gar kein TURN.
-- **Gültigkeit der Zugangsdaten:** 6 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
-  Grenze also höchstens noch so lange. Läuft eine Verbindung über TURN länger, trennt Cloudflare sie;
+- **Gültigkeit der Zugangsdaten:** 10 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
+  Grenze also höchstens noch so lange. Die Seite warnt 30 Minuten vor dem Ablauf, wenn die Verbindung
+  über das eigene Relais läuft. Läuft eine Verbindung über TURN länger, trennt Cloudflare sie;
   der Gast kommt über denselben Link von selbst zurück. Der Gastgeber holt dafür beim Erneuern eines
   Links frische Zugangsdaten, sobald seine älter als eine Stunde sind.
 

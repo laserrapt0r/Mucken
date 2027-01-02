@@ -103,11 +103,13 @@ async function anfrage(method, pfad, body, { signal, zeit = ZEITLIMIT_MS } = {})
 // TURN-Einträge aus einer Antwort des Dienstes streng übernehmen; null, wenn keine.
 function iceAus(d) {
   if (!Array.isArray(d?.iceServers)) return null;
+  // Ablaufzeit der Zugangsdaten (vom Dienst), für die Warnung kurz vorher; WebRTC übergeht das Feld.
+  const bis = Number.isFinite(d.turnBis) ? { bis: d.turnBis } : {};
   const liste = d.iceServers
     .map((s) => ({
       urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && /^(stun|turns?):[^\s]{1,200}$/.test(u)),
       ...(typeof s?.username === 'string' ? { username: s.username.slice(0, 512) } : {}),
-      ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512) } : {}),
+      ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512), ...bis } : {}),
     }))
     .filter((s) => s.urls.length)
     .slice(0, 4);

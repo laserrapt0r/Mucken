@@ -1316,6 +1316,10 @@ button:disabled { cursor: default; }
 .fehler.ok { color: #b9f0a8; }
 .start-hinweis { max-width: 32rem; margin: 0 auto 0.6rem; padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgba(0, 0, 0, 0.45); color: var(--gold-hell); text-align: center; line-height: 1.3; }
 .start-hinweis[hidden] { display: none; }
+.netz-hinweis { position: fixed; top: 0.5rem; left: 50%; transform: translateX(-50%); z-index: 60; width: min(34rem, calc(100vw - 1rem)); display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.55rem 0.7rem 0.55rem 0.9rem; border-radius: 0.6rem; background: rgba(20, 24, 20, 0.94); border: 1px solid var(--gold-hell); color: var(--kreide); line-height: 1.3; box-shadow: 0 0.3rem 1rem rgba(0, 0, 0, 0.5); }
+.netz-hinweis[hidden] { display: none; }
+.netz-hinweis > span { flex: 1; }
+.netz-hinweis-zu { background: none; border: 0; color: var(--gold-hell); font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 0 0.2rem; }
 .warum-knopf { font-size: 0.9em; }
 @keyframes neu-markiert { from { box-shadow: 0 0 0 0.25rem var(--gold); } to { box-shadow: 0 0 0 0 transparent; } }
 .neu-markiert { animation: neu-markiert 2.5s ease-out; }
