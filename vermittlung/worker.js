@@ -31,7 +31,11 @@ const MAX_RUMPF = MAX_NUTZLAST + 400;
 const ID_MUSTER = /^[A-Za-z0-9_-]{22}$/; // 128 Bit, base64url
 const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
-const TURN_GUELTIG_S = 4 * 3600; // eine lange Partie soll nicht mittendrin abreißen
+// Zwei Stunden: Eine übliche Partie reißt nicht ab, und nach Erreichen der Monatsgrenze laufen schon
+// ausgegebene Zugangsdaten nicht mehr lange weiter.
+const TURN_GUELTIG_S = 2 * 3600;
+const TURN_GB_PRO_MONAT_VORGABE = 50; // eigene Monatsgrenze, weit unter den 1.000 freien GB von Cloudflare
+const STATISTIK_CACHE_S = 300; // so lange gilt eine Abfrage des Verbrauchs
 const TURN_JE_EINLOESUNG = 3;
 // Obergrenzen je IP-Adresse (IPv6: je /48) und Stunde. Warten: eine offene Einladung fragt etwa
 // 180-mal je Stunde; ein voller Tisch mit Zuschauern hat bis zu sechs.
@@ -98,6 +102,44 @@ const grenzeErreicht = async (env, request, art) => zaehlen(env, await ipSchlues
 const turnAnschlussVoll = async (env, request) => zaehlen(env, await ipSchluessel(env, request, 'turn-tag'), TURN_JE_ANSCHLUSS_TAG, 86400000);
 const turnTagVoll = (env) => zaehlen(env, 'turn-tag', Number(env.TURN_PRO_TAG) || TURN_PRO_TAG_VORGABE, 86400000);
 
+// TURN-Verbrauch (ausgehende Bytes) seit Monatsanfang über die GraphQL-Analytics-API. Ohne
+// Statistik-Zugang oder bei einem Fehler gilt die Grenze als erreicht: lieber kein TURN als eine Rechnung.
+async function turnMonatVoll(env) {
+  const grenze = (Number(env.TURN_GB_PRO_MONAT) || TURN_GB_PRO_MONAT_VORGABE) * 1e9;
+  const bytes = await turnBytesImMonat(env);
+  return bytes === null || bytes >= grenze;
+}
+
+async function turnBytesImMonat(env) {
+  if (!env.STATISTIK_TOKEN || !env.KONTO_ID) return null;
+  const jetzt = new Date();
+  const monat = `${jetzt.getUTCFullYear()}-${String(jetzt.getUTCMonth() + 1).padStart(2, '0')}`;
+  const schluessel = new Request(`https://intern.mucken/turn-verbrauch/${monat}`);
+  const cache = caches.default;
+  const alt = await cache.match(schluessel);
+  if (alt) return Number(await alt.text());
+  const query = `query($konto: String!, $ab: Time!, $bis: Time!) { viewer { accounts(filter: { accountTag: $konto }) {
+    callsTurnUsageAdaptiveGroups(limit: 1, filter: { datetimeMinute_geq: $ab, datetimeMinute_lt: $bis }) { sum { egressBytes } } } } }`;
+  try {
+    const r = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.STATISTIK_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query, variables: { konto: env.KONTO_ID, ab: `${monat}-01T00:00:00Z`, bis: jetzt.toISOString() } }),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (d.errors?.length) return null;
+    const gruppen = d.data?.viewer?.accounts?.[0]?.callsTurnUsageAdaptiveGroups;
+    if (!Array.isArray(gruppen)) return null;
+    const bytes = Number(gruppen[0]?.sum?.egressBytes ?? 0);
+    if (!Number.isFinite(bytes)) return null;
+    await cache.put(schluessel, new Response(String(bytes), { headers: { 'cache-control': `max-age=${STATISTIK_CACHE_S}` } }));
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 async function turnDaten(env) {
   if (!env.TURN_KEY_ID || !env.TURN_API_TOKEN) return null;
   const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
@@ -142,7 +184,7 @@ export default {
       // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen).
       if (r.status === 200 && daten.turn) {
         delete daten.turn;
-        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env))) {
+        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env)) && !(await turnMonatVoll(env))) {
           const server = await turnDaten(env);
           if (server) daten.iceServers = server;
         }

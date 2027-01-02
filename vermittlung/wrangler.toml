@@ -7,6 +7,8 @@ workers_dev = true
 # Seiten, die den Dienst nutzen dürfen (Komma-getrennt, genaue Herkunft ohne Pfad)
 [vars]
 ERLAUBT = "https://laserrapt0r.github.io"
+# Eigene Monatsgrenze für TURN in GB (ausgehender Verkehr, Cloudflare gibt 1.000 GB frei)
+TURN_GB_PRO_MONAT = "50"
 
 [[durable_objects.bindings]]
 name = "EINLADUNG"
@@ -24,3 +26,6 @@ new_sqlite_classes = ["Einladung", "Zaehler"]
 # Geheimnisse (nicht hier eintragen, sondern mit „wrangler secret put“):
 #   TURN_KEY_ID     – Kennung des TURN-Schlüssels (Cloudflare Dashboard → Realtime → TURN)
 #   TURN_API_TOKEN  – zugehöriges API-Token
+#   KONTO_ID        – Cloudflare-Konto-ID (Dashboard → Workers & Pages → Account details)
+#   STATISTIK_TOKEN – API-Token nur mit „Account Analytics: Read“ (für die Monatsgrenze; ohne gibt es kein TURN)
+#   ZAEHL_SALZ      – beliebige Zufallszeichen für das Zählen der IP-Adressen

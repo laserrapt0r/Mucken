@@ -38,8 +38,13 @@ daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb e
   Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
   gibt es bis zum nächsten Tag kein TURN mehr, das Spiel verbindet dann ohne Relais.
-- **Gültigkeit der Zugangsdaten:** 4 Stunden. Eine Partie über TURN, die länger dauert, kann danach
-  abreißen. Dann einfach neu einladen.
+- **Eigene Monatsgrenze:** Der Dienst fragt alle 5 Minuten bei Cloudflare ab, wie viel TURN-Verkehr
+  seit Monatsanfang lief, und gibt ab `TURN_GB_PRO_MONAT` (voreingestellt 50 GB) keine Zugangsdaten
+  mehr aus. Ohne Statistik-Zugang (`STATISTIK_TOKEN`, `KONTO_ID`) oder wenn die Abfrage scheitert,
+  gibt es vorsichtshalber gar kein TURN.
+- **Gültigkeit der Zugangsdaten:** 2 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
+  Grenze also höchstens noch so lange. Eine Partie über TURN, die länger dauert, kann abreißen; der Gast
+  kommt dann über denselben Link zurück.
 
 Ehrlich gesagt: Ohne Anmeldung kann jeder, der die Seite nachbaut, Einladungen anlegen und so
 TURN-Zugangsdaten bekommen. Die Grenzen deckeln, wie viele das sind, aber nicht, wie viel Verkehr
@@ -65,7 +70,11 @@ laufen in diesem Ordner.
      ```
      npx wrangler secret put TURN_KEY_ID
      npx wrangler secret put TURN_API_TOKEN
+     npx wrangler secret put KONTO_ID
+     npx wrangler secret put STATISTIK_TOKEN
      ```
+   `STATISTIK_TOKEN` ist ein API-Token nur mit dem Recht *Account → Account Analytics → Read*. Ohne
+   dieses Token und die Konto-ID gibt der Dienst kein TURN aus (Monatsgrenze, siehe oben).
    Ohne diese beiden Geheimnisse läuft der Dienst trotzdem, nur eben ohne TURN.
    Die Tagesgrenze lässt sich in `wrangler.toml` unter `[vars]` mit `TURN_PRO_TAG = "…"` ändern.
 4. **Seite auf den Dienst einstellen**, an zwei Stellen mit genau derselben Adresse (ohne `/` am Ende):

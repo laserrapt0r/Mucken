@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.4 – 02.01.2027
+
+- TURN ist eingeschaltet: Die Verbindung klappt jetzt auch dort, wo keine Direktverbindung zustande kommt, etwa wenn beide im Mobilfunk sind.
+- Der Vermittlungsdienst fragt alle 5 Minuten den TURN-Verbrauch bei Cloudflare ab und gibt ab 50 GB im Monat keine Zugangsdaten mehr aus. Scheitert die Abfrage, gibt es vorsichtshalber kein TURN. Zugangsdaten gelten 2 statt 4 Stunden.
+
 ## 0.5.3 – 02.01.2027
 
 - Der Vermittlungsdienst ist eingerichtet (`mucken-vermittlung.laserrapt0r.workers.dev`, vorerst ohne TURN). Einladungen gehen damit über einen kurzen Link, der Gast muss keinen Code mehr zurückschicken.
