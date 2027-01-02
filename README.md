@@ -69,6 +69,8 @@ Der Verbindungscode bzw. der Schlüssel steht hinter dem `#` des Links und wird 
 
 **Vermittlungsdienst:** Der Ordner `vermittlung/` enthält einen Cloudflare Worker, der Angebot und Antwort verschlüsselt weiterreicht und auf Wunsch Zugangsdaten für den TURN-Server von Cloudflare ausgibt. Mit TURN klappt die Verbindung auch dort, wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind. Einrichtung, Datenschutz und Kosten stehen in [`vermittlung/LIESMICH.md`](vermittlung/LIESMICH.md). Die veröffentlichte Seite nutzt den Dienst unter `https://mucken-vermittlung.laserrapt0r.workers.dev`, mit TURN und einer eigenen Monatsgrenze von 50 GB. Ist er einmal nicht erreichbar oder in `js/konfig.js` keine Adresse eingetragen, läuft alles über den Austausch von Hand.
 
+**Gastgeberwechsel:** Fällt der Gastgeber aus (Akku leer, Seite zu, Netz weg) oder steht er mitten in der Partie auf, führt ein anderer den Tisch weiter, ohne dass jemand einen neuen Link braucht. Vorrang haben die Mitspieler in Sitzreihenfolge, danach Zuschauer. Die Partie läuft mit dem Stand weiter, auf dem Platz des bisherigen Gastgebers spielt ein Bot. Kommt er zurück, wird er Gast und bekommt seinen Platz wieder. Das klappt nur mit Vermittlungsdienst. Nach einem Ausfall dauert es rund eine Minute, bis der Dienst den Tisch als verwaist freigibt; beim bewussten Aufstehen geht es sofort.
+
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
 **Wiedereinstieg:** Reißt die Verbindung eines Mitspielers während der Partie ab (WLAN-Wechsel, Handy gesperrt, Seite neu geladen), hält der Gastgeber den Platz drei Minuten frei; das Spiel wartet an diesem Platz. Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ganz ohne neue Codes. Klappt das nicht, öffnet die Seite des Mitspielers den Tisch-Link von selbst wieder, auch nach einem Neuladen, und er sitzt mit seiner Hand auf seinem Platz. Ohne Dienst lädt ihn der Gastgeber über **Leute → Einladen …** von Hand neu ein. Alternativ übernimmt auf Knopfdruck oder nach Ablauf der Frist ein Bot.
@@ -80,6 +82,7 @@ Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server 
 - Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern, der STUN-Server (voreingestellt Cloudflare, abschaltbar), TURN-Server und, falls eingerichtet, der Vermittlungsdienst. Nur dessen Adresse steht dann in `connect-src`. Er bekommt Angebot und Antwort nur AES-GCM-verschlüsselt; der Schlüssel reist im Link hinter dem `#`.
 - Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
 - Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
+- Gastgeberwechsel: Der Gastgeber schickt bis zu drei Nachfolgern laufend den vollen Spielstand, aber verschlüsselt (AES-GCM) mit einem Schlüssel, den nur der Vermittlungsdienst kennt. Der gibt ihn erst bei einer erfolgreichen Übernahme heraus, und nur einmal. Ein Nachfolger kann vorher also keine fremden Karten sehen; der Dienst sieht den Stand nie. Übernehmen darf nur, wer ein Nachfolge-Zeichen des Gastgebers hat (der Dienst kennt nur dessen Hash), und nur einer: Der Dienst entscheidet atomar, in der Rangfolge und erst, wenn der Gastgeber nicht mehr nachfragt. Wie jeder Gastgeber sieht der neue danach alle Karten.
 - Geräte-Ausweis: Jeder Browser erzeugt einmal ein eigenes Schlüsselpaar (ECDSA P-256) und unterschreibt beim Beitritt die Tisch-Kennung zusammen mit dem DTLS-Fingerabdruck des Gastgebers. Der Gastgeber erkennt ein zurückkehrendes Gerät daran wieder und gibt ihm seinen Platz zurück; ein fremdes Gerät kommt nur in den Wartebereich. Die Unterschrift gilt nur für diesen Gastgeber und lässt sich nicht weiterverwenden. Der private Schlüssel verlässt das Gerät nie.
 - Chat: nur reiner Text (`textContent`), ohne Steuer- und Richtungszeichen, höchstens 140 Zeichen und gedrosselt. Der Gastgeber prüft und verteilt, Gäste prüfen erneut. Wer ihn nicht sehen will, blendet ihn unter „Anzeige“ aus.
 - Die Seite lässt sich nicht in fremden Rahmen (iframes) spielen.
@@ -100,7 +103,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
   'mkdir -p /tmp/pw && cd /tmp/pw && npm i --silent playwright-core@1.66.1 && cp /app/tests/browser-smoke.mjs . && node browser-smoke.mjs'
 ```
 
-`tests/vermittlung-worker.mjs` prüft das Protokoll des Dienstes direkt, `tests/vermittlung-e2e.mjs` den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): ein Link für mehrere Geräte, Wartebereich, Setzen und Zuschauen, zwei Geräte gleichzeitig, Neuladen und Abriss beim Gast, Bot-Platz mitten in der Runde, neuer Link und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
+`tests/vermittlung-worker.mjs` prüft das Protokoll des Dienstes direkt, `tests/vermittlung-e2e.mjs` den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): ein Link für mehrere Geräte, Wartebereich, Setzen und Zuschauen, zwei Geräte gleichzeitig, Neuladen und Abriss beim Gast, Bot-Platz mitten in der Runde, neuer Link, Gastgeberwechsel nach Ausfall und beim Aufstehen und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
 
 ### Aufbau
 
@@ -124,6 +127,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/ui-besetzen.js` | Tisch besetzen, Beitreten (Gast) |
 | `js/ui-leute.js` | Gastgeber: Tisch beim Dienst, Wartebereich, Plätze, Zuschauer, Leute-Liste |
 | `js/ausweis.js` | Geräte-Ausweis (Schlüsselpaar, Unterschrift, Prüfung) |
+| `js/reserve.js` | Verschlüsselter, gestückelter Spielstand für den Gastgeberwechsel |
 | `js/ui-spiellauf.js` | Spiellauf, Bots, Speichern und Fortsetzen |
 | `js/ui-tisch.js` | Darstellung des Tisches, Austeilen, Tastenkürzel |
 | `js/ui-einsteiger.js` | Namensdialog, Schnellstart, Tipps, Begriffe |

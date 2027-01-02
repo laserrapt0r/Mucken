@@ -356,8 +356,8 @@ export class Zaehler {
 //   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt }
 //   POST   /v1/t/:id/abholen      { gast }                          → { angebot } | { abgelehnt } | { warte } (bis 20 s)
 //   POST   /v1/t/:id/antwort      { gast, antwort }
-//   POST   /v1/t/:id/nachfolge    { geheim, liste: [sha256(token)…] }
-//   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, iceServers? }
+//   POST   /v1/t/:id/nachfolge    { geheim, liste: [sha256(token)…], kiste? }
+//   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, kiste, iceServers? }
 //   POST   /v1/t/:id/uebergeben   { geheim }                        Gastgeber geht, Nachfolger darf sofort
 //   DELETE /v1/t/:id              { geheim }                        Tisch auflösen
 
@@ -373,6 +373,7 @@ const VERWAIST_S = 45; // ohne Herzschlag so lange, bis der erste Nachfolger üb
 const STAFFEL_S = 10; // Abstand zwischen den Rängen der Nachfolger
 const AUFRAEUMEN_MS = 5 * 60 * 1000;
 const HASH_MUSTER = /^[0-9a-f]{64}$/;
+const KISTE_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 
 async function sha256Hex(text) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -589,7 +590,10 @@ export class Tisch {
       if (!gastgeber) return nichtGastgeber(t, lebt);
       const liste = body.liste;
       if (!Array.isArray(liste) || liste.length > MAX_NACHFOLGE || !liste.every((h) => typeof h === 'string' && HASH_MUSTER.test(h))) return json(400, { fehler: 'daten' });
+      if (body.kiste !== undefined && !(typeof body.kiste === 'string' && KISTE_MUSTER.test(body.kiste))) return json(400, { fehler: 'daten' });
       t.nachfolge = liste;
+      // Schlüssel zum vorab verteilten, verschlüsselten Spielstand: erst der Nachfolger bekommt ihn.
+      if (body.kiste !== undefined) t.kiste = body.kiste;
       t.herzschlag = jetzt;
       await speicher.put('t', t);
       return json(200, { ok: true });
@@ -604,16 +608,17 @@ export class Tisch {
       if (this.hostWarten.size > 0 || jetzt <= frei) return json(409, { fehler: 'frueh', warte: Math.max(1000, frei - jetzt) });
       await speicher.delete(Object.keys(t.gaeste).map((g) => `g:${g}`));
       t.alt = [...(t.alt ?? []), t.geheimH].slice(-5);
-      Object.assign(t, { geheimH: neuH, epoche: t.epoche + 1, herzschlag: jetzt, zeit: jetzt, nachfolge: [], queue: [], gaeste: {}, hostTurnZeit: 0 });
+      const kiste = t.kiste ?? null;
+      Object.assign(t, { geheimH: neuH, epoche: t.epoche + 1, herzschlag: jetzt, zeit: jetzt, nachfolge: [], queue: [], gaeste: {}, hostTurnZeit: 0, kiste: null });
       const turn = this.turnFrei(t, jetzt);
       if (turn) t.hostTurnZeit = jetzt;
       await speicher.put('t', t);
       this.alleWecken('abgeloest', 'weg');
-      return json(200, { ok: true, epoche: t.epoche, turn });
+      return json(200, { ok: true, epoche: t.epoche, turn, kiste });
     }
     if (art === 'uebergeben' && request.method === 'POST') {
       if (!gastgeber) return nichtGastgeber(t, lebt);
-      t.herzschlag = 0; // sofort verwaist: der erste Nachfolger darf gleich übernehmen
+      t.herzschlag = jetzt - verwaistMs - 1; // sofort verwaist: der erste Nachfolger darf gleich, die Staffel gilt weiter
       await speicher.put('t', t);
       for (const w of this.hostWarten) w('weg');
       return json(200, { ok: true });

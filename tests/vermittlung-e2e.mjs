@@ -26,7 +26,8 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 const APP = `http://127.0.0.1:${PORT}/`;
 
-const wr = spawn('node', ['node_modules/wrangler/bin/wrangler.js', 'dev', '--ip', '127.0.0.1', '--port', '8787', '--var', `ERLAUBT:http://127.0.0.1:${PORT}`],
+// Kurze Fristen für den Gastgeberwechsel (verwaist nach 5 s, Nachfolger im Abstand von 3 s).
+const wr = spawn('node', ['node_modules/wrangler/bin/wrangler.js', 'dev', '--ip', '127.0.0.1', '--port', '8787', '--var', `ERLAUBT:http://127.0.0.1:${PORT}`, '--var', 'VERWAIST_S:5', '--var', 'STAFFEL_S:3'],
   { cwd: '/w', env: { ...process.env, HOME: '/tmp', WRANGLER_SEND_METRICS: 'false', CI: '1' } });
 let wlog = '';
 wr.stdout.on('data', (d) => { wlog += d; });
@@ -39,8 +40,10 @@ const fehler = [];
 const check = (c, m) => { if (!c) fehler.push(m); console.log(`${c ? 'OK  ' : 'FEHLER'} ${m}`); };
 const domClick = (loc) => loc.first().evaluate((el) => el.click());
 const text = (p, sel) => p.locator(sel).first().textContent();
+const alleKontexte = [];
 async function seite(name) {
   const ctx = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 } });
+  alleKontexte.push(ctx);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => fehler.push(`${name} pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|fetching the script/.test(m.text())) fehler.push(`${name} console: ${m.text()}`); });
@@ -181,6 +184,109 @@ await spaet.waitForFunction(() => /nicht mehr offen/.test(document.querySelector
   .then(() => check(true, 'Alter Link: klare Meldung'), async () => check(false, `Alter Link: ${await text(spaet, '#guest-status')} ${await text(spaet, '#guest-error')}`));
 await ben.waitForTimeout(1500);
 check(!(await ben.locator('#screen-tisch').isHidden()), 'Ben bleibt beim Linkwechsel am Tisch');
+
+
+// ---------- Gastgeberwechsel ----------
+for (const c of alleKontexte.splice(0)) await c.close();
+// Zustand der Seite als window.__st (Module sind Einzelstücke); Wartebedingungen müssen synchron sein,
+// sonst gilt schon das Promise als erfüllt.
+const zustand = (p) => p.evaluate(async () => { window.__st = (await import('/js/ui-basis.js')).state; });
+const modus = (p) => p.evaluate(() => window.__st?.mode);
+// Prüfausdruck über den Zustand der Seite (als Text an Playwright, nicht per eval in der Seite: die CSP verbietet das).
+const basis = (p, f) => p.evaluate(`(${f})(window.__st)`);
+// Spielt auf allen Seiten, bis überall die Abrechnung steht.
+async function spielen(seiten, ms = 180000) {
+  const bis = Date.now() + ms;
+  const fertig = new Set();
+  while (Date.now() < bis && fertig.size < seiten.length) {
+    for (const p of seiten) {
+      if (fertig.has(p)) continue;
+      if (await p.locator('#result:not([hidden])').count()) { fertig.add(p); continue; }
+      const ansage = p.locator('#ansage:not([hidden]) button');
+      if (await ansage.count()) {
+        const l = await ansage.allTextContents();
+        const w = l.find((x) => /^(Gut|Bassd scho|Weiter)$/.test(x)) ?? (l.includes('Muck') ? 'Muck' : l[0]);
+        await domClick(ansage.filter({ hasText: new RegExp(`^${w}$`) })).catch(() => {});
+        continue;
+      }
+      const legal = p.locator('#hand .karte-knopf.erlaubt');
+      if (await legal.count()) await domClick(legal).catch(() => {});
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return fertig.size === seiten.length;
+}
+{
+  let { page: H, ctx: hCtx } = await seite('wechsel-host');
+  await gastgeberAuf(H, 'Hanna');
+  await H.waitForFunction(() => /#t=/.test(document.querySelector('#tisch-link').value), null, { timeout: 20000 });
+  const wl = await H.inputValue('#tisch-link');
+  const [{ page: A }, { page: B }, { page: C }] = await Promise.all([seite('alois'), seite('berta'), seite('cilli')]);
+  await zumTisch(A, wl, 'Alois');
+  await zumTisch(B, wl, 'Berta');
+  await zumTisch(C, wl, 'Cilli');
+  check(await chipDa(H, 'Alois') && await chipDa(H, 'Berta') && await chipDa(H, 'Cilli'), 'Wechsel: drei Leute im Wartebereich');
+  await waehle(H, H.locator('#deckel-1 .einladen-knopf'), 'Alois');
+  await waehle(H, H.locator('#deckel-2 .einladen-knopf'), 'Berta');
+  await waehle(H, H.locator('#leute-reihen .leute-chip', { hasText: 'Cilli' }), 'Zuschauen lassen');
+  await platzDa(H, 2, 'Berta');
+  H.on('dialog', (d) => d.accept());
+  await domClick(H.locator('#austeilen'));
+  for (const p of [A, B, C]) await p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 });
+  for (const p of [H, A, B, C]) await zustand(p);
+  // Nachfolger: Alois (links), dann Berta, dann die Zuschauerin; alle haben den verschlüsselten Stand.
+  await A.waitForFunction(() => window.__st.nachfolgeGast?.rang === 0 && !!window.__st.reserve?.fertig, null, { timeout: 15000 })
+    .then(() => check(true, 'Alois ist erster Nachfolger und hat den Stand'), () => check(false, 'Alois hat kein Nachfolge-Zeichen oder keinen Stand'));
+  const raenge = await Promise.all([B, C].map((p) => basis(p, (st) => st.nachfolgeGast?.rang ?? null)));
+  check(raenge[0] === 1 && raenge[1] === 2, `Rangfolge Mitspieler vor Zuschauer (${raenge})`);
+  check(!(await basis(A, (st) => JSON.stringify(st.reserve?.fertig ?? '').includes('"hands"'))), 'Nachfolger kann den Stand vorab nicht lesen (verschlüsselt)');
+  // Ein paar Züge, dann fällt der Gastgeber aus (Netz weg, Verbindungen abgerissen).
+  await new Promise((r) => setTimeout(r, 2500));
+  const handB = await B.locator('#hand .karte-knopf').count();
+  await H.close(); // Tab des Gastgebers zu (Akku leer, weggewischt …)
+  const t0 = Date.now();
+  await A.waitForFunction(() => window.__st.mode === 'host' && !document.querySelector('#screen-tisch').hidden, null, { timeout: 90000 })
+    .then(() => check(true, `Alois übernimmt nach ${Math.round((Date.now() - t0) / 1000)} s als Gastgeber`), async () => check(false, `Alois übernimmt nicht: ${await text(A, '#guest-status')} | ${await modus(A)}`));
+  check(!(await A.locator('#screen-tisch').isHidden()), 'Neuer Gastgeber ist gleich am Tisch');
+  check(/Gastgeberwechsel: Alois/.test(await text(A, '#log')), 'Verlauf nennt den Gastgeberwechsel');
+  for (const [n, p] of [['Berta', B], ['Cilli', C]]) {
+    await p.waitForFunction(() => window.__st.guest?.hostName === 'Alois' && window.__st.guestVerbunden && !document.querySelector('#screen-tisch').hidden, null, { timeout: 60000 })
+      .then(() => check(true, `${n} ist beim neuen Gastgeber wieder am Tisch`), async () => check(false, `${n} nicht zurück: ${await text(p, '#guest-status')}`));
+  }
+  await B.waitForFunction((n) => document.querySelectorAll('#hand .karte-knopf').length >= 1, handB, { timeout: 15000 }).catch(() => {});
+  const handB2 = await B.locator('#hand .karte-knopf').count();
+  check(handB2 > 0 && handB2 <= handB, `Berta behält ihre Hand (${handB} → ${handB2} Karten)`);
+  check(await basis(A, (st) => st.substituted.has(0)), 'Auf dem Platz des alten Gastgebers spielt ein Bot');
+  // Der alte Gastgeber öffnet die Seite wieder und setzt die Partie fort: Er ist abgelöst und kommt
+  // über denselben Link als Gast auf seinen Platz.
+  H = await hCtx.newPage();
+  H.on('pageerror', (e) => fehler.push(`wechsel-host2 pageerror: ${e.message}`));
+  H.on('dialog', (d) => d.accept());
+  await H.goto(APP);
+  await H.waitForSelector('#start-fortsetzen:not([hidden])', { timeout: 10000 });
+  await domClick(H.locator('#start-fortsetzen'));
+  await zustand(H);
+  await H.waitForFunction(() => window.__st.mode === 'guest' && window.__st.guestVerbunden && !document.querySelector('#screen-tisch').hidden, null, { timeout: 90000 })
+    .then(() => check(true, 'Alter Gastgeber sitzt als Gast wieder am Tisch'), async () => check(false, `Alter Gastgeber: ${await modus(H)} | ${await text(H, '#guest-status')} | ${await text(H, '#guest-error')}`));
+  check(await basis(A, (st) => !st.substituted.has(0) && st.hostTypes[0] === 'remote'), 'Bot gibt den Platz an den alten Gastgeber zurück');
+  check(await basis(H, (st) => st.guestView?.seat === 0), 'Alter Gastgeber spielt wieder auf seinem Platz');
+  check(await spielen([A, B, H]), 'Runde nach dem Gastgeberwechsel endet bei allen');
+  // Alois steht bewusst auf: Berta führt sofort weiter.
+  let frage = '';
+  A.on('dialog', (d) => { frage = d.message(); d.accept(); });
+  await domClick(A.locator('#leave'));
+  check(/Berta führt dann den Tisch/.test(frage), `Rückfrage nennt die Nachfolgerin: ${frage.slice(0, 80)}`);
+  const t1 = Date.now();
+  await B.waitForFunction(() => window.__st.mode === 'host' && !document.querySelector('#screen-tisch').hidden, null, { timeout: 60000 })
+    .then(() => check(true, `Berta übernimmt nach dem Aufstehen nach ${Math.round((Date.now() - t1) / 1000)} s`), async () => check(false, `Berta übernimmt nicht: ${await text(B, '#guest-status')}`));
+  await H.waitForFunction(() => window.__st.guest?.hostName === 'Berta' && window.__st.guestVerbunden && !document.querySelector('#screen-tisch').hidden, null, { timeout: 60000 })
+    .then(() => check(true, 'Hanna ist bei Berta am Tisch'), async () => check(false, `Hanna: ${await text(H, '#guest-status')}`));
+  await C.waitForFunction(() => window.__st.guest?.hostName === 'Berta' && window.__st.guestVerbunden && !document.querySelector('#screen-tisch').hidden, null, { timeout: 60000 })
+    .then(() => check(true, 'Cilli schaut bei Berta wieder zu'), async () => check(false, `Cilli: ${await text(C, '#guest-status')}`));
+  check(await basis(B, (st) => st.game?.phase === 'fertig' && st.game.history.length > 0), 'Partie mit Stand beim neuen Gastgeber');
+  for (const [n, p] of [['Berta', B], ['Cilli', C], ['Hanna', H]]) console.log('     Zustand', n, await basis(p, (st) => JSON.stringify({ mode: st.mode, screen: st.screen, nf: st.nachfolgeGast?.rang ?? null, host: st.guest?.hostName ?? null })));
+  await hCtx.close();
+}
 
 // Dienst nicht erreichbar: Einladen von Hand mit Antwortcode.
 {

@@ -814,8 +814,14 @@ export function verlaufText(d, names) {
       if (!seatOk(d.seat)) return null;
       return tr(`Ein Bot übernimmt den Platz von ${name(d.seat)}.`, `A bot takes over ${name(d.seat)}’s seat.`);
     case 'fortgesetzt':
-      return tr('Partie fortgesetzt. Bots halten die Plätze der Mitspieler frei – über „Mitspieler“ neu einladen.',
-        'Game resumed. Bots keep the other players’ seats free – invite them again via “Players”.');
+      return tr('Partie fortgesetzt. Bots halten die Plätze der Mitspieler frei, bis sie über den Tisch-Link zurückkommen.',
+        'Game resumed. Bots keep the other players’ seats free until they come back via the table link.');
+    case 'wechsel':
+      // Der Gastgeber ist weg, ein anderer führt den Tisch weiter (seat: dessen Platz, null = Zuschauer).
+      if (d.seat !== null && !seatOk(d.seat)) return null;
+      return d.seat === null
+        ? tr('Gastgeberwechsel: Ein Zuschauer führt jetzt den Tisch, die Partie geht weiter.', 'Host change: a spectator now runs the table, the game goes on.')
+        : tr(`Gastgeberwechsel: ${name(d.seat)} führt jetzt den Tisch, die Partie geht weiter.`, `Host change: ${name(d.seat)} now runs the table, the game goes on.`);
     default:
       return null;
   }

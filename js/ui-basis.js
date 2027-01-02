@@ -40,12 +40,15 @@ export const state = {
   meinPlatz: 0, // Gastgeber: eigener Platz (null = schaut zu)
   tisch: null, // Gastgeber: Tisch beim Vermittlungsdienst { id, schluessel, geheim, ice, iceZeit, epoche, offen, ab }
   tischFehler: null, // Gastgeber: Tisch ließ sich nicht öffnen
+  tischAlt: null, // Gastgeber: gespeicherter Tisch, der beim Fortsetzen wieder geöffnet wird
   neuVids: new Map(), // Gastgeber: Verbindung ohne Ausweis -> { gast, tischId, name, timer }
   vidTid: new Map(), // Gastgeber: Verbindung -> Geräte-Kennung
   handEinladung: null, // Gastgeber: { vid, code, link } einer Einladung von Hand
   tischbuch: null, // Gast: Liste vom Gastgeber { leute, bots, du }
   beitritt: null, // Gast: laufendes Anklopfen
   weggeschickt: false, // Gast: vom Gastgeber weggeschickt (kein automatischer Wiedereinstieg)
+  nachfolgeGast: null, // Gast: { tischId, token, rang }, wenn dieses Gerät den Tisch übernehmen soll
+  reserve: null, // Gast als Nachfolger: ReserveSammler mit dem verschlüsselten Stand
   names: ['Toni', 'Sepp', 'Vroni', 'Klaus'],
   rules: null,
   revealed: null, // Ein-Gerät: Sitz, dessen Hand gerade sichtbar ist

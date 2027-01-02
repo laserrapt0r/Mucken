@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.0 – 02.01.2027
+
+- **Gastgeberwechsel:** Fällt der Gastgeber aus oder steht er mitten in der Partie auf, führt ein Mitspieler (sonst ein Zuschauer) den Tisch weiter. Alle verbinden sich von selbst über denselben Link neu, die Partie läuft mit Stand und Karten weiter, auf dem Platz des bisherigen Gastgebers spielt ein Bot. Kommt er zurück, sitzt er als Gast wieder auf seinem Platz.
+- Den Spielstand für den Wechsel bekommen die Nachfolger vorab nur verschlüsselt; den Schlüssel gibt der Vermittlungsdienst erst bei der Übernahme heraus. So sieht vorher niemand fremde Karten.
+- „Partie fortsetzen“ als Gastgeber öffnet wieder den gespeicherten Tisch statt eines neuen, der bisherige Link gilt also weiter. Wurde der Tisch inzwischen übernommen, kommt man dort als Gast zurück.
+
 ## 0.6.1 – 02.01.2027
 
 - Im Mehrgerätespiel steht links auf der Tafel, wer am Tisch sitzt (der Gastgeber mit 🔑, Bots als Anzahl), wer zuschaut und – für den Gastgeber – wer im Wartebereich steht. Antippen öffnet die ganze Liste „Leute“. Auf dem Handy bleibt es beim Knopf „Leute“.

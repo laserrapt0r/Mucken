@@ -10,7 +10,7 @@ import { spracheStarten } from './seite-sprache.js';
 import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, TURN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, readRulesForm, refreshRulesForm, regelKurzZeigen, rulesNext, writeRulesForm } from './ui-regeln.js';
 import { amTischHinweis, amTischVergessen, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, guestAnswer, lobbyMeldung, netzAufraeumen, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, zeigeQr } from './ui-besetzen.js';
-import { gastgeberBeenden, gastgeberStarten, handAntwort, handEinladen, leuteAnzeigen, leuteOeffnen, neuerTischLink } from './ui-leute.js';
+import { gastgeberBeenden, gastgeberStarten, handAntwort, handEinladen, leuteAnzeigen, leuteOeffnen, nachfolgerName, neuerTischLink } from './ui-leute.js';
 import { meinAusweis } from './ausweis.js';
 import { TISCH_KEY } from './vermittlung.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
@@ -25,12 +25,15 @@ export function leaveGame(goHome = true) {
   queueMicrotask(wachHalten); // nach dem Aufräumen prüfen, ob noch wach gehalten werden muss
   clearTimeout(state.botTimer);
   state.botTimer = null;
+  // Zuerst: Mit laufender Partie übergibt der Gastgeber an seinen Nachfolger (braucht noch state.game).
+  if (state.mode === 'host' || state.host) gastgeberBeenden();
   state.game = null;
   state.revealed = null;
   resetAni();
   $('cover').hidden = true;
-  if (state.mode === 'host' || state.host) gastgeberBeenden();
   state.beitritt = null;
+  state.nachfolgeGast = null;
+  state.reserve = null;
   if (state.guest) {
     state.guest.close();
     state.guest = null;
@@ -60,6 +63,8 @@ export function leaveGame(goHome = true) {
 
 export function confirmLeave() {
   if (partyVisible() && state.mode === 'guest') return window.confirm(tr('Die laufende Partie verlassen?', 'Leave the current game?'));
+  const nf = state.mode === 'host' && partyVisible() ? nachfolgerName() : null;
+  if (nf) return window.confirm(tr(`Aufstehen? ${nf} führt dann den Tisch, die Partie läuft ohne dich weiter. Über den Tisch-Link kommst du als Gast zurück.`, `Leave? ${nf} will then run the table and the game goes on without you. You can come back as a guest via the table link.`));
   if (partyVisible()) return window.confirm(tr('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.', 'Leave the current game? It stays saved until a new game starts and can be resumed from the start page.'));
   if (state.mode === 'host' && [...state.leute.values()].some((p) => p.tid !== state.meinTid && p.da)) return window.confirm(tr('Die Verbindungen zu den anderen trennen und den Tisch schließen?', 'Disconnect the others and close the table?'));
   if (state.mode === 'guest' && (state.guest || state.beitritt)) {

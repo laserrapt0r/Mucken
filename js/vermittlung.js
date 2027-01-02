@@ -155,9 +155,9 @@ export async function gastAblehnen(tisch, gast) {
   try { await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, abgelehnt: true }); } catch { /* verfällt ohnehin */ }
 }
 
-// Nachfolger hinterlegen (nur Hashes der Token).
-export async function nachfolgeSetzen(tisch, hashes) {
-  await anfrage('POST', `/v1/t/${tisch.id}/nachfolge`, { geheim: tisch.geheim, liste: hashes });
+// Nachfolger hinterlegen (nur Hashes der Token) samt der Kiste zum Reserve-Stand.
+export async function nachfolgeSetzen(tisch, hashes, kiste) {
+  await anfrage('POST', `/v1/t/${tisch.id}/nachfolge`, { geheim: tisch.geheim, liste: hashes, kiste });
 }
 
 // Der Gastgeber geht bewusst: Der erste Nachfolger darf sofort übernehmen.
@@ -209,8 +209,8 @@ export async function antwortSenden(id, schluessel, gast, code) {
   await anfrage('POST', `/v1/t/${id}/antwort`, { gast, antwort: await verschluesseln(schluessel, code) });
 }
 
-// Nachfolger übernimmt den verwaisten Tisch. → { epoche, ice }
+// Nachfolger übernimmt den verwaisten Tisch. → { epoche, ice, kiste }
 export async function tischUebernehmen(id, token, geheimNeu, epoche) {
   const d = await anfrage('POST', `/v1/t/${id}/uebernehmen`, { token, geheimNeu, epoche });
-  return { epoche: d?.epoche ?? null, ice: iceAus(d) ?? [] };
+  return { epoche: d?.epoche ?? null, ice: iceAus(d) ?? [], kiste: typeof d?.kiste === 'string' ? d.kiste : null };
 }

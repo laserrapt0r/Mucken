@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
@@ -13,7 +13,7 @@ const DATEIEN = [
   'css/style.css',
   'js/app.js', 'js/bot.js', 'js/cards.js', 'js/engine.js', 'js/klang.js', 'js/net.js', 'js/qr.js', 'js/sprache.js',
   'js/i18n.js', 'js/seite-sprache.js', 'js/text-en.js', 'js/konfig.js', 'js/vermittlung.js',
-  'js/statistik.js', 'js/ui-statistik.js', 'js/ausweis.js', 'js/ui-leute.js',
+  'js/statistik.js', 'js/ui-statistik.js', 'js/ausweis.js', 'js/ui-leute.js', 'js/reserve.js',
   'js/ui-basis.js', 'js/ui-besetzen.js', 'js/ui-einsteiger.js', 'js/ui-gespraech.js', 'js/ui-regeln.js', 'js/ui-spiellauf.js', 'js/ui-tisch.js',
   'fonts/kreide.woff2',
   'img/holz.webp', 'img/flagge-gb.svg', 'img/flagge-de.svg', 'img/logo-mucken.svg', 'img/logo-zum-mucken.svg', 'img/karten/rueckseite.webp', ...KARTEN,

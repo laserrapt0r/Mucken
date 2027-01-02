@@ -92,7 +92,9 @@ const [k2, kd2] = await j('POST', `${T}/klopfen`, { gast: gC, anfrage: 'NAMEC2' 
 ok(k2 === 200 && kd2.gast === gC, 'erneutes Klopfen behält das Zeichen');
 // Nachfolge und Übernahme
 const tok = ['1', '2', '3'].map((z) => z.repeat(32));
-ok((await j('POST', `${T}/nachfolge`, { geheim: hg, liste: [await sha(tok[0]), await sha(tok[1])] }))[0] === 200, 'Nachfolger hinterlegt');
+ok((await j('POST', `${T}/nachfolge`, { geheim: hg, liste: [await sha(tok[0])], kiste: 'kurz' }))[0] === 400, 'Nachfolge: ungültige Kiste 400');
+ok((await j('POST', `${T}/nachfolge`, { geheim: hg, liste: [await sha(tok[0]), await sha(tok[1])], kiste: 'K'.repeat(22) }))[0] === 200, 'Nachfolger mit Kiste hinterlegt');
+ok(!JSON.stringify((await j('GET', T))[1]).includes('KKKK'), 'Vorschau verrät die Kiste nicht');
 const wartenLaeuft = j('POST', `${T}/warten`, { geheim: hg });
 const [u0, ud0] = await j('POST', `${T}/uebernehmen`, { token: tok[0], geheimNeu: 'b'.repeat(32), epoche: 1 });
 ok(u0 === 409 && ud0.fehler === 'frueh', 'keine Übernahme, solange der Gastgeber wartet');
@@ -104,6 +106,7 @@ ok((await j('POST', `${T}/uebernehmen`, { token: tok[1], geheimNeu: 'b'.repeat(3
 ok((await j('POST', `${T}/uebernehmen`, { token: tok[0], geheimNeu: 'b'.repeat(32), epoche: 7 }))[1]?.fehler === 'epoche', 'falsche Epoche 409');
 const anspruch = await Promise.all([j('POST', `${T}/uebernehmen`, { token: tok[0], geheimNeu: 'b'.repeat(32), epoche: 1 }), j('POST', `${T}/uebernehmen`, { token: tok[0], geheimNeu: 'c'.repeat(32), epoche: 1 })]);
 const sieger = anspruch.filter((x) => x[0] === 200);
+ok(sieger[0]?.[1].kiste === 'K'.repeat(22), 'Sieger bekommt die Kiste');
 ok(sieger.length === 1 && sieger[0][1].epoche === 2 && anspruch.some((x) => x[1]?.fehler === 'epoche'), `gleichzeitige Übernahme: genau eine (${anspruch.map((x) => x[0])})`);
 const hg2 = anspruch[0][0] === 200 ? 'b'.repeat(32) : 'c'.repeat(32);
 ok((await j('POST', `${T}/warten`, { geheim: hg }))[1]?.fehler === 'abgeloest', 'alter Gastgeber: abgelöst');
@@ -112,9 +115,10 @@ ok((await j('POST', `${T}/abholen`, { gast: gC }))[0] === 404, 'Beitritte beim a
 ok((await j('PUT', T, { geheim: hg2, info: 'INFO2' }))[1]?.epoche === 2, 'neuer Gastgeber frischt den Tisch auf');
 const [k3, kd3] = await j('POST', `${T}/klopfen`, { anfrage: 'NAMED' });
 ok(k3 === 200 && kd3.epoche === 2 && (await j('POST', `${T}/warten`, { geheim: hg2 }))[1].ereignisse[0]?.anfrage === 'NAMED', 'Klopfen erreicht den neuen Gastgeber');
-ok((await j('POST', `${T}/nachfolge`, { geheim: hg2, liste: [await sha(tok[2])] }))[0] === 200 && (await j('POST', `${T}/uebergeben`, { geheim: hg2 }))[0] === 200, 'Gastgeber übergibt');
+ok((await j('POST', `${T}/nachfolge`, { geheim: hg2, liste: [await sha(tok[2]), await sha(tok[0])] }))[0] === 200 && (await j('POST', `${T}/uebergeben`, { geheim: hg2 }))[0] === 200, 'Gastgeber übergibt');
+ok((await j('POST', `${T}/uebernehmen`, { token: tok[0], geheimNeu: 'e'.repeat(32), epoche: 2 }))[1]?.fehler === 'frueh', 'nach Übergabe gilt die Rangfolge weiter');
 const [u3, ud3] = await j('POST', `${T}/uebernehmen`, { token: tok[2], geheimNeu: 'd'.repeat(32), epoche: 2 });
-ok(u3 === 200 && ud3.epoche === 3, 'nach Übergabe sofort übernommen');
+ok(u3 === 200 && ud3.epoche === 3 && ud3.kiste === null, 'nach Übergabe sofort übernommen (Kiste nur einmal)');
 ok((await j('DELETE', T, { geheim: 'd'.repeat(32) }))[0] === 200 && (await j('GET', T))[0] === 404, 'Tisch aufgelöst');
 ok((await j('PUT', T, { geheim: 'f'.repeat(32), info: 'FREMD' }))[0] === 409, 'aufgelöster Tisch: Grabstein');
 ok((await j('POST', `/v1/t/${tid}/einloesen`, {}))[0] === 404, 'Tisch kennt kein einloesen');

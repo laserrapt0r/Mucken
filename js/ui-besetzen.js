@@ -1,9 +1,10 @@
 // Tisch besetzen, Einladen und Beitreten über das Netz. Alle Texte über textContent (kein innerHTML).
 // Teilnehmer, Wartebereich und Setzen des Gastgebers stehen in ui-leute.js.
-import { Game, checkView } from './engine.js';
+import { DEFAULT_RULES, Game, checkView } from './engine.js';
 import { Guest, LINK_KEY, STUN_MUSTER, cleanChat, cleanName, codeFromInput, fromCode, nachsicht, reinerText, turnEintrag, ueberEigenesRelais, PROTOKOLL } from './net.js';
 import { TID_MUSTER, ausweisText, meinAusweis, unterschreiben } from './ausweis.js';
-import { TISCH_KEY, angebotAbholen, antwortSenden, klopfen, tischAusText, tischVorschau } from './vermittlung.js';
+import { TISCH_KEY, angebotAbholen, antwortSenden, klopfen, tischAusText, tischUebernehmen, tischVorschau, zufallHex } from './vermittlung.js';
+import { ReserveSammler, reserveLesen } from './reserve.js';
 import { tr } from './i18n.js';
 import { Klang } from './klang.js';
 import { qrSvg } from './qr.js';
@@ -15,7 +16,7 @@ import { renderTable, resetAni, setStatus } from './ui-tisch.js';
 import { leaveGame, wachHalten } from './app.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
 import { statistikAnzeigen } from './ui-statistik.js';
-import { einladungZeigen, gastgeberBeenden, gastgeberStarten, handKarteZeigen, leuteAnzeigen, leuteReihen, menuPerson, menuPlatz, personAufPlatz, platzRolle, sitzVerbunden, sortierteLeute, tischInfoAuffrischen } from './ui-leute.js';
+import { einladungZeigen, gastgeberBeenden, gastgeberStarten, gastgeberWerden, handKarteZeigen, leuteAnzeigen, leuteReihen, menuPerson, menuPlatz, personAufPlatz, platzRolle, sitzVerbunden, sortierteLeute, tischInfoAuffrischen } from './ui-leute.js';
 
 // Meldung unter dem Tischplan; sie wird in Sicht gerollt, damit sie nicht unbemerkt bleibt.
 // ok = Erfolgsmeldung (grün statt rot).
@@ -330,8 +331,12 @@ export function platzHalten(seat) {
   if (state.game.phase !== 'fertig') {
     state.game.log({ k: 'weg', seat, min: Math.round(HALTE_MS / 60000) });
   }
-  halteUhr ??= setInterval(halteUhrTick, 1000);
+  halteUhrStarten();
   refresh();
+}
+
+export function halteUhrStarten() {
+  halteUhr ??= setInterval(halteUhrTick, 1000);
 }
 
 // Restzeit als „m:ss“.
@@ -590,6 +595,8 @@ async function beitreten(name) {
     }
     if (!aktiv()) return;
     sitzungMerken({ tisch, gast: k.gast, beantwortet: true });
+    if (k.verwaist && await uebernahmeVersuchen(tisch, k.epoche, aktiv)) return;
+    if (!aktiv()) return;
     setText('guest-status', k.verwaist
       ? tr(`${von} ist gerade nicht erreichbar. Ich versuche es weiter …`, `${von} can’t be reached right now. Still trying …`)
       : tr(`Klopfe bei ${von} an …`, `Knocking at ${von}’s table …`));
@@ -607,7 +614,11 @@ async function beitreten(name) {
       if (!aktiv()) return;
       if (r.abgelehnt) return beitrittEnde(tr(`${von} kann gerade niemanden mehr aufnehmen (Tisch voll).`, `${von} can’t take anyone else right now (table full).`));
       if (r.code) code = r.code;
-      else if (r.verwaist) setText('guest-status', tr(`${von} ist gerade nicht erreichbar. Ich versuche es weiter …`, `${von} can’t be reached right now. Still trying …`));
+      else if (r.verwaist) {
+        if (await uebernahmeVersuchen(tisch, k.epoche, aktiv)) return;
+        if (!aktiv()) return;
+        setText('guest-status', tr(`${von} ist gerade nicht erreichbar. Ich versuche es weiter …`, `${von} can’t be reached right now. Still trying …`));
+      }
     }
     if (code === null) {
       await pause(Math.min(warte, 5000));
@@ -641,6 +652,72 @@ async function beitreten(name) {
     beitretenAnzeigen();
     return;
   }
+}
+
+// ---------- Gastgeberwechsel (Gastseite) ----------
+// Ist der Gastgeber weg und dieses Gerät als Nachfolger bestimmt, übernimmt es den Tisch beim Dienst.
+// Der bekommt dabei die Kiste, mit der sich der vorab geschickte Stand öffnen lässt.
+async function uebernahmeVersuchen(tisch, epoche, aktiv) {
+  const n = state.nachfolgeGast;
+  if (!n || n.tischId !== tisch.id || !state.reserve?.fertig || !Number.isInteger(epoche)) return false;
+  setText('guest-status', tr('Der Gastgeber ist weg. Du übernimmst gleich den Tisch …', 'The host is gone. You’ll take over the table shortly …'));
+  // Der Dienst sagt „zu früh“, solange der alte Gastgeber noch als wartend gilt oder ein Nachfolger mit
+  // höherem Rang noch dran ist; dann geduldig weiter versuchen (höchstens ein paar Minuten).
+  const bis = Date.now() + 4 * 60000;
+  while (aktiv() && Date.now() < bis) {
+    const geheim = zufallHex();
+    let r;
+    try {
+      r = await tischUebernehmen(tisch.id, n.token, geheim, epoche);
+    } catch (e) {
+      if (e.code === 'frueh') {
+        await pause(Math.min(20000, Math.max(2000, Number(e.daten?.warte) || 5000)));
+        continue;
+      }
+      if (['epoche', 'token'].includes(e.code) || e.art === 'abgelaufen') {
+        state.nachfolgeGast = null; // jemand anderes war schneller oder der Tisch ist zu
+        return false;
+      }
+      await pause(3000);
+      continue;
+    }
+    state.nachfolgeGast = null;
+    const neu = { ...tisch, geheim, epoche: r.epoche, ice: r.ice };
+    let stand = null;
+    try {
+      stand = await reserveLesen(state.reserve.fertig, r.kiste);
+    } catch { /* unlesbar: dann ohne Partie weiter (siehe unten) */ }
+    state.reserve = null;
+    const not = await notStand();
+    try {
+      await gastgeberWerden(stand ?? not, neu);
+    } catch {
+      await gastgeberWerden(not, neu);
+    }
+    return true;
+  }
+  return false;
+}
+
+// Ohne brauchbaren Stand: Tisch ohne Partie weiterführen, die anderen kommen in den Wartebereich.
+async function notStand() {
+  const ich = (await meinAusweis()).tid;
+  const name = cleanName($('gast-name').value) || tr('Gast', 'Guest');
+  const names = state.names.slice();
+  names[0] = name;
+  return { v: 1, altTid: null, rules: state.guestView?.rules ?? state.rules ?? structuredClone(DEFAULT_RULES), names, sitz: [ich, null, null, null], leute: [{ tid: ich, name, rolle: 'platz' }], substituted: [], game: null };
+}
+
+// Der bisherige Gastgeber wurde abgelöst: über denselben Link als Gast zurück an den Tisch.
+export async function alsGastZurueck(tisch, name) {
+  leaveGame(false);
+  state.nachfolgeGast = null;
+  state.reserve = null;
+  $('gast-name').value = cleanName(name);
+  showScreen('beitreten');
+  await einladungUebernehmen(`#${TISCH_KEY}=${tisch.id}.${tisch.schluessel}`, { ausLink: true });
+  setText('guest-status', tr('Ein anderer führt jetzt den Tisch. Du kommst als Gast zurück auf deinen Platz …', 'Someone else runs the table now. You’re coming back as a guest to your seat …'));
+  if (state.gastAngebot?.dienst) beitreten(cleanName(name) || tr('Gast', 'Guest'));
 }
 
 // Beitreten endgültig gescheitert (Tisch aufgelöst, voll, andere Version).
@@ -983,6 +1060,25 @@ export function onGuestMessage(msg) {
       showScreen('beitreten');
       gastStandZeigen();
     }
+  } else if (msg.type === 'wechsel') {
+    // Der Gastgeber steht auf und übergibt: gleich wieder anklopfen (dann beim Nachfolger oder als dieser).
+    if (state.gastTisch && !state.weggeschickt) {
+      if (state.guestView) {
+        state.guestView = null;
+        state.tableShown = false;
+        showScreen('beitreten');
+      }
+      wiederVersuche = 0;
+      wiederAnklopfen(tr('Der Gastgeber ist aufgestanden – es geht gleich weiter …', 'The host has left – carrying on in a moment …'), 600);
+    }
+  } else if (msg.type === 'nachfolge') {
+    // Dieses Gerät soll bei einem Ausfall den Tisch übernehmen (Rang 0–2) – oder nicht mehr.
+    if (msg.token === null) state.nachfolgeGast = null;
+    else if (typeof msg.token === 'string' && /^[0-9a-f]{32}$/.test(msg.token) && [0, 1, 2].includes(msg.rang) && state.gastTisch) {
+      state.nachfolgeGast = { tischId: state.gastTisch.id, token: msg.token, rang: msg.rang };
+    }
+  } else if (msg.type === 'reserve') {
+    if (state.nachfolgeGast) (state.reserve ??= new ReserveSammler()).nimm(msg);
   } else if (msg.type === 'link') {
     // Neuer Tisch-Link vom Gastgeber: für einen Wiedereinstieg merken.
     if (typeof msg.id === 'string' && typeof msg.schluessel === 'string' && tischAusText(`#${TISCH_KEY}=${msg.id}.${msg.schluessel}`)) {

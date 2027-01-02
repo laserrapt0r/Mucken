@@ -21,7 +21,9 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
   Grabstein, damit niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim
   Verlassen des Tisches löscht der Gastgeber den Tisch selbst. Ein Anklopfen ohne Fortgang verfällt
   nach 2 Minuten.
-- Gespeichert sind vom Gastgeber nur **Hashes** (Geheimnis, Nachfolge-Zeichen), kein Klartext.
+- Gespeichert sind vom Gastgeber nur **Hashes** (Geheimnis, Nachfolge-Zeichen), kein Klartext. Dazu kommt
+  für den Gastgeberwechsel die „Kiste“: ein Schlüssel zu einem Spielstand, den der Dienst selbst nie bekommt
+  (der läuft direkt zwischen den Geräten).
 - Auch den Namen des Gastgebers für die Vorschau und den Namen, mit dem ein Gast anklopft, bekommt er nur
   verschlüsselt mit demselben Schlüssel aus dem Link.
 - Die Spieldaten selbst laufen nie über den Worker. Sie gehen direkt oder über TURN zwischen den
@@ -105,9 +107,9 @@ verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
 | `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll) |
 | `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot } \| { abgelehnt } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot; 409 `ersetzt`, wenn er neu geklopft hat |
 | `POST /v1/t/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur einmal je Angebot |
-| `POST /v1/t/:id/nachfolge` | `{ geheim, liste }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen (Gastgeberwechsel) |
-| `POST /v1/t/:id/uebernehmen` | `{ token, geheimNeu, epoche }` | Nachfolger übernimmt einen verwaisten Tisch; in der hinterlegten Reihenfolge gestaffelt |
-| `POST /v1/t/:id/uebergeben` | `{ geheim }` | Gastgeber geht absichtlich: der Tisch gilt sofort als verwaist |
+| `POST /v1/t/:id/nachfolge` | `{ geheim, liste, kiste? }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen und den Schlüssel („Kiste“) zum verschlüsselten Spielstand, den die Nachfolger vorab bekommen |
+| `POST /v1/t/:id/uebernehmen` | `{ token, geheimNeu, epoche }` → `{ epoche, kiste, iceServers? }` | Nachfolger übernimmt einen verwaisten Tisch, in der hinterlegten Reihenfolge gestaffelt; nur er bekommt die Kiste, und nur einmal |
+| `POST /v1/t/:id/uebergeben` | `{ geheim }` | Gastgeber geht absichtlich: der Tisch gilt sofort als verwaist, die Staffel der Nachfolger gilt weiter |
 | `DELETE /v1/t/:id` | `{ geheim }` | Gastgeber schließt den Tisch |
 
 `id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim`, `gast` und `token` aus 32 Hex-Zeichen.

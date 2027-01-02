@@ -6,7 +6,8 @@ import { tr } from './i18n.js';
 import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode, substituteDisconnected } from './ui-besetzen.js';
-import { gastgeberStarten, leuteAnzeigen, leuteSichern, leuteWiederherstellen, sichtenSenden, sitzeAbleiten, tischAufmachen } from './ui-leute.js';
+import { leuteAnzeigen, leuteSichern, leuteWiederherstellen, sichtenSenden, sitzeAbleiten } from './ui-leute.js';
+import { meinAusweis } from './ausweis.js';
 import { botSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, startGeben, stichAlsGesehen } from './ui-tisch.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
@@ -217,36 +218,40 @@ export function gespeichertePartie() {
   }
 }
 
-export function partieFortsetzen() {
+const ausweisTid = async () => {
+  try { return (await meinAusweis()).tid; } catch { return null; }
+};
+
+export async function partieFortsetzen() {
   const d = gespeichertePartie();
   if (!d) {
     $('start-fortsetzen').hidden = true;
     return;
   }
   leaveGame(false);
-  setMode(d.mode);
   state.rules = d.game.rules;
   state.names = d.game.names.slice();
   if (d.mode === 'host') {
     // Teilnehmer und Tisch-Link wiederherstellen: Wer über den Link zurückkommt, sitzt wieder auf
-    // seinem Platz. Bis dahin spielen Bots.
+    // seinem Platz. Bis dahin spielen Bots. Den gespeicherten Tisch öffnet gastgeberStarten (über setMode).
+    const meinTid = await ausweisTid();
+    state.meinTid ??= meinTid;
     const alt = leuteWiederherstellen(d.tisch);
     if (d.tisch?.meinTid && d.tisch.meinTid !== state.meinTid) { state.leute.clear(); state.sitz = [null, null, null, null]; }
     if (!state.sitz.some(Boolean)) state.sitz[Math.max(0, d.types.indexOf('self'))] = state.meinTid;
     for (let i = 0; i < 4; i++) {
       if (state.sitz[i] && state.sitz[i] !== state.meinTid) state.substituted.add(i);
     }
-    state.seatTypes = state.hostTypes;
     state.tisch = null;
     state.tischFehler = null;
-    gastgeberStarten().then(() => {
-      if (alt && state.tisch === null) tischAufmachen(alt);
-    });
+    state.tischAlt = alt;
+    setMode('host');
     sitzeAbleiten();
     if (state.substituted.size) {
       d.game.log({ k: 'fortgesetzt' });
     }
   } else {
+    setMode(d.mode);
     state.localTypes = d.types.slice();
     state.seatTypes = state.localTypes;
   }

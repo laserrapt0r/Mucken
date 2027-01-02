@@ -8,12 +8,14 @@
 import { Game } from './engine.js';
 import { Host, PROTOKOLL, cleanChat, cleanName } from './net.js';
 import { TID_MUSTER, ausweisPruefen, ausweisText, meinAusweis } from './ausweis.js';
-import { angebotSenden, gastAblehnen, neuerTisch, tischLink, tischOeffnen, tischSchliessen, tischWarten, vermittlungAn } from './vermittlung.js';
+import { angebotSenden, gastAblehnen, nachfolgeSetzen, neuerTisch, sha256Hex, tischLink, tischOeffnen, tischSchliessen, tischUebergeben, tischWarten, vermittlungAn, zufallHex } from './vermittlung.js';
+import { neueKiste, reservePacken, stuecke, MAX_STUECKE } from './reserve.js';
 import { tr } from './i18n.js';
 import { SPRUECHE } from './sprache.js';
-import { $, button, el, partyVisible, setText, state } from './ui-basis.js';
-import { alleDaMelden, buildSeatPlan, einladungsLink, freudenSignal, lobbyMeldung, platzHalten, stunServers, turnServers, turnUhrStarten } from './ui-besetzen.js';
+import { $, button, el, partyVisible, setText, showScreen, state } from './ui-basis.js';
+import { HALTE_MS, alleDaMelden, alsGastZurueck, buildSeatPlan, einladungsLink, freudenSignal, halteUhrStarten, lobbyMeldung, platzHalten, stunServers, turnServers, turnUhrStarten } from './ui-besetzen.js';
 import { apply, partieSpeichern, refresh } from './ui-spiellauf.js';
+import { resetAni, stichAlsGesehen } from './ui-tisch.js';
 import { SPRUCH_ABSTAND, chatErlaubt, sprichAmTisch, spruchErlaubt, zeigeChat } from './ui-gespraech.js';
 import { wachHalten } from './app.js';
 
@@ -110,7 +112,11 @@ export async function gastgeberStarten() {
     if (!state.sitz.includes(state.meinTid)) state.sitz[platz >= 0 ? platz : 0] = state.meinTid;
   }
   sitzeAbleiten();
-  if (vermittlungAn() && !state.tisch && !state.tischFehler) await tischAufmachen();
+  if (vermittlungAn() && !state.tisch && !state.tischFehler) {
+    const alt = state.tischAlt; // gespeicherter Tisch beim Fortsetzen einer Partie
+    state.tischAlt = null;
+    await tischAufmachen(alt);
+  }
   aenderung();
 }
 
@@ -132,7 +138,8 @@ export async function tischAufmachen(alt = null) {
     if (state.tisch !== tisch) return;
     state.tisch = null;
     state.tischFehler = e;
-    // Gespeicherter Tisch gehört inzwischen jemand anderem (Gastgeberwechsel) oder ist belegt: neu.
+    // Gespeicherter Tisch: inzwischen von einem Nachfolger übernommen → als Gast dorthin; sonst neu.
+    if (alt && e.code === 'abgeloest') return alsGastZurueck({ id: alt.id, schluessel: alt.schluessel }, meinName());
     if (alt && e.art === 'beantwortet') return tischAufmachen();
   }
   einladungZeigen();
@@ -163,16 +170,20 @@ export async function neuerTischLink() {
   const t = state.tisch;
   if (!t?.offen) return;
   for (const p of state.leute.values()) if (p.vid && p.da) state.host?.send(p.vid, { type: 'link', id: t.id, schluessel: t.schluessel });
+  aenderung(); // Nachfolger für den neuen Tisch hinterlegen
 }
 
 // Tisch beim Dienst schließen und alles Netz des Gastgebers abbauen (Verlassen, Moduswechsel).
 export function gastgeberBeenden() {
   const t = state.tisch;
+  const uebergabe = uebergabeVorbereiten(t);
   state.tisch = null;
   state.tischFehler = null;
+  clearTimeout(reserveUhr);
+  reserveUhr = null;
   t?.ab?.abort();
-  if (t) tischSchliessen(t);
-  state.host?.closeAll();
+  if (t && !uebergabe) tischSchliessen(t);
+  if (!uebergabe) state.host?.closeAll();
   state.host = null;
   for (const n of state.neuVids.values()) clearTimeout(n.timer);
   state.neuVids.clear();
@@ -223,12 +234,12 @@ async function tischLauschen(tisch) {
 }
 
 // Ein anderer hat den Tisch übernommen, während dieses Gerät weg war (Gastgeberwechsel).
+// Dieses Gerät kommt über denselben Link als Gast zurück und sitzt dann wieder auf seinem Platz.
 function abgeloest(tisch) {
   if (state.tisch !== tisch) return;
-  state.tisch = null;
+  state.tisch = null; // nicht löschen: Der Tisch gehört jetzt dem Nachfolger
   state.tischFehler = null;
-  lobbyMeldung(tr('Ein anderer Teilnehmer hat den Tisch inzwischen übernommen.', 'Another participant has taken over the table in the meantime.'));
-  einladungZeigen();
+  alsGastZurueck({ id: tisch.id, schluessel: tisch.schluessel }, meinName());
 }
 
 // ---------- Angebote für Klopfer ----------
@@ -495,6 +506,7 @@ export function anGaeste(msg) {
 // Ansichten verschicken: Mitspieler ihre eigene, Zuschauer die ohne Handkarten.
 export function sichtenSenden() {
   if (state.mode !== 'host' || !state.game || !state.host) return;
+  reserveBald();
   let offen = null;
   for (const p of state.leute.values()) {
     if (!p.vid || !p.da || p.rolle === 'warten') continue;
@@ -541,6 +553,7 @@ export function aenderung() {
     if (state.mode !== 'host') return;
     sitzeAbleiten();
     tischbuchSenden();
+    nachfolgeAbgleichen();
     if (state.game) refresh();
     if (state.screen === 'besetzen') buildSeatPlan();
     leuteAnzeigen();
@@ -550,7 +563,6 @@ export function aenderung() {
 
 // ---------- Setzen (nur der Gastgeber) ----------
 
-// Fragt mit eigenen Knöpfen; liefert den Wert des gewählten Knopfs oder null (abgebrochen).
 let frageEnde = null;
 // Auswahl mit eigenen Knöpfen; liefert den Wert oder null (Abbrechen, Esc, neue Frage).
 export function frage(titel, text, optionen) {
@@ -915,6 +927,170 @@ function zeileBot(i, was) {
   b.append(el('span', 'leute-name', state.names[i]), el('span', 'leute-was', was));
   z.append(b);
   return z;
+}
+
+// ---------- Gastgeberwechsel ----------
+// Der Gastgeber bestimmt bis zu drei Nachfolger (Mitspieler im Uhrzeigersinn, dann Zuschauer), gibt
+// jedem ein eigenes Zeichen und hinterlegt beim Dienst nur dessen Hash samt der Kiste. Den vollen Stand
+// bekommen die Nachfolger laufend verschlüsselt; lesen können sie ihn erst nach einer Übernahme.
+
+const RESERVE_MS = 700; // Stand höchstens so oft schicken
+let reserveUhr = null;
+let reserveNr = 0;
+let nachfolgeLaeuft = false;
+
+function nachfolgerWaehlen() {
+  const offen = (p) => p && p.tid !== state.meinTid && p.da && p.vid && state.host?.isOpen(p.vid);
+  const aus = [];
+  const start = state.meinPlatz ?? 0;
+  for (let k = 1; k <= 4; k++) {
+    const p = personAufPlatz((start + k) % 4);
+    if (offen(p) && !aus.includes(p.tid)) aus.push(p.tid);
+  }
+  for (const p of sortierteLeute()) if (p.rolle === 'zuschauer' && offen(p)) aus.push(p.tid);
+  return aus.slice(0, 3);
+}
+
+async function nachfolgeAbgleichen() {
+  const t = state.tisch;
+  if (!t?.offen || !state.host || nachfolgeLaeuft) return;
+  t.kiste ??= neueKiste();
+  const wahl = nachfolgerWaehlen();
+  const alt = t.nachfolger ?? [];
+  if (alt.length === wahl.length && alt.every((x, i) => x.tid === wahl[i])) return;
+  nachfolgeLaeuft = true;
+  try {
+    const zeichen = new Map(alt.map((x) => [x.tid, x.token]));
+    const liste = wahl.map((tid) => ({ tid, token: zeichen.get(tid) ?? zufallHex() }));
+    await nachfolgeSetzen(t, await Promise.all(liste.map((x) => sha256Hex(x.token))), t.kiste);
+    if (state.tisch !== t) return;
+    t.nachfolger = liste;
+    for (const x of alt) if (!wahl.includes(x.tid)) senden(x.tid, { type: 'nachfolge', token: null });
+    liste.forEach((x, rang) => senden(x.tid, { type: 'nachfolge', token: x.token, rang }));
+    reserveBald(true);
+  } catch { /* beim nächsten Anlass wieder */ } finally {
+    nachfolgeLaeuft = false;
+  }
+  if (state.tisch === t) {
+    const jetzt = nachfolgerWaehlen();
+    if (jetzt.join() !== (t.nachfolger ?? []).map((x) => x.tid).join()) nachfolgeAbgleichen();
+  }
+}
+
+function senden(tid, msg) {
+  const p = state.leute.get(tid);
+  if (p?.vid) state.host?.send(p.vid, msg);
+}
+
+// Was ein Nachfolger braucht, um nahtlos weiterzumachen.
+function reserveStand() {
+  return {
+    v: 1,
+    altTid: state.meinTid,
+    rules: state.rules,
+    names: state.names.slice(),
+    sitz: state.sitz.slice(),
+    leute: [...state.leute.values()].filter((p) => p.rolle !== 'warten').slice(0, MAX_LEUTE).map((p) => ({ tid: p.tid, name: p.name, rolle: p.rolle })),
+    substituted: [...state.substituted],
+    game: state.game ? state.game.toJSON() : null,
+  };
+}
+
+export function reserveBald(sofort = false) {
+  if (state.mode !== 'host' || !state.tisch?.nachfolger?.length) return;
+  if (reserveUhr && !sofort) return;
+  clearTimeout(reserveUhr);
+  reserveUhr = setTimeout(() => {
+    reserveUhr = null;
+    reserveSchicken(state.host, state.tisch, reserveStand(), nachfolgerVids(state.tisch)).catch(() => {});
+  }, sofort ? 0 : RESERVE_MS);
+}
+
+const nachfolgerVids = (t) => (t?.nachfolger ?? []).map((x) => state.leute.get(x.tid)?.vid).filter(Boolean);
+
+// vids vorab bestimmt: Beim Aufstehen ist die Teilnehmerliste schon geleert, wenn gepackt ist.
+async function reserveSchicken(host, t, stand, vids) {
+  if (!host || !t?.kiste || !vids.length) return;
+  const teile = stuecke(await reservePacken(stand, t.kiste));
+  if (teile.length > MAX_STUECKE) return;
+  const id = ++reserveNr;
+  for (const vid of vids) teile.forEach((teil, i) => host.send(vid, { type: 'reserve', id, i, n: teile.length, teil }));
+}
+
+// Bewusst aufstehen mitten in der Partie: Stand ein letztes Mal schicken, dann übergeben.
+// Liefert true, wenn ein Nachfolger bereitsteht (dann wird der Tisch nicht gelöscht).
+function uebergabeVorbereiten(t) {
+  const host = state.host;
+  if (!state.game || !t?.offen || !t.nachfolger?.length || !host) return false;
+  const stand = reserveStand();
+  const vids = nachfolgerVids(t);
+  const alle = [...state.leute.values()].map((p) => p.vid).filter(Boolean);
+  (async () => {
+    try { await reserveSchicken(host, t, stand, vids); } catch { /* dann mit dem letzten Stand */ }
+    await tischUebergeben(t); // erst freigeben, dann Bescheid sagen: der Nachfolger darf sofort
+    for (const vid of alle) host.send(vid, { type: 'wechsel' });
+    await new Promise((r) => setTimeout(r, 800)); // Nachrichten noch ankommen lassen
+    host.closeAll();
+  })();
+  return true;
+}
+
+// Wer übernimmt beim Aufstehen? (Für die Rückfrage.)
+export function nachfolgerName() {
+  const x = state.tisch?.nachfolger?.[0];
+  return state.game && x ? state.leute.get(x.tid)?.name ?? null : null;
+}
+
+// Der Nachfolger übernimmt: aus dem Reserve-Stand wird dieses Gerät Gastgeber.
+export async function gastgeberWerden(stand, tisch) {
+  const game = stand.game ? Game.fromJSON(stand.game) : null;
+  if (!Array.isArray(stand.sitz) || stand.sitz.length !== 4 || !Array.isArray(stand.leute) || !Array.isArray(stand.names)) throw new Error('Reserve unvollständig');
+  state.guest?.close();
+  state.guest = null;
+  state.guestView = null;
+  state.tableShown = false;
+  state.tischbuch = null;
+  state.beitritt = null;
+  state.mode = 'host';
+  state.meinTid = (await meinAusweis()).tid;
+  state.rules = game?.rules ?? stand.rules;
+  state.names = (game?.names ?? stand.names).slice(0, 4);
+  state.leute.clear();
+  state.substituted.clear();
+  state.gehalten = {};
+  for (const p of stand.leute.slice(0, MAX_LEUTE)) {
+    if (typeof p?.tid !== 'string' || !['platz', 'zuschauer'].includes(p.rolle)) continue;
+    state.leute.set(p.tid, { tid: p.tid, name: cleanName(p.name) || '?', pub: null, rolle: p.rolle, vid: null, da: p.tid === state.meinTid, seit: ++beitrittZaehler });
+  }
+  if (!state.leute.has(state.meinTid)) throw new Error('Nachfolger fehlt in der Reserve');
+  state.sitz = stand.sitz.map((t) => (typeof t === 'string' && state.leute.has(t) ? t : null));
+  sitzeAbleiten();
+  state.host = new Host({ iceServers: [], onMessage: onHostMessage, onStatus: onHostStatus });
+  state.tisch = { id: tisch.id, schluessel: tisch.schluessel, geheim: tisch.geheim, epoche: tisch.epoche, offen: true, ice: tisch.ice ?? [], iceZeit: Date.now() };
+  state.tischFehler = null;
+  if (game) {
+    // Auf dem Platz des alten Gastgebers spielt gleich ein Bot; die anderen kommen über den Link zurück
+    // und bekommen bis dahin ihre Frist wie nach einem Abriss (ohne eigene Verlaufszeile).
+    for (let i = 0; i < 4; i++) {
+      const p = personAufPlatz(i);
+      if (!p || p.tid === state.meinTid) continue;
+      if (p.tid === stand.altTid || game.phase === 'fertig') state.substituted.add(i);
+      else state.gehalten[i] = Date.now() + HALTE_MS;
+    }
+    sitzeAbleiten();
+    game.log({ k: 'wechsel', seat: state.meinPlatz });
+    halteUhrStarten();
+  }
+  state.game = game;
+  state.revealed = null;
+  resetAni();
+  if (game) stichAlsGesehen(game.view(null));
+  tischLauschen(state.tisch);
+  tischOeffnen(state.tisch, tischInfo()).catch(() => {}); // Vorschau nennt jetzt diesen Gastgeber
+  showScreen(game ? 'tisch' : 'besetzen');
+  if (game) refresh();
+  aenderung();
+  wachHalten();
 }
 
 // ---------- Fortsetzen nach dem Neuladen des Gastgebers ----------
