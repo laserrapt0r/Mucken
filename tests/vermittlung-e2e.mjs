@@ -84,6 +84,7 @@ await host.waitForFunction(() => /verbunden/.test(document.querySelector('#decke
 await ben.waitForFunction(() => /Verbunden/.test(document.querySelector('#guest-status').textContent), null, { timeout: 15000 })
   .then(() => check(true, 'Gast meldet „Verbunden“'), () => check(false, 'Gast meldet keine Verbindung'));
 check(/✓ Ben sitzt am Tisch/.test(await text(host, '#lobby-error')), `Erfolgsmeldung: ${await text(host, '#lobby-error')}`);
+check(/alle sind da\. Jetzt austeilen\?/.test(await text(host, '#lobby-error')) && await host.locator('#lobby-error button:text-is("Austeilen!")').count() === 1, 'Alle da: Angebot zum Austeilen mit Knopf');
 check(await host.locator('#einladung').isHidden(), 'Einladungskarte schließt nach dem Verbinden');
 
 // Derselbe Link noch einmal (weitergeleitet): klar als benutzt gemeldet.

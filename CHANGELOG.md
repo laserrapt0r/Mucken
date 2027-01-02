@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.7 – 02.01.2027
+
+- Sind vor der Partie alle eingeladenen Mitspieler verbunden, sagt die Seite „Alle Eingeladenen sitzen am Tisch. Jetzt austeilen?“ und bietet dort gleich einen Knopf „Austeilen!“ an; der große Austeilen-Knopf leuchtet kurz auf. Ohne Dialog, man kann auch weiter warten oder umsetzen.
+
 ## 0.5.6 – 02.01.2027
 
 - TURN-Zugangsdaten gelten 10 Stunden. Läuft eine Verbindung über das TURN-Relais, warnt die Seite 30 Minuten vor dem Ablauf; danach kommt der Gast über denselben Link von selbst zurück.

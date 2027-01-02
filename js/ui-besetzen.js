@@ -31,6 +31,22 @@ export function meldungSetzen(p, text, mehr = '') {
   p.append(' ', knopf);
 }
 
+// Vor der Partie: Sind alle eingeladenen Mitspieler verbunden, das einmal sagen und das Austeilen
+// gleich anbieten (ohne Dialog, der Gastgeber kann auch noch warten oder umsetzen).
+function alleDaMelden() {
+  const eingeladen = [1, 2, 3].filter((i) => state.seatTypes[i] === 'remote');
+  if (!eingeladen.length || !eingeladen.every((i) => state.host?.isOpen(i))) return;
+  const p = $('lobby-error');
+  meldungSetzen(p, eingeladen.length > 1
+    ? tr('✓ Alle Eingeladenen sitzen am Tisch. Jetzt austeilen?', '✓ Everyone you invited is at the table. Deal now?')
+    : tr(`✓ ${state.names[eingeladen[0]]} sitzt am Tisch, alle sind da. Jetzt austeilen?`, `✓ ${state.names[eingeladen[0]]} has joined, everyone is here. Deal now?`));
+  p.classList.add('ok');
+  p.append(' ', button('text-knopf warum-knopf', tr('Austeilen!', 'Deal!'), () => $('austeilen').click()));
+  $('austeilen').classList.remove('neu-markiert');
+  void $('austeilen').offsetWidth;
+  $('austeilen').classList.add('neu-markiert');
+}
+
 // Bestätigung mit Ton und kurzem Vibrieren (wo es das Gerät kann).
 function freudenSignal() {
   Klang.play('klopfen');
@@ -727,6 +743,7 @@ export function onHostStatus(seat, status) {
     }
     lobbyMeldung(tr(`✓ ${state.names[seat]} sitzt am Tisch.`, `✓ ${state.names[seat]} has joined the table.`), true);
     freudenSignal();
+    if (!state.game) alleDaMelden();
     // Während einer Partie kommt auf einen schon vergebenen Platz nur, wer dessen Schlüssel hat.
     if (state.game && (state.schluessel[seat] || state.ohneSchluessel.has(seat))) pruefungStarten(seat);
     else {
