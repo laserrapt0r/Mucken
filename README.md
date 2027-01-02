@@ -65,7 +65,7 @@ Die Geräte verbinden sich direkt miteinander (WebRTC, DTLS-verschlüsselt). Git
 
 Der Verbindungscode bzw. der Schlüssel steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen. Unbeantwortete Einladungen verfallen nach 30 Minuten. Gastgeber und Gast prüfen, ob sie dieselbe Protokollversion haben, und melden sonst klar, wer die Seite neu laden muss.
 
-**Vermittlungsdienst:** Der Ordner `vermittlung/` enthält einen Cloudflare Worker, der Angebot und Antwort verschlüsselt weiterreicht und auf Wunsch Zugangsdaten für den TURN-Server von Cloudflare ausgibt. Mit TURN klappt die Verbindung auch dort, wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind. Einrichtung, Datenschutz und Kosten stehen in [`vermittlung/LIESMICH.md`](vermittlung/LIESMICH.md). Solange in `js/konfig.js` keine Adresse eingetragen ist, läuft alles über den Austausch von Hand. Das gilt auch, wenn der Dienst einmal nicht erreichbar ist.
+**Vermittlungsdienst:** Der Ordner `vermittlung/` enthält einen Cloudflare Worker, der Angebot und Antwort verschlüsselt weiterreicht und auf Wunsch Zugangsdaten für den TURN-Server von Cloudflare ausgibt. Mit TURN klappt die Verbindung auch dort, wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind. Einrichtung, Datenschutz und Kosten stehen in [`vermittlung/LIESMICH.md`](vermittlung/LIESMICH.md). Die veröffentlichte Seite nutzt den Dienst unter `https://mucken-vermittlung.laserrapt0r.workers.dev`, vorerst ohne TURN. Ist er einmal nicht erreichbar oder in `js/konfig.js` keine Adresse eingetragen, läuft alles über den Austausch von Hand.
 
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 

@@ -19,7 +19,7 @@ const server = http.createServer(async (req, res) => {
   try {
     let data = await fs.readFile(path.join(ROOT, p));
     if (p === '/js/konfig.js') data = `export const VERMITTLUNG = '${DIENST}';\n`;
-    if (p === '/index.html') data = data.toString().replace("connect-src 'none'", `connect-src ${DIENST}`);
+    if (p === '/index.html') data = data.toString().replace(/connect-src [^;]*/, `connect-src ${DIENST}`);
     res.writeHead(200, { 'content-type': MIME[path.extname(p)] ?? 'application/octet-stream' }).end(data);
   } catch { res.writeHead(404).end(); }
 });

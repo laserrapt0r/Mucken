@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.3 – 02.01.2027
+
+- Der Vermittlungsdienst ist eingerichtet (`mucken-vermittlung.laserrapt0r.workers.dev`, vorerst ohne TURN). Einladungen gehen damit über einen kurzen Link, der Gast muss keinen Code mehr zurückschicken.
+- Der Browser-Rauchtest prüft weiter den Weg ohne Dienst und fragt den echten Dienst nie an.
+
 ## 0.5.2 – 02.01.2027
 
 Dritte und letzte Prüfrunde des Einladungssystems.

@@ -25,7 +25,11 @@ const server = http.createServer(async (req, res) => {
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   try {
-    const data = await fs.readFile(file);
+    let data = await fs.readFile(file);
+    // Der Rauchtest prüft den Weg ohne Vermittlungsdienst und fragt nie den echten Dienst an
+    // (der Ende-zu-Ende-Test tests/vermittlung-e2e.mjs prüft den Dienst lokal).
+    if (p === '/js/konfig.js') data = "export const VERMITTLUNG = '';\n";
+    if (p === '/index.html') data = data.toString().replace(/connect-src [^;]*/, "connect-src 'none'");
     res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' }).end(data);
   } catch {
     res.writeHead(404).end();
