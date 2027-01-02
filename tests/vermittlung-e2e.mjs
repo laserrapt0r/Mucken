@@ -103,6 +103,7 @@ const { page: dora, ctx: doraCtx } = await seite('dora');
 await dora.goto(link2);
 await dora.waitForFunction(() => !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 });
 await dora.evaluate(() => { const Orig = window.RTCPeerConnection; window.RTCPeerConnection = function (cfg) { return new Orig({ ...cfg, iceServers: [], iceTransportPolicy: 'relay' }); }; window.RTCPeerConnection.prototype = Orig.prototype; });
+await dora.fill('#gast-name', 'Dora');
 await domClick(dora.locator('#guest-answer'));
 await dora.waitForTimeout(1500);
 await doraCtx.close();
@@ -123,11 +124,9 @@ await dora2.reload();
 await dora2.waitForFunction(() => !document.querySelector('#screen-beitreten').hidden && !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 });
 await host.waitForFunction(() => /Der Link gilt weiter/.test(document.querySelector('#lobby-error').textContent), null, { timeout: 60000 })
   .then(() => check(true, 'Gastgeber: Gast weg, Link gilt weiter'), async () => check(false, `Gastgeber nach Neuladen des Gastes: ${await text(host, '#lobby-error')}`));
-await dora2.waitForFunction(() => !document.querySelector('#guest-answer').disabled && !document.querySelector('#guest-answer').hidden, null, { timeout: 60000 })
-  .then(() => check(true, 'Gast: Link ist wieder frei'), async () => check(false, `Gast nach Neuladen: ${await text(dora2, '#guest-status')} ${await text(dora2, '#guest-error')}`));
-await domClick(dora2.locator('#guest-answer'));
-await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 30000 })
-  .then(() => check(true, 'Nach dem Neuladen mit demselben Link wieder verbunden'), () => check(false, 'Nach dem Neuladen nicht wieder verbunden'));
+// Sie hatte schon geantwortet und einen Namen: Die Seite drückt von selbst wieder auf „Mitspielen“.
+await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 90000 })
+  .then(() => check(true, 'Nach dem Neuladen von selbst mit demselben Link wieder verbunden'), async () => check(false, `Nach dem Neuladen nicht wieder verbunden: Gastgeber „${await text(host, '#deckel-1 .deckel-status')}“ ${await text(host, '#lobby-error')} | Gast ${await text(dora2, '#guest-status')} ${await text(dora2, '#guest-error')}`));
 
 // Neuladen beim Gast vor dem Verbinden: Einladung aus der Sitzung wieder da.
 await domClick(host.locator('#zuschauer-einladen'));
@@ -141,6 +140,9 @@ await opa.reload();
 await opa.waitForFunction(() => !document.querySelector('#screen-beitreten').hidden && !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 })
   .then(() => check(true, 'Nach dem Neuladen ist die Einladung noch da'), () => check(false, 'Einladung nach dem Neuladen verloren'));
 await domClick(opa.locator('#guest-answer'));
+check(/Namen/.test(await text(opa, '#guest-error')), `Ohne Namen kein Beitritt: ${await text(opa, '#guest-error')}`);
+await opa.fill('#gast-name', 'Opa');
+await domClick(opa.locator('#guest-answer'));
 await host.waitForFunction(() => /Opa|Zuschauer/.test(document.querySelector('#zuschauer-liste').textContent), null, { timeout: 30000 })
   .then(() => check(true, 'Zuschauer verbunden'), () => check(false, 'Zuschauer nicht verbunden'));
 
@@ -150,6 +152,8 @@ await host.waitForFunction((alt) => document.querySelector('#invite-code').value
 const link4 = await host.inputValue('#invite-code');
 const [{ page: z1 }, { page: z2 }] = await Promise.all([seite('z1'), seite('z2')]);
 await Promise.all([z1, z2].map(async (p) => { await p.goto(link4); await p.waitForFunction(() => !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 }).catch(async () => console.log('z:', await p.locator('#guest-status').textContent(), await p.locator('#guest-error').textContent())); }));
+await z1.fill('#gast-name', 'Zora');
+await z2.fill('#gast-name', 'Zeno');
 await Promise.all([z1, z2].map((p) => domClick(p.locator('#guest-answer'))));
 await host.waitForFunction(() => (document.querySelector('#zuschauer-liste').textContent.match(/,/g) ?? []).length >= 1, null, { timeout: 30000 })
   .then(() => check(true, 'Gleichzeitig gedrückt: einer von beiden ist verbunden'), async () => check(false, `Gleichzeitig gedrückt: ${await text(host, '#zuschauer-liste')}`));
@@ -159,9 +163,38 @@ check(/anderen Gerät/.test(verliererText), `Der andere liest „anderes Gerät�
 host.on('dialog', (d) => d.accept()); // Rückfrage: nur Zuschauer, auf einem Platz spielt ein Bot
 await domClick(host.locator('#austeilen'));
 for (const [n, p] of [['ben', ben], ['dora', dora2], ['opa', opa]]) {
-  await p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 }).then(() => check(true, `${n} sieht den Tisch`), () => check(false, `${n} sieht keinen Tisch`));
+  await p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 }).then(() => check(true, `${n} sieht den Tisch`), async () => check(false, `${n} sieht keinen Tisch: ${await text(p, '#guest-status')} | Gastgeber: ${await text(host, '#lobby-error')} ${await host.locator('#screen-tisch').isHidden() ? '(Gastgeber nicht am Tisch)' : ''}`));
 }
-check(await opa.evaluate(() => sessionStorage.getItem('mucken.einladung.v1')) === null, 'Nach dem Ankommen keine Einladung mehr in der Sitzung');
+check(await ben.evaluate(() => sessionStorage.getItem('mucken.einladung.v1')) !== null, 'Mit Dienst bleibt die Einladung in der Sitzung (Wiedereinstieg)');
+
+// Ben lädt mitten in der Partie neu: derselbe Link bringt ihn ohne Zutun zurück an den Tisch.
+await host.waitForTimeout(1500);
+// Ab dem Neuladen merkt sich Bens Seite ihre Datenkanäle, damit der Test unten einen Abriss nachstellen kann.
+await benCtx.addInitScript(() => {
+  const O = window.RTCPeerConnection;
+  window.__kanaele = [];
+  const W = function (cfg) {
+    const pc = new O(cfg);
+    pc.addEventListener('datachannel', (e) => window.__kanaele.push(e.channel));
+    const alt = pc.createDataChannel.bind(pc);
+    pc.createDataChannel = (...a) => { const k = alt(...a); window.__kanaele.push(k); return k; };
+    return pc;
+  };
+  W.prototype = O.prototype;
+  W.generateCertificate = O.generateCertificate?.bind(O);
+  window.RTCPeerConnection = W;
+});
+await ben.reload();
+await ben.waitForSelector('#screen-tisch:not([hidden])', { timeout: 90000 })
+  .then(() => check(true, 'Ben ist nach dem Neuladen mitten in der Partie von selbst wieder am Tisch'), async () => check(false, `Ben nach Neuladen in der Partie: ${await text(ben, '#guest-status')} | ${await text(ben, '#guest-error')} | Start-Hinweis: ${await text(ben, '#start-hinweis')}`));
+
+// Verbindung reißt mitten in der Partie ab (ohne Neuladen): Bens Seite klopft selbst wieder an,
+// mit dem erneuerten Angebot des Gastgebers.
+await ben.waitForTimeout(2000);
+check(await ben.evaluate(() => { for (const k of window.__kanaele ?? []) k.close(); return (window.__kanaele ?? []).length; }) > 0, 'Abriss nachgestellt (Datenkanal geschlossen)');
+await ben.waitForSelector('#screen-beitreten:not([hidden])', { timeout: 30000 }).then(() => check(true, 'Abriss bemerkt'), () => check(false, 'Abriss nicht bemerkt (Test sagt nichts)'));
+await ben.waitForSelector('#screen-tisch:not([hidden])', { timeout: 120000 })
+  .then(() => check(true, 'Nach einem Abriss ohne Neuladen von selbst wieder am Tisch'), async () => check(false, `Nach Abriss: ${await text(ben, '#guest-status')} | ${await text(ben, '#guest-error')} | Gastgeber: ${await text(host, '#lobby-error')}`));
 
 // Dienst nicht erreichbar: Rückfall auf den Link mit Code und den Antwortcode.
 {
@@ -183,6 +216,7 @@ check(await opa.evaluate(() => sessionStorage.getItem('mucken.einladung.v1')) ==
   await g2.goto(await h2.inputValue('#invite-code'));
   await g2.waitForFunction(() => !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 });
   check(/Antwort für Erna erzeugen/.test(await text(g2, '#guest-answer')), `Knopf ohne Dienst: ${await text(g2, '#guest-answer')}`);
+  await g2.fill('#gast-name', 'Fritz');
   await domClick(g2.locator('#guest-answer'));
   await g2.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
   // Der Antwortcode kommt mit Begleittext aus dem Messenger und wird beim Einfügen sofort übernommen.

@@ -256,4 +256,5 @@ export const TEXTE_EN = Object.freeze({
   "Probleme mit der Verbindung? (STUN/TURN, für Fortgeschrittene)": "Connection problems? (STUN/TURN, for advanced users)",
   "anderen Link einfügen": "paste a different link",
   "Antwortcode bekommen? Hier einfügen": "Got a reply code? Paste it here",
+  "z. B. Gretl": "e.g. Gretl",
 });

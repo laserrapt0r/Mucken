@@ -9,7 +9,7 @@ import { tr } from './i18n.js';
 import { spracheStarten } from './seite-sprache.js';
 import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, TURN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, readRulesForm, refreshRulesForm, regelKurzZeigen, rulesNext, writeRulesForm } from './ui-regeln.js';
-import { applyAnswer, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, freierZuschauerPlatz, guestAnswer, lobbyMeldung, netzAufraeumen, neuerLink, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, startInvite, zeigeQr } from './ui-besetzen.js';
+import { amTischHinweis, amTischVergessen, applyAnswer, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, freierZuschauerPlatz, guestAnswer, lobbyMeldung, netzAufraeumen, neuerLink, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, startInvite, zeigeQr } from './ui-besetzen.js';
 import { TISCH_KEY } from './vermittlung.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
 import { begriffeAufbauen, frageName, nameUebernehmen, schnellLosspielen, uebungsrunde } from './ui-einsteiger.js';
@@ -63,7 +63,7 @@ export function confirmLeave() {
   if ((state.host?.size ?? 0) > 0) return window.confirm(tr('Die offenen Einladungen und Verbindungen verwerfen?', 'Discard the open invitations and connections?'));
   if (state.mode === 'guest' && state.guest) {
     return window.confirm(state.guestVerbunden
-      ? tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?')
+      ? (state.guest.zuschauer ? tr('Das Zuschauen beenden?', 'Stop watching?') : tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?'))
       : tr('Das Beitreten abbrechen?', 'Stop joining?'));
   }
   return true;
@@ -378,6 +378,7 @@ export function init() {
   // Tisch
   $('leave').addEventListener('click', () => {
     if (!confirmLeave()) return;
+    if (state.mode === 'guest') amTischVergessen(); // bewusst gegangen: kein Wiedereinstieg nach Neuladen
     leaveGame(true);
   });
   $('zeige-plaetze').addEventListener('click', () => showScreen('besetzen'));
@@ -490,7 +491,7 @@ export function init() {
   setMode('local');
   showScreen('start');
   beitretenAnzeigen();
-  if (!einladungAusAdresse()) einladungAusSitzung();
+  if (!einladungAusAdresse() && !einladungAusSitzung() && amTischHinweis()) amTischVergessen(); // Hinweis nur einmal
   window.addEventListener('hashchange', einladungAusAdresse);
   // Offline spielbar und installierbar (nur über https bzw. localhost möglich).
   if ('serviceWorker' in navigator && window.isSecureContext) {

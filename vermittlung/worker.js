@@ -18,11 +18,12 @@
 //   DELETE /v1/e/:id            { geheim }                 Gastgeber zieht die Einladung zurück
 //
 // TURN-Zugangsdaten gibt es nur beim Reservieren (Gastgeber) und beim Einlösen (Gast, höchstens
-// dreimal je Einlösung). Dazu Obergrenzen je IP-Adresse (IPv6 je /64) und eine Obergrenze je Tag für
-// den ganzen Dienst (TURN_PRO_TAG). Wer eine Einladung anlegt, kann also TURN bekommen – mehr Schutz
+// dreimal je Einlösung). Dazu Obergrenzen je IP-Adresse (IPv6 je /48), eine Tagesgrenze je Anschluss
+// (damit einer nicht alles aufbraucht) und eine Obergrenze je Tag für den ganzen Dienst (TURN_PRO_TAG). Wer eine Einladung anlegt, kann also TURN bekommen – mehr Schutz
 // ist ohne Anmeldung nicht möglich; die Tagesgrenze deckelt die Zahl der Zugangsdaten.
 
 const LEBENSDAUER_MS = 30 * 60 * 1000; // so lange bleibt eine Einladung nach dem letzten Ablegen abrufbar
+const GRABSTEIN_MS = 24 * 3600 * 1000; // so lange bleibt eine abgelaufene Kennung dem alten Gastgeber
 const EINLOESE_MS = 90 * 1000; // so lange hält eine Einlösung ohne Antwort die Einladung fest
 const WARTEN_MS = 20 * 1000; // so lange hält der Dienst eine Warte-Anfrage offen
 const MAX_NUTZLAST = 12000; // Zeichen je Angebot oder Antwort (Chiffretext, base64url)
@@ -32,8 +33,10 @@ const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
 const TURN_GUELTIG_S = 4 * 3600; // eine lange Partie soll nicht mittendrin abreißen
 const TURN_JE_EINLOESUNG = 3;
-// Obergrenzen je IP-Adresse (IPv6: je /64) und Stunde
-const GRENZE = { einladung: 120, lesen: 600, warten: 600, turn: 20 };
+// Obergrenzen je IP-Adresse (IPv6: je /48) und Stunde. Warten: eine offene Einladung fragt etwa
+// 180-mal je Stunde; ein voller Tisch mit Zuschauern hat bis zu sechs.
+const GRENZE = { einladung: 120, lesen: 600, warten: 2000, turn: 20 };
+const TURN_JE_ANSCHLUSS_TAG = 60; // Anteil eines Anschlusses an der Tagesgrenze des Dienstes
 const TURN_PRO_TAG_VORGABE = 300;
 
 function erlaubteHerkunft(env) {
@@ -66,14 +69,15 @@ async function jsonLesen(request) {
 
 const nutzlastOk = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_NUTZLAST && NUTZLAST_MUSTER.test(s);
 
-// IPv6-Anschlüsse haben ein ganzes /64: nur diesen Teil zählen.
+// IPv6-Heimanschlüsse bekommen meist ein /56, Firmen ein /48: je /48 zählen, sonst hätte ein
+// einziger Anschluss hunderte Kontingente.
 function ipNetz(ip) {
   if (!ip.includes(':')) return ip;
   const [vorne, hinten = ''] = ip.split('::');
   const a = vorne ? vorne.split(':') : [];
   const b = hinten ? hinten.split(':') : [];
   const alle = ip.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
-  return `${alle.slice(0, 4).join(':')}::/64`;
+  return `${alle.slice(0, 3).join(':')}::/48`;
 }
 
 // IP-Adresse nur als gesalzenen Hash verwenden (für die Obergrenzen), nie speichern oder ausgeben.
@@ -91,6 +95,7 @@ async function zaehlen(env, name, grenze, fensterMs) {
 }
 
 const grenzeErreicht = async (env, request, art) => zaehlen(env, await ipSchluessel(env, request, art), GRENZE[art], 3600000);
+const turnAnschlussVoll = async (env, request) => zaehlen(env, await ipSchluessel(env, request, 'turn-tag'), TURN_JE_ANSCHLUSS_TAG, 86400000);
 const turnTagVoll = (env) => zaehlen(env, 'turn-tag', Number(env.TURN_PRO_TAG) || TURN_PRO_TAG_VORGABE, 86400000);
 
 async function turnDaten(env) {
@@ -117,8 +122,10 @@ export default {
     // Nur Aufrufe aus dem Spiel (Browser schicken Origin immer mit). Das hält Neugierige fern,
     // ist aber kein Schutz gegen gezielten Missbrauch – dafür gibt es die Obergrenzen.
     // Die Ablehnung trägt den CORS-Kopf, damit die Seite „nicht freigegeben“ statt „nicht erreichbar“ meldet.
+    // Die Vorabanfrage immer beantworten: Sonst scheitert sie bei einer nicht freigegebenen Seite, und
+    // die Seite liest „nicht erreichbar“ statt der 403 unten. Die eigentliche Anfrage bleibt gesperrt.
+    if (request.method === 'OPTIONS') return antwort(204, null, origin);
     if (!herkunft) return antwort(403, { fehler: 'herkunft' }, origin);
-    if (request.method === 'OPTIONS') return antwort(204, null, herkunft);
 
     try {
       const m = url.pathname.match(/^\/v1\/e\/([^/]+)(\/einloesen|\/antwort|\/warten)?$/);
@@ -135,7 +142,7 @@ export default {
       // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen).
       if (r.status === 200 && daten.turn) {
         delete daten.turn;
-        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnTagVoll(env))) {
+        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env))) {
           const server = await turnDaten(env);
           if (server) daten.iceServers = server;
         }
@@ -161,7 +168,10 @@ export class Einladung {
     const body = request.method === 'GET' ? {} : await jsonLesen(request);
     const d = (await this.state.storage.get('d')) ?? null;
     const jetzt = Date.now();
-    const lebt = d && jetzt - d.zeit < LEBENSDAUER_MS;
+    const lebt = d && !d.grab && jetzt - d.zeit < LEBENSDAUER_MS;
+    // Nach dem Ablaufen bleibt das Geheimnis einen Tag als Grabstein: Niemand anderes kann die Kennung
+    // übernehmen und unter einem bekannten Link ein eigenes Angebot unterschieben.
+    const fremdBelegt = d && !lebt && d.geheim && body.geheim !== d.geheim && jetzt - d.zeit < GRABSTEIN_MS;
     const json = (status, obj) => new Response(obj === null ? null : JSON.stringify(obj), { status });
     const gastgeber = lebt && GEHEIM_MUSTER.test(body.geheim ?? '') && body.geheim === d.geheim;
     // Eingelöst und noch nicht verfallen (ohne Antwort gibt eine Einlösung nach EINLOESE_MS wieder frei)
@@ -170,14 +180,16 @@ export class Einladung {
 
     if (art === 'e' && request.method === 'PUT') {
       if (!GEHEIM_MUSTER.test(body.geheim ?? '')) return json(400, { fehler: 'daten' });
-      if (lebt && !gastgeber) return json(409, { fehler: 'belegt' });
+      if ((lebt && !gastgeber) || fremdBelegt) return json(409, { fehler: 'belegt' });
       if (body.angebot === undefined) {
         // Reservierung (vor dem Angebot, damit der Gastgeber TURN schon ins Angebot nehmen kann)
+        // TURN nur beim ersten Reservieren: Der Gastgeber behält die Zugangsdaten für die Kennung,
+        // wiederholte PUTs auf dieselbe Reservierung liefern keine neuen.
         if (!lebt) {
           await this.state.storage.put('d', neu(null));
           await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
         }
-        return json(200, { ok: true, turn: body.turn === true });
+        return json(200, { ok: true, turn: body.turn === true && !lebt });
       }
       if (!nutzlastOk(body.angebot)) return json(400, { fehler: 'daten' });
       // Neues oder erneuertes Angebot: Antwort und Einlösung verfallen, die Frist beginnt neu.
@@ -192,7 +204,9 @@ export class Einladung {
     }
     if (art === 'e' && request.method === 'DELETE') {
       if (!gastgeber) return json(403, { fehler: 'geheim' });
-      await this.state.storage.deleteAll();
+      // Auch nach dem Löschen bleibt der Grabstein: Die Kennung steht in verschickten Links.
+      await this.state.storage.put('d', { grab: true, geheim: d.geheim, zeit: jetzt });
+      await this.state.storage.setAlarm(jetzt + GRABSTEIN_MS);
       for (const w of this.wartende) w(null);
       return json(200, { ok: true });
     }
@@ -234,8 +248,14 @@ export class Einladung {
   }
 
   async alarm() {
-    await this.state.storage.deleteAll();
+    const d = await this.state.storage.get('d');
     for (const w of this.wartende) w(null);
+    if (d && !d.grab && d.geheim) {
+      await this.state.storage.put('d', { grab: true, geheim: d.geheim, zeit: Date.now() });
+      await this.state.storage.setAlarm(Date.now() + GRABSTEIN_MS);
+      return;
+    }
+    await this.state.storage.deleteAll();
   }
 }
 
@@ -250,10 +270,11 @@ export class Zaehler {
     const abschnitt = Math.floor(Date.now() / fenster);
     const z = (await this.state.storage.get('z')) ?? { abschnitt, n: 0 };
     if (z.abschnitt !== abschnitt) { z.abschnitt = abschnitt; z.n = 0; }
+    if (z.n >= grenze) return new Response(null, { status: 429 }); // voll: nichts mehr schreiben
     z.n++;
     await this.state.storage.put('z', z);
     if (z.n === 1) await this.state.storage.setAlarm(Date.now() + 2 * fenster);
-    return new Response(null, { status: z.n > grenze ? 429 : 204 });
+    return new Response(null, { status: 204 });
   }
 
   async alarm() {

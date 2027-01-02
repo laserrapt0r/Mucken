@@ -158,8 +158,9 @@ export async function aufAntwortWarten(einl, signal) {
       if (typeof d?.antwort === 'string') return entschluesseln(einl.schluessel, d.antwort);
     } catch (e) {
       if (e.art === 'abbruch' || signal.aborted) break;
-      if (e.art !== 'netz' || ++fehlversuche > 20) throw e;
-      await new Promise((r) => setTimeout(r, Math.min(15000, 1000 * fehlversuche)));
+      // Netzaussetzer, Überlast (429) oder Serverfehler: mit wachsender Pause weiter lauschen.
+      if (!['netz', 'grenze', 'sonst'].includes(e.art) || ++fehlversuche > 20) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(e.art === 'grenze' ? 60000 : 15000, 1000 * fehlversuche * (e.art === 'grenze' ? 10 : 1))));
     }
   }
   throw new VermittlungsFehler('abbruch', '');

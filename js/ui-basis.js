@@ -89,6 +89,7 @@ export function showScreen(name) {
   if (name === 'hilfe' && state.screen !== 'hilfe') state.backFromHelp = state.screen;
   state.screen = name;
   for (const s of SCREENS) $(`screen-${s}`).hidden = s !== name;
+  if (name !== 'start') $('start-hinweis').hidden = true; // Wiedereinstiegs-Hinweis nur bis zur nächsten Wahl
   const atTable = partyVisible();
   const preparing = !atTable && state.mode === 'host' && (state.host?.size ?? 0) > 0;
   $('nav-tisch').hidden = !atTable || name === 'tisch';

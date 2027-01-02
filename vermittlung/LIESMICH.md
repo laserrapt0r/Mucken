@@ -15,9 +15,11 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
   (AES-GCM, 128 Bit). Der Schlüssel steht im Link hinter dem `#` und wird nie an einen Server
   geschickt.
 - Er sieht die **IP-Adressen** der Anfragenden. Zum Begrenzen der Anfragen zählt er sie je Stunde,
-  nur als gesalzenen Hash und bei IPv6 nur das /64-Netz.
+  nur als gesalzenen Hash und bei IPv6 nur das /48-Netz.
 - Eine Einladung lebt **30 Minuten** nach dem letzten Ablegen des Angebots. Danach löscht ein Alarm
-  alles. Spätestens beim Austeilen löscht der Gastgeber seine Einladungen selbst.
+  Angebot und Antwort. Nur das Geheimnis des Gastgebers bleibt noch einen Tag als Grabstein, damit
+  niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim Verlassen des Tisches
+  löscht der Gastgeber seine Einladungen selbst.
 - Die Spieldaten selbst laufen nie über den Worker. Sie gehen direkt oder über TURN zwischen den
   Geräten und sind dabei DTLS-verschlüsselt.
 - Nur die Seite unter `ERLAUBT` darf den Dienst nutzen. Die Prüfung läuft über den `Origin`-Header.
@@ -28,10 +30,12 @@ Cloudflare Realtime TURN kostet nach einem Freikontingent von **1.000 GB im Mona
 ausgehenden Verkehrs. Eine Mucken-Partie braucht über TURN grob 1–5 MB. Ein echtes Risiko entsteht
 daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb einer Einladung aus:
 
-- **Gastgeber:** beim Reservieren einer Einladung, bevor er das Angebot erzeugt.
+- **Gastgeber:** einmal beim Reservieren einer Einladung, bevor er das Angebot erzeugt. Weitere
+  Aufrufe auf dieselbe Reservierung liefern keine neuen Zugangsdaten.
 - **Gast:** erst nachdem er die Einladung eingelöst hat, höchstens dreimal je Einlösung, etwa nach
   einem Neuladen.
-- **Pro IP-Adresse (IPv6: je /64):** höchstens 20 Abrufe je Stunde.
+- **Pro IP-Adresse (IPv6: je /48):** höchstens 20 Abrufe je Stunde und 60 je Tag. Ein einzelner
+  Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
   gibt es bis zum nächsten Tag kein TURN mehr, das Spiel verbindet dann ohne Relais.
 - **Gültigkeit der Zugangsdaten:** 4 Stunden. Eine Partie über TURN, die länger dauert, kann danach
@@ -86,12 +90,13 @@ laufen in diesem Ordner.
 | `DELETE /v1/e/:id` | `{ geheim }` | Gastgeber zieht die Einladung zurück |
 
 `id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim` aus 32 Hex-Zeichen. Scheitert eine
-Verbindung oder reißt sie vor dem Austeilen ab, legt der Gastgeber unter derselben Kennung ein neues
-Angebot ab. Der Link bleibt dadurch bis zum Austeilen gültig. Eine unbrauchbare Antwort verwirft der
+Verbindung oder reißt sie ab, vor oder während der Partie, legt der Gastgeber unter derselben Kennung
+ein neues Angebot ab. Der Link bleibt dadurch gültig, solange der Gastgeber am Tisch ist, und die
+Seite des Gastes klopft nach einem Abriss oder Neuladen von selbst wieder an. Eine unbrauchbare Antwort verwirft der
 Gastgeber ebenso, indem er das Angebot neu ablegt.
 
-Obergrenzen je IP-Adresse und Stunde: 120 Einladungen, 600 Lese- bzw. Einlöse-Anfragen, 600
-Warte-Anfragen, 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
+Obergrenzen je IP-Adresse und Stunde: 120 Einladungen, 600 Lese- bzw. Einlöse-Anfragen, 2000
+Warte-Anfragen (eine offene Einladung braucht etwa 180), 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
 Geheimnis, sonst mit dem TURN-Token).
 
 ## Lokal testen

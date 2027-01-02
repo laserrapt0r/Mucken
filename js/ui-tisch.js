@@ -588,6 +588,16 @@ export function renderAnsage(view, showHand) {
     : cur
       ? sag.gehstDrueber(view.names[cur.seat], announceName(cur.game, cur.level))
       : sag.wasSpielst()));
+  // Das Schild eines weggegangenen Mitspielers kann unter diesem Feld liegen: hier knapp wiederholen.
+  if (state.mode === 'host') {
+    for (const s of Object.keys(state.gehalten).map(Number)) {
+      const zeile = el('p', 'kreide-klein ansage-weg', tr(`${view.names[s]} ist weg · `, `${view.names[s]} is away · `));
+      const neu = button('weg-knopf', tr('Neu einladen', 'Re-invite'), () => wiedereinladen(s));
+      const bot = button('weg-knopf', 'Bot', () => botUebernimmt(s));
+      zeile.append(neu, ' ', bot);
+      box.append(zeile);
+    }
+  }
   if (view.einwuerfe > 0 && !cur && !muss) {
     const ein = einwurfFaktor(view);
     box.append(el('p', 'kreide-klein ansage-hinweis', sag.eingeworfen(ein)));

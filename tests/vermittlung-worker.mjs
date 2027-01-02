@@ -48,6 +48,10 @@ ok((await j('POST', `/v1/e/${id}/antwort`, { gast, antwort: 'alt' }))[0] === 409
 const r413 = await fetch(`${B}/v1/e/${id}`, { method: 'PUT', headers: { origin: 'http://test', 'content-type': 'application/json' }, body: JSON.stringify({ geheim, angebot: 'a'.repeat(20000) }) });
 ok(r413.status === 413, `zu großer Rumpf: ${r413.status}`);
 ok((await j('DELETE', `/v1/e/${id}`, { geheim }))[0] === 200 && (await j('GET', `/v1/e/${id}`))[0] === 404, 'Löschen');
+ok((await j('PUT', `/v1/e/${id}`, { geheim: 'd'.repeat(32), angebot: 'FREMD' }))[0] === 409, 'gelöschte Kennung kann kein anderer übernehmen (Grabstein)');
+ok((await j('PUT', `/v1/e/${id}`, { geheim, angebot: 'WIEDER' }))[0] === 200 && (await j('GET', `/v1/e/${id}`))[1].angebot === 'WIEDER', 'der alte Gastgeber kann die Kennung wieder beleben');
+const vorab = await fetch(`${B}/v1/e/${id}`, { method: 'OPTIONS', headers: { origin: 'http://boese', 'access-control-request-method': 'PUT' } });
+ok(vorab.status === 204 && vorab.headers.get('access-control-allow-origin') === 'http://boese', 'Vorabanfrage einer fremden Seite wird beantwortet (403 danach lesbar)');
 ok((await j('POST', `/v1/e/${'Z'.repeat(22)}/turn`, { geheim }))[0] === 404, 'alter TURN-Endpunkt gibt es nicht mehr');
 wr.kill();
 console.log(fehl ? `${fehl} FEHLER` : 'Alles bestanden.');

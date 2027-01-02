@@ -831,6 +831,9 @@ button:disabled { cursor: default; }
   font: inherit;
   cursor: pointer;
 }
+.ansage-weg { margin: 0.2rem 0; }
+.ansage-weg .weg-knopf { font-size: 0.95rem; }
+.einladung ol:has(> li:nth-child(2)[hidden]) { list-style: none; padding-left: 0; }
 .weg-knopf:hover { background: rgba(241, 238, 226, 0.12); }
 .platz.pos-1 .weg-schild { left: 0; translate: 0 0.35rem; }
 .platz.pos-3 .weg-schild { left: auto; right: 0; translate: 0 0.35rem; }
@@ -1311,6 +1314,8 @@ button:disabled { cursor: default; }
 .einladung-warten.wartet::before { content: '⏳ '; }
 .einladung.einladung-zuschauer { background: #dfe8f1; rotate: -0.5deg; }
 .fehler.ok { color: #b9f0a8; }
+.start-hinweis { max-width: 32rem; margin: 0 auto 0.6rem; padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgba(0, 0, 0, 0.45); color: var(--gold-hell); text-align: center; line-height: 1.3; }
+.start-hinweis[hidden] { display: none; }
 .warum-knopf { font-size: 0.9em; }
 @keyframes neu-markiert { from { box-shadow: 0 0 0 0.25rem var(--gold); } to { box-shadow: 0 0 0 0 transparent; } }
 .neu-markiert { animation: neu-markiert 2.5s ease-out; }

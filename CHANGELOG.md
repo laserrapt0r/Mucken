@@ -2,6 +2,28 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.2 – 02.01.2027
+
+Dritte und letzte Prüfrunde des Einladungssystems.
+
+### Wiedereinstieg
+- Mit Vermittlungsdienst gilt der Link jetzt auch während der Partie. Lädt ein Gast mitten im Spiel neu oder reißt seine Verbindung ab, kommt er von selbst wieder an seinen Platz, ohne dass jemand etwas tun muss.
+- Nach einem Abriss wartet die Seite des Gastes, bis der Gastgeber den Link erneuert hat, und antwortet nie mehr auf das alte Angebot.
+- Ohne Dienst sagt die Startseite nach einem Neuladen, an wessen Tisch man saß und was zu tun ist.
+- Weist der Gastgeber ein fremdes Gerät ab, gilt der Link gleich wieder für den echten Gast.
+- Der Hinweis „X ist weg · Neu einladen · Bot“ steht auch unter der Ansage, statt vom Reizfeld verdeckt zu werden.
+
+### Beitreten
+- Der Name ist jetzt Pflicht, damit am Tisch nicht nur „Gast“ steht. Ein zweiter Druck auf den Knopf trennt eine bestehende Verbindung nicht mehr.
+- Die Rückfrage beim Verlassen heißt für Zuschauer „Das Zuschauen beenden?“.
+
+### Vermittlungsdienst
+- Die Grenzen je Anschluss gelten bei IPv6 je /48, dazu eine Tagesgrenze für TURN je Anschluss. TURN gibt es nur noch einmal je Reservierung.
+- Eine abgelaufene oder gelöschte Kennung kann einen Tag lang niemand anderes übernehmen.
+- Das Lauschen auf Antworten übersteht Überlast und Serverfehler, und die Grenze für Warte-Anfragen reicht für einen vollen Tisch mit Zuschauern.
+- Die Vorabanfrage wird immer beantwortet. Eine nicht freigegebene Seite liest dadurch „nicht freigegeben“ statt „nicht erreichbar“, und zu viele Anfragen heißen auch so.
+- Während ein Link erneuert wird, ist der Platztausch gesperrt. Er konnte sonst einen verbundenen Gast trennen.
+
 ## 0.5.1 – 02.01.2027
 
 Zweite Prüfrunde des Einladungssystems (Nutzersicht sowie Fehler und Sicherheit).

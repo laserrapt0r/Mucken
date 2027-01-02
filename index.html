@@ -37,6 +37,7 @@
 
     <div class="start-faecher" id="start-faecher" aria-hidden="true"></div>
 
+    <p class="start-hinweis" id="start-hinweis" role="status" hidden></p>
     <div class="start-wahl">
       <button type="button" id="start-tisch" class="brett brett-gross" hidden>Zurück an den Tisch</button>
       <button type="button" id="start-fortsetzen" class="brett brett-gross" hidden>Partie fortsetzen</button>
@@ -310,7 +311,7 @@
           <span>Den Einladungslink vom Gastgeber öffnen oder hier einfügen:</span>
           <textarea id="offer-code" rows="3" placeholder="Einladungslink oder -code einfügen" aria-label="Einladungslink oder -code"></textarea>
         </div>
-        <label class="zeile">Dein Name <input type="text" id="gast-name" maxlength="20" placeholder="freiwillig" autocomplete="off" spellcheck="false"></label>
+        <label class="zeile">Dein Name <input type="text" id="gast-name" maxlength="20" placeholder="z. B. Gretl" autocomplete="off" spellcheck="false"></label>
         <button type="button" id="guest-answer" class="kreide-knopf knopf-haupt" data-nicht-uebersetzen>Antwortcode erzeugen</button>
         <div id="beitritt-antwort" hidden>
           <span id="beitritt-antwort-text"></span>
