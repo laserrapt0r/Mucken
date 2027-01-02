@@ -1,10 +1,10 @@
 // Sprüche und Chat am Tisch. Alle Texte über textContent (kein innerHTML).
-import { ERSTER_ZUSCHAUER, MAX_PLATZ, cleanChat } from './net.js';
+import { cleanChat } from './net.js';
 import { SPRUECHE, spruchText } from './sprache.js';
 import { $, SWEEP_DELAY_MS, button, el, state } from './ui-basis.js';
 import { humanCount } from './ui-spiellauf.js';
 import { rerender } from './app.js';
-import { freigegeben } from './ui-besetzen.js';
+import { anGaeste as anAlle } from './ui-leute.js';
 import { tr } from './i18n.js';
 
 // ---------- Sprüche am Tisch ----------
@@ -36,11 +36,7 @@ export function zeigeSpruch(seat, id, text = null) {
 
 // Gastgeber: Spruch oder Chat an alle verbundenen Gäste weitergeben.
 export function anGaeste(msg) {
-  if (state.mode !== 'host' || !state.host) return;
-  for (let s = 1; s <= MAX_PLATZ; s++) {
-    const offen = s >= ERSTER_ZUSCHAUER ? state.host.isOpen(s) : state.seatTypes[s] === 'remote' && freigegeben(s);
-    if (offen) state.host.send(s, msg); // ungeprüfte Geräte (Schlüssel noch offen) hören nicht mit
-  }
+  anAlle(msg); // Mitspieler und Zuschauer; Geräte ohne Ausweis und der Wartebereich hören nicht mit
 }
 
 // ---------- Chat (nur beim Spiel über das Netz) ----------
@@ -116,11 +112,11 @@ export function loescheSprueche() {
   $('spruch-knopf').classList.remove('ungelesen');
 }
 
-// Wer spricht am eigenen Gerät? Gastgeber: Platz 0; Ein-Gerät: wer gerade die Karten sieht.
+// Wer spricht am eigenen Gerät? Gastgeber: sein Platz (null, wenn er zuschaut); Ein-Gerät: wer gerade die Karten sieht.
 export function eigenerSpruchSitz() {
   if (state.mode === 'guest') return state.guestView?.seat ?? null;
   if (!state.game) return null;
-  if (state.mode === 'host') return 0;
+  if (state.mode === 'host') return state.meinPlatz;
   if (humanCount() <= 1) return state.localTypes.indexOf('human');
   return state.revealed ?? null;
 }

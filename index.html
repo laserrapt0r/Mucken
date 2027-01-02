@@ -240,10 +240,22 @@
         </button>
       </div>
 
-      <p class="zuschauer-teil" id="zuschauer-teil" hidden>
-        <button type="button" id="zuschauer-einladen" class="text-knopf">+ Zuschauer einladen (spielt nicht mit)</button>
-        <span class="kreide-klein" id="zuschauer-liste"></span>
-      </p>
+      <div id="tisch-einladung" class="zettel einladung tisch-einladung" hidden>
+        <h3>Einladung an den Tisch</h3>
+        <p id="tisch-einladung-text"></p>
+        <input type="text" id="tisch-link" readonly aria-label="Tisch-Link" hidden>
+        <span class="knopfreihe">
+          <button type="button" id="tisch-teilen" class="papier-knopf" hidden>Teilen …</button>
+          <button type="button" id="tisch-kopieren" class="papier-knopf" hidden>Kopieren</button>
+          <button type="button" id="tisch-qr" class="papier-knopf" hidden>QR-Code</button>
+          <button type="button" id="tisch-neu" class="papier-knopf papier-leise" hidden>Neuer Link</button>
+          <button type="button" id="tisch-erneut" class="papier-knopf" hidden>Erneut versuchen</button>
+          <button type="button" id="hand-einladen" class="papier-knopf papier-leise">Von Hand einladen</button>
+          <span class="rueckmeldung" id="tisch-rueckmeldung" aria-live="polite"></span>
+        </span>
+      </div>
+
+      <div id="leute-reihen" class="leute-reihen" hidden></div>
 
       <div id="einladung" class="zettel einladung" hidden>
         <h3 id="einladung-titel"></h3>
@@ -256,7 +268,7 @@
               <button type="button" id="invite-share" class="papier-knopf" hidden>Teilen …</button>
               <button type="button" id="invite-copy" class="papier-knopf">Kopieren</button>
               <button type="button" id="invite-qr" class="papier-knopf">QR-Code</button>
-              <button type="button" id="invite-neu" class="papier-knopf papier-leise">Neuer Link</button>
+              <button type="button" id="invite-neu" class="papier-knopf papier-leise">Nächste Person</button>
               <span class="rueckmeldung" id="invite-rueckmeldung" aria-live="polite"></span>
             </span>
           </li>
@@ -363,7 +375,7 @@
       <div class="werkzeug">
         <button type="button" id="zeige-letzten" class="brett brett-mini" disabled>Letzter Stich</button>
         <button type="button" id="zeige-verlauf" class="brett brett-mini" aria-expanded="false" aria-controls="log">Verlauf</button>
-        <button type="button" id="zeige-plaetze" class="brett brett-mini" hidden>Mitspieler</button>
+        <button type="button" id="zeige-leute" class="brett brett-mini" hidden>Leute</button>
         <details class="anzeige spruch-menue" id="spruch-menue">
           <summary class="brett brett-mini" id="spruch-knopf">Spruch</summary>
           <div class="anzeige-inhalt sagen-inhalt">
@@ -420,6 +432,30 @@
       <button type="button" class="sprach-knopf" data-sprache="en" lang="en"><img src="img/flagge-gb.svg" alt="" width="120" height="60"><span>English</span></button>
       <button type="button" class="sprach-knopf" data-sprache="de" lang="de"><img src="img/flagge-de.svg" alt="" width="100" height="60"><span>Deutsch</span></button>
     </div>
+  </dialog>
+
+  <!-- Leute am Tisch (Plätze, Zuschauer, Wartebereich) -->
+  <dialog id="leute-dialog" class="name-dialog leute-dialog" aria-labelledby="leute-dialog-titel">
+    <h2 id="leute-dialog-titel" class="tafel-titel">Leute am Tisch</h2>
+    <div id="leute-liste" class="leute-liste"></div>
+    <p class="kreide-klein" id="leute-regel"></p>
+    <div id="leute-link-zeile" class="leute-link-zeile" hidden>
+      <span class="kreide-klein" id="leute-link-text"></span>
+      <span class="leute-link-reihe">
+        <input type="text" id="leute-link" readonly aria-label="Tisch-Link">
+        <button type="button" id="leute-link-kopieren" class="kreide-knopf">Kopieren</button>
+        <button type="button" id="leute-hand" class="kreide-knopf">Einladen …</button>
+      </span>
+    </div>
+    <p class="kreide-klein leute-hinweis" id="leute-hinweis" aria-live="polite"></p>
+    <div class="name-knoepfe"><button type="button" id="leute-zu" class="brett">Schließen</button></div>
+  </dialog>
+
+  <!-- Auswahl mit eigenen Knöpfen (Setzen, Stand behalten …) -->
+  <dialog id="frage-dialog" class="name-dialog frage-dialog" aria-labelledby="frage-titel">
+    <h2 id="frage-titel" class="tafel-titel"></h2>
+    <p id="frage-text" class="kreide-klein"></p>
+    <div id="frage-knoepfe" class="frage-knoepfe"></div>
   </dialog>
 
   <p id="sr-ansage" class="nur-sr" aria-live="polite"></p>
@@ -512,7 +548,8 @@
         <li>„Trümpfe golden markieren“ umrandet deine Trümpfe, sobald das Spiel feststeht.</li>
         <li>Bei der Ansage steht, wie viele Trümpfe du im jeweiligen Spiel hättest. Berührst du einen Ansage-Knopf (oder wählst ihn mit der Tastatur an), leuchten diese Karten in deiner Hand auf.</li>
         <li>„Spruch“ (beim Spiel über das Netz „Sagen“) lässt dich einen Satz an den Tisch rufen; er erscheint als Sprechblase an deinem Platz. Auch die Bots reden ab und zu. Über das Netz gibt es dazu einen Chat: nur reiner Text, höchstens 140 Zeichen. Unter „Anzeige“ lassen sich Chat und Sprüche der Mitspieler ausblenden.</li>
-        <li>Die Partie wird nach jedem Zug im Browser gespeichert. Schließt du die Seite oder stehst auf, geht es auf der Startseite mit „Partie fortsetzen“ weiter, bis ein neues Spiel beginnt. Als Gastgeber halten danach Bots die Plätze frei; über „Mitspieler“ lädst du die anderen neu ein.</li>
+        <li>Die Partie wird nach jedem Zug im Browser gespeichert. Schließt du die Seite oder stehst auf, geht es auf der Startseite mit „Partie fortsetzen“ weiter, bis ein neues Spiel beginnt. Als Gastgeber halten danach Bots die Plätze frei; wer über den Tisch-Link zurückkommt, sitzt wieder auf seinem Platz.</li>
+        <li>Über das Netz schickt der Gastgeber allen denselben Tisch-Link. Wer ihn öffnet, wartet im Wartebereich, bis der Gastgeber ihn an einen Platz setzt oder zuschauen lässt. Umsetzen geht zwischen den Runden über „Leute“. Reißt eine Verbindung ab, kommt das Gerät von selbst auf seinen Platz zurück.</li>
         <li>Tastatur am Tisch: <kbd>1</kbd>–<kbd>6</kbd> spielt die entsprechende Karte der Hand, <kbd>W</kbd> sagt „weiter“ bzw. „gut“, <kbd>K</kbd> gibt Kontra, <kbd>L</kbd> zeigt den letzten Stich, <kbd>V</kbd> den Verlauf, <kbd>S</kbd> öffnet „Spruch“, „Sagen“ bzw. „Chat“, <kbd>N</kbd> startet die nächste Runde. In Eingabefeldern gelten die Tasten nicht.</li>
         <li>Bildschirmleser sagen jede gespielte Karte und den Stand des Spiels an.</li>
         <li>Nach dem ersten Besuch läuft die Seite auch ohne Internet und lässt sich wie eine App auf den Startbildschirm legen („Zum Startbildschirm hinzufügen“ bzw. „Installieren“).</li>

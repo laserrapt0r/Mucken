@@ -5,7 +5,8 @@ import { Klang } from './klang.js';
 import { tr } from './i18n.js';
 import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
-import { freigegeben, setMode, substituteDisconnected } from './ui-besetzen.js';
+import { setMode, substituteDisconnected } from './ui-besetzen.js';
+import { gastgeberStarten, leuteAnzeigen, leuteSichern, leuteWiederherstellen, sichtenSenden, sitzeAbleiten, tischAufmachen } from './ui-leute.js';
 import { botSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, startGeben, stichAlsGesehen } from './ui-tisch.js';
 import { rundeVermerken, zaehlenderPlatz } from './statistik.js';
@@ -42,7 +43,7 @@ export function apply(seat, action) {
   }
   // Statistik: jede Runde genau einmal, beim Wechsel nach „fertig“ (nicht beim Neuzeichnen oder Fortsetzen).
   if (vorher !== 'fertig' && state.game.phase === 'fertig') {
-    rundeVermerken(state.game.view(null), zaehlenderPlatz(state.mode, state.localTypes, null));
+    rundeVermerken(state.game.view(null), zaehlenderPlatz(state.mode, state.localTypes, state.meinPlatz));
     statistikAnzeigen();
   }
   refresh();
@@ -76,26 +77,19 @@ export function refresh() {
 export function renderLocalOrHost() {
   const g = state.game;
   if (!g) return;
-  let viewer;
-  if (state.mode === 'host') viewer = 0;
-  else viewer = state.revealed; // Ein-Gerät: nur der Sitz, der gerade dran ist, sieht seine Hand
+  if (state.mode === 'host') {
+    // Schaut der Gastgeber zu (kein eigener Platz), sieht er den Tisch wie ein Zuschauer.
+    renderTable(g.view(state.meinPlatz), state.meinPlatz ?? 0, true);
+    return;
+  }
+  const viewer = state.revealed; // Ein-Gerät: nur der Sitz, der gerade dran ist, sieht seine Hand
   if (viewer !== null && viewer !== undefined) state.lastViewer = viewer;
   const view = g.view(viewer ?? null);
   renderTable(view, viewer ?? state.lastViewer, viewer !== null && viewer !== undefined);
 }
 
 export function broadcast() {
-  if (state.mode !== 'host' || !state.game) return;
-  for (let seat = 1; seat < 4; seat++) {
-    if (state.seatTypes[seat] === 'remote' && freigegeben(seat)) { // erst nach der Schlüsselprüfung
-      state.host.send(seat, { type: 'view', view: state.game.view(seat) });
-    }
-  }
-  const zuschauen = Object.keys(state.zuschauer).map(Number).filter((s) => state.host?.isOpen(s));
-  if (zuschauen.length) {
-    const sicht = state.game.view(null);
-    for (const s of zuschauen) state.host.send(s, { type: 'view', view: sicht });
-  }
+  sichtenSenden();
 }
 
 export function scheduleBot() {
@@ -175,7 +169,7 @@ export function sendAction(action) {
     state.guest.send({ type: 'action', action });
     return;
   }
-  const seat = state.mode === 'host' ? 0 : state.revealed;
+  const seat = state.mode === 'host' ? state.meinPlatz : state.revealed;
   if (seat === null || seat === undefined) return;
   const err = apply(seat, action);
   if (err) {
@@ -204,7 +198,7 @@ export function partieSpeichern() {
   const types = state.mode === 'host'
     ? state.hostTypes.map((t, i) => (state.substituted.has(i) ? 'remote' : t))
     : state.localTypes.slice();
-  storeSet(PARTIE_KEY, { mode: state.mode, types, game: g.toJSON() });
+  storeSet(PARTIE_KEY, { mode: state.mode, types, game: g.toJSON(), ...(state.mode === 'host' ? { tisch: leuteSichern() } : {}) });
 }
 
 // Gespeicherte Partie lesen und vollständig prüfen; null, wenn keine (brauchbare) da ist.
@@ -213,11 +207,11 @@ export function gespeichertePartie() {
   if (!d || typeof d !== 'object' || !Array.isArray(d.types) || d.types.length !== 4) return null;
   const erlaubt = d.mode === 'host' ? ['self', 'remote', 'bot'] : d.mode === 'local' ? ['human', 'bot'] : null;
   if (!erlaubt || !d.types.every((t) => erlaubt.includes(t))) return null;
-  if (d.mode === 'host' && d.types[0] !== 'self') return null;
+  if (d.mode === 'host' && d.types.filter((t) => t === 'self').length > 1) return null;
   if (d.mode === 'local' && !d.types.includes('human')) return null;
   try {
     const game = Game.fromJSON(d.game);
-    return { mode: d.mode, types: d.types, game };
+    return { mode: d.mode, types: d.types, game, tisch: d.mode === 'host' ? d.tisch ?? null : null };
   } catch {
     return null;
   }
@@ -234,15 +228,21 @@ export function partieFortsetzen() {
   state.rules = d.game.rules;
   state.names = d.game.names.slice();
   if (d.mode === 'host') {
-    state.hostTypes = d.types.slice();
-    state.seatTypes = state.hostTypes;
-    for (let i = 1; i < 4; i++) {
-      if (state.hostTypes[i] === 'remote') {
-        state.hostTypes[i] = 'bot';
-        state.substituted.add(i);
-        state.ohneSchluessel.add(i); // die Schlüssel sind mit dem Neuladen verloren: Rückfrage beim Wiedereinstieg
-      }
+    // Teilnehmer und Tisch-Link wiederherstellen: Wer über den Link zurückkommt, sitzt wieder auf
+    // seinem Platz. Bis dahin spielen Bots.
+    const alt = leuteWiederherstellen(d.tisch);
+    if (d.tisch?.meinTid && d.tisch.meinTid !== state.meinTid) { state.leute.clear(); state.sitz = [null, null, null, null]; }
+    if (!state.sitz.some(Boolean)) state.sitz[Math.max(0, d.types.indexOf('self'))] = state.meinTid;
+    for (let i = 0; i < 4; i++) {
+      if (state.sitz[i] && state.sitz[i] !== state.meinTid) state.substituted.add(i);
     }
+    state.seatTypes = state.hostTypes;
+    state.tisch = null;
+    state.tischFehler = null;
+    gastgeberStarten().then(() => {
+      if (alt && state.tisch === null) tischAufmachen(alt);
+    });
+    sitzeAbleiten();
     if (state.substituted.size) {
       d.game.log({ k: 'fortgesetzt' });
     }
@@ -257,4 +257,5 @@ export function partieFortsetzen() {
   stichAlsGesehen(state.game.view(null));
   showScreen('tisch');
   refresh();
+  leuteAnzeigen();
 }

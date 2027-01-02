@@ -99,8 +99,7 @@ export function rundeZaehlen(stat, view, seat) {
 // Welcher Platz zählt an diesem Gerät? null = nicht zählen.
 // mode: 'local' | 'host' | 'guest'; localTypes: Sitzarten am gemeinsamen Gerät; guestSeat: eigener Platz des Gastes.
 export function zaehlenderPlatz(mode, localTypes, guestSeat) {
-  if (mode === 'host') return 0;
-  if (mode === 'guest') return [0, 1, 2, 3].includes(guestSeat) ? guestSeat : null;
+  if (mode === 'host' || mode === 'guest') return [0, 1, 2, 3].includes(guestSeat) ? guestSeat : null;
   if (mode === 'local') {
     const menschen = (localTypes ?? []).flatMap((t, i) => (t === 'human' ? [i] : []));
     return menschen.length === 1 ? menschen[0] : null;

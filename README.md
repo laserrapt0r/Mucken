@@ -33,7 +33,7 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
   - Kleine Statistik in der Hilfe (Reiter „Statistik“): Runden, gewonnene eigene Ansagen je Spiel, Schneider/Schwarz, Kontra, Bobbl, Hänger und Geld. Gezählt wird nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast), nicht beim gemeinsamen Gerät oder als Zuschauer. Sie bleibt im Browser und wird nie übertragen.
 - **Spielen an einem Gerät:** gegen Bots oder zu mehreren am selben Gerät, mit Sichtschutz zwischen den Zügen.
-- **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Freie Plätze übernehmen Bots. Mit Chat, bis zu drei Zuschauern und Platztausch vor Spielbeginn.
+- **Spielen an mehreren Geräten:** direkte Verbindung über WebRTC, ohne Spieleserver. Ein Link für alle: Wer ihn öffnet, kommt in den Wartebereich, der Gastgeber setzt ihn an einen Platz oder lässt ihn zuschauen (bis zu 100 Leute). Freie Plätze übernehmen Bots. Mit Chat und Umsetzen zwischen den Runden.
 - **Darstellung und Klang:** Die Seite passt ohne Scrollen auf Bildschirm, Tablet und Handy. Klänge werden im Browser erzeugt, es gibt keine Tondateien.
 - **Offline und installierbar:** Nach dem ersten Besuch läuft die Seite auch ohne Internet und lässt sich als App auf den Startbildschirm legen.
 
@@ -57,19 +57,21 @@ Danach `http://localhost:8000` öffnen. Ein Doppelklick auf `index.html` reicht 
 
 Die Geräte verbinden sich direkt miteinander (WebRTC, DTLS-verschlüsselt). GitHub Pages liefert nur Dateien aus und kann keine Spieler verbinden. Den Verbindungsaufbau übernimmt deshalb entweder ein kleiner Vermittlungsdienst (siehe unten) oder die Spieler tauschen zwei Codes von Hand aus.
 
-1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“. Freie Plätze spielen Bots. Für jeden Platz, auf dem ein Mensch sitzen soll, drückt er **Einladen**.
-2. Den angezeigten **Einladungslink** schickt er genau diesem Mitspieler, zum Beispiel per Messenger, oder lässt ihn den **QR-Code** scannen. Jeder Platz hat seinen eigenen Link. Zuschauer lädt man getrennt ein; sie sehen den Tisch ohne Handkarten.
-3. Der Mitspieler öffnet den Link und sieht sofort, von wem die Einladung ist und ob er mitspielt oder zuschaut.
-   - **Mit Vermittlungsdienst:** Er drückt **Mitspielen**, und die Verbindung steht, ohne weiteren Austausch. Scheitert ein Versuch, etwa weil die Seite zwischendurch neu geladen wurde, bleibt der Link gültig und kann einfach noch einmal geöffnet werden.
-   - **Ohne Dienst:** Er drückt **Antwort erzeugen** und schickt den Antwortcode zurück. Der Gastgeber fügt ihn in die Einladungskarte ein, und schon das Einfügen verbindet. Begleittext aus dem Messenger stört dabei nicht.
+1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“ (die Vorgabe). Freie Plätze spielen Bots.
+2. Mit Vermittlungsdienst erscheint sofort **ein Tisch-Link für alle**. Der Gastgeber schickt ihn per Messenger oder zeigt den **QR-Code**.
+3. Wer den Link öffnet, sieht, wer einlädt, trägt seinen Namen ein und drückt **Zum Tisch**. Er landet im **Wartebereich**, ohne dass jemand etwas zurückschicken muss.
+4. Der Gastgeber tippt den Namen an und entscheidet: **Platz** (statt eines Bots), **Zuschauen** oder **Wegschicken**. Am Bierdeckel geht es auch andersherum („Jemand setzen …“). Zuschauer sehen den Tisch ohne Handkarten.
+5. Am Tisch zeigt der Knopf **Leute** alle Plätze, Zuschauer und Wartenden. Mitten in der Runde kann der Gastgeber einen Bot-Platz vergeben; alles andere Umsetzen geht in der Abrechnung zwischen den Runden. Spielen danach andere Leute zusammen, fragt die Seite, ob der Stand bleibt oder neu begonnen wird.
 
-Der Verbindungscode bzw. der Schlüssel steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen. Unbeantwortete Einladungen verfallen nach 30 Minuten. Gastgeber und Gast prüfen, ob sie dieselbe Protokollversion haben, und melden sonst klar, wer die Seite neu laden muss.
+**Ohne Dienst** (nicht erreichbar oder nicht eingerichtet) lädt der Gastgeber jede Person **von Hand** ein: Sie bekommt einen eigenen Link, drückt **Antwort erzeugen** und schickt den Antwortcode zurück. Der Gastgeber fügt ihn ein, und schon das Einfügen verbindet; Begleittext aus dem Messenger stört dabei nicht. Auch dann landet die Person im Wartebereich.
+
+Der Verbindungscode bzw. der Schlüssel steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen. Der Tisch-Link gilt, solange der Gastgeber am Tisch ist; **Neuer Link** macht den alten ungültig, wer schon da ist, bleibt. Einladungen von Hand verfallen nach 30 Minuten. Gastgeber und Gast prüfen, ob sie dieselbe Protokollversion haben, und melden sonst klar, wer die Seite neu laden muss.
 
 **Vermittlungsdienst:** Der Ordner `vermittlung/` enthält einen Cloudflare Worker, der Angebot und Antwort verschlüsselt weiterreicht und auf Wunsch Zugangsdaten für den TURN-Server von Cloudflare ausgibt. Mit TURN klappt die Verbindung auch dort, wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind. Einrichtung, Datenschutz und Kosten stehen in [`vermittlung/LIESMICH.md`](vermittlung/LIESMICH.md). Die veröffentlichte Seite nutzt den Dienst unter `https://mucken-vermittlung.laserrapt0r.workers.dev`, mit TURN und einer eigenen Monatsgrenze von 50 GB. Ist er einmal nicht erreichbar oder in `js/konfig.js` keine Adresse eingetragen, läuft alles über den Austausch von Hand.
 
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
-**Wiedereinstieg:** Reißt die Verbindung eines Mitspielers während der Partie ab (WLAN-Wechsel, Handy gesperrt, Seite neu geladen), hält der Gastgeber den Platz drei Minuten frei; das Spiel wartet an diesem Platz. Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ganz ohne neue Codes. Klappt das nicht, drückt er am Bierdeckel **Neu einladen** und schickt den neuen Link; der Mitspieler kommt mit seiner Hand zurück. Alternativ übernimmt auf Knopfdruck oder nach Ablauf der Frist ein Bot.
+**Wiedereinstieg:** Reißt die Verbindung eines Mitspielers während der Partie ab (WLAN-Wechsel, Handy gesperrt, Seite neu geladen), hält der Gastgeber den Platz drei Minuten frei; das Spiel wartet an diesem Platz. Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ganz ohne neue Codes. Klappt das nicht, öffnet die Seite des Mitspielers den Tisch-Link von selbst wieder, auch nach einem Neuladen, und er sitzt mit seiner Hand auf seinem Platz. Ohne Dienst lädt ihn der Gastgeber über **Leute → Einladen …** von Hand neu ein. Alternativ übernimmt auf Knopfdruck oder nach Ablauf der Frist ein Bot.
 
 Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server von Cloudflare (`stun:stun.cloudflare.com:3478`) voreingestellt. Er nennt jedem Gerät seine öffentliche Adresse und sieht dabei die IP-Adressen der Spieler; die Spieldaten selbst laufen direkt zwischen den Geräten. Gäste übernehmen den Eintrag automatisch aus der Einladung, allerdings nur bekannte öffentliche STUN-Server; bei anderen nehmen sie den voreingestellten. Der Gastgeber kann ihn ändern oder leeren. Ohne STUN-Server klappt die Verbindung nur im selben Netz, und auch dort nicht immer: Die Browser tauschen ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus, und manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Für schwierige Netze, etwa wenn beide im Mobilfunk sind, lässt sich unter „Probleme mit der Verbindung?“ auch ein eigener TURN-Server (Relay) mit Benutzer und Passwort eintragen; voreingestellt ist keiner. Die Zugangsdaten reisen nicht in der Einladung mit (Gäste haben bei Bedarf ein eigenes Feld), und das Passwort wird nicht gespeichert.
 
@@ -78,7 +80,7 @@ Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server 
 - Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern, der STUN-Server (voreingestellt Cloudflare, abschaltbar), TURN-Server und, falls eingerichtet, der Vermittlungsdienst. Nur dessen Adresse steht dann in `connect-src`. Er bekommt Angebot und Antwort nur AES-GCM-verschlüsselt; der Schlüssel reist im Link hinter dem `#`.
 - Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
 - Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
-- Wiedereinstieg: Jeder Mitspieler bekommt beim Beitritt über die verschlüsselte Verbindung einen zufälligen Platz-Schlüssel (128 Bit), den sein Browser einen Tag lang speichert. Er schickt ihn nur an denselben Gastgeber zurück (erkannt am DTLS-Fingerabdruck). Ein Gerät ohne passenden Schlüssel kommt nur mit Zustimmung des Gastgebers auf einen vergebenen Platz. Schlüssel stehen nie in den kopierten Codes oder Links.
+- Geräte-Ausweis: Jeder Browser erzeugt einmal ein eigenes Schlüsselpaar (ECDSA P-256) und unterschreibt beim Beitritt die Tisch-Kennung zusammen mit dem DTLS-Fingerabdruck des Gastgebers. Der Gastgeber erkennt ein zurückkehrendes Gerät daran wieder und gibt ihm seinen Platz zurück; ein fremdes Gerät kommt nur in den Wartebereich. Die Unterschrift gilt nur für diesen Gastgeber und lässt sich nicht weiterverwenden. Der private Schlüssel verlässt das Gerät nie.
 - Chat: nur reiner Text (`textContent`), ohne Steuer- und Richtungszeichen, höchstens 140 Zeichen und gedrosselt. Der Gastgeber prüft und verteilt, Gäste prüfen erneut. Wer ihn nicht sehen will, blendet ihn unter „Anzeige“ aus.
 - Die Seite lässt sich nicht in fremden Rahmen (iframes) spielen.
 - Statistik, Name, Einstellungen und die laufende Partie liegen nur im Speicher des Browsers (localStorage) und werden nie übertragen.
@@ -98,7 +100,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
   'mkdir -p /tmp/pw && cd /tmp/pw && npm i --silent playwright-core@1.66.1 && cp /app/tests/browser-smoke.mjs . && node browser-smoke.mjs'
 ```
 
-`tests/vermittlung-worker.mjs` prüft das Protokoll des Dienstes direkt, `tests/vermittlung-e2e.mjs` den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): automatisches Verbinden, zwei Geräte gleichzeitig auf einem Link, gescheiterter Versuch mit Erneuern des Links, Neuladen beim Gast, Zuschauer und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
+`tests/vermittlung-worker.mjs` prüft das Protokoll des Dienstes direkt, `tests/vermittlung-e2e.mjs` den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): ein Link für mehrere Geräte, Wartebereich, Setzen und Zuschauen, zwei Geräte gleichzeitig, Neuladen und Abriss beim Gast, Bot-Platz mitten in der Runde, neuer Link und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
 
 ### Aufbau
 
@@ -119,7 +121,9 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/app.js` | Einstieg der Oberfläche: Start, Hilfe, Optionen, Verlassen |
 | `js/ui-basis.js` | gemeinsamer Zustand, Speicher, DOM-Hilfen |
 | `js/ui-regeln.js` | Hausregel-Formular |
-| `js/ui-besetzen.js` | Tisch besetzen, Einladungen, Zuschauer, Beitreten |
+| `js/ui-besetzen.js` | Tisch besetzen, Beitreten (Gast) |
+| `js/ui-leute.js` | Gastgeber: Tisch beim Dienst, Wartebereich, Plätze, Zuschauer, Leute-Liste |
+| `js/ausweis.js` | Geräte-Ausweis (Schlüsselpaar, Unterschrift, Prüfung) |
 | `js/ui-spiellauf.js` | Spiellauf, Bots, Speichern und Fortsetzen |
 | `js/ui-tisch.js` | Darstellung des Tisches, Austeilen, Tastenkürzel |
 | `js/ui-einsteiger.js` | Namensdialog, Schnellstart, Tipps, Begriffe |

@@ -2,6 +2,15 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.6.0 – 02.01.2027
+
+- **Ein Link für alle:** Beim Besetzen gibt es nur noch einen Tisch-Link. Wer ihn öffnet, kommt in den **Wartebereich**; der Gastgeber tippt den Namen an und setzt die Person an einen Platz, lässt sie zuschauen oder schickt sie weg. Bis zu 100 Leute einschließlich Zuschauer.
+- Am Tisch zeigt der Knopf **Leute** alle Plätze, Zuschauer und Wartenden, beim Gast mit „du“ und dem Gastgeber. Mitten in der Runde kann der Gastgeber einen Bot-Platz vergeben, umsetzen geht zwischen den Runden. Spielen danach andere Leute zusammen, fragt die Seite, ob der Stand bleibt.
+- Jedes Gerät hat einen eigenen **Geräte-Ausweis** (Schlüsselpaar im Browser). Daran erkennt der Gastgeber zurückkehrende Mitspieler und setzt sie ohne Rückfrage wieder auf ihren Platz; fremde Geräte kommen nur in den Wartebereich.
+- **Neuer Link** macht den bisherigen ungültig, wer schon da ist, bleibt verbunden.
+- Ohne Vermittlungsdienst lädt der Gastgeber weiter von Hand mit Antwortcode ein, jetzt auch mitten in der Partie über **Leute → Einladen …**.
+- Der Vermittlungsdienst hat dafür einen neuen Tisch-Endpunkt; die alten Einzel-Einladungen gibt es für ältere Seiten weiter.
+
 ## 0.5.8 – 02.01.2027
 
 - Was gespielt wird, steht jetzt auf einem eigenen, hervorgehobenen Schild im Stand-Kasten: groß das Spiel, darunter „angesagt von …“ und die Stiche. Während der Ansage zeigt das Schild das bisher höchste Spiel, die Ansagen aller in Sitzreihenfolge (das höchste hervorgehoben, „weiter“ durchgestrichen) und wer gerade überlegt.

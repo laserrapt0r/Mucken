@@ -1,9 +1,9 @@
 // Browser-Test mit echtem Chromium (Playwright). Läuft im Container, siehe README.
 //  1. Ablauf Start → Hausregeln → Tisch besetzen → Austeilen; Ein-Gerät-Partie mit Bots bis zum Rundenende.
-//  2. Mehrgerät: Host und Gast in getrennten Browser-Kontexten, Verbindung über Codes,
+//  2. Mehrgerät: Host und Gast in getrennten Browser-Kontexten, Einladung von Hand (ohne Dienst),
 //     danach eine Runde gemeinsam gespielt.
-//  3.–5. Abbruch eines Gastes, Wiedereinstieg nach Neuladen (Platz-Schlüssel), ICE-Neustart,
-//     Platztausch und Zuschauer.
+//  3.–5. Abbruch eines Gastes, Wiedereinstieg nach Neuladen (Geräte-Ausweis), ICE-Neustart,
+//     Wartebereich, Setzen, Umsetzen zwischen den Runden und Zuschauer.
 //  6. WebKit (Safari-Engine) als Gast bzw. Gastgeber gegen Chromium.
 // Aufruf (Beispiel): sh -c 'cd /tmp/pw && npm i playwright-core@1.66.1 && NODE_PATH=/tmp/pw/node_modules node /app/tests/browser-smoke.mjs'
 import http from 'node:http';
@@ -235,6 +235,10 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   check(/Geier 3\//.test(kurz), `[${size.name}] Hausregeln werden übernommen: „${kurz.slice(0, 60)}…“`);
   check(await fits(page), `[${size.name}] „Tisch besetzen“ scrollt nicht`);
   await shot(page, `${size.name}-3-besetzen`, { fullPage: true });
+  // Vorgabe ist „jeder am eigenen Gerät“; Platztausch gibt es auf einem Gerät.
+  check(await page.getAttribute('#modus-host', 'aria-pressed') === 'true', `[${size.name}] Vorgabe: jeder am eigenen Gerät`);
+  check(await visible(page, '#tisch-einladung') && await visible(page, '#hand-einladen'), `[${size.name}] Ohne Dienst: Einladen von Hand wird angeboten`);
+  await domClick(page.locator('#modus-lokal'));
   // Platz tauschen: Der linke Nachbar wird Partner, und zurück.
   const links = await page.inputValue('#deckel-1 input');
   const partner = await page.inputValue('#deckel-2 input');
@@ -415,8 +419,54 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
 }
 
 // ---------- 2. Host und Gast über WebRTC ----------
-// Verbindet Gastgeber (Platz 1) und Gast (Platz 2) über Codes und teilt aus.
-async function connectPair({ hostBrowser = browser, guestBrowser = browser, label = '' } = {}) {
+// Der Rauchtest läuft ohne Vermittlungsdienst: Einladen von Hand mit Antwortcode. Die Person landet
+// im Wartebereich, der Gastgeber setzt sie (der Weg über den Dienst steht in tests/vermittlung-e2e.mjs).
+async function handVerbinden(host, gast, name, { pruefen = false } = {}) {
+  await domClick(host.locator('#hand-einladen'));
+  await host.waitForFunction(() => !document.querySelector('#einladung').hidden && document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
+  const offer = await host.inputValue('#invite-code');
+  if (pruefen) {
+    await domClick(host.locator('#invite-qr'));
+    check(await visible(host, '#qr-bild svg path'), 'QR-Code der Einladung wird angezeigt');
+    check(await fits(host), 'QR-Ansicht scrollt nicht');
+    await domClick(host.locator('#qr-zu'));
+    check(!(await visible(host, '#qr-ansicht')), 'QR-Ansicht schließt');
+    const stunImLink = await host.evaluate(async (l) => (await (await import('/js/net.js')).fromCode(l, 'offer')).stun, offer);
+    check(stunImLink === 'stun:stun.cloudflare.com:3478', `Einladung bringt den voreingestellten STUN-Server mit (${stunImLink})`);
+    check(offer.startsWith(`${URL_APP}#einladung=z`) && offer.length > 100, `Gepackter Einladungslink erzeugt (${offer.length} Zeichen)`);
+  }
+  await gast.goto(offer);
+  await gast.waitForSelector('#screen-beitreten:not([hidden])');
+  if (pruefen) {
+    check((await gast.inputValue('#offer-code')).length > 100, 'Einladungslink füllt den Code beim Gast aus');
+    check(!gast.url().includes('#'), 'Code wird aus der Adresse entfernt');
+  }
+  if (name !== null) await gast.fill('#gast-name', name);
+  await domClick(gast.locator('#guest-answer'));
+  await gast.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
+  const answer = await gast.inputValue('#guest-answer-out');
+  if (pruefen) {
+    check(await visible(gast, '#beitritt-antwort'), 'Antwortcode ist für den Gast sichtbar');
+    check(answer.startsWith('z'), `Antwortcode ist gepackt (${answer.length} Zeichen)`);
+  }
+  await host.fill('#answer-code', answer);
+  await domClick(host.locator('#answer-apply'));
+}
+
+// Wartet, bis die Person im Wartebereich (bzw. bei den Zuschauern) erscheint.
+const imWartebereich = (host, name) => host.waitForFunction((n) => [...document.querySelectorAll('#leute-reihen .leute-chip')].some((c) => c.textContent === n), name, { timeout: 20000 }).then(() => true, () => false);
+
+// Platz über den Bierdeckel („Jemand setzen …“) vergeben.
+async function platzGeben(host, platz, name) {
+  await domClick(host.locator(`#deckel-${platz} .einladen-knopf`));
+  await host.waitForSelector('#frage-dialog[open]');
+  await domClick(host.locator('#frage-knoepfe button', { hasText: name }));
+  return host.waitForFunction(({ p, n }) => document.querySelector(`#deckel-${p} .deckel-name`)?.textContent === n
+    && /✓ da/.test(document.querySelector(`#deckel-${p} .deckel-status`)?.textContent ?? ''), { p: platz, n: name }, { timeout: 20000 }).then(() => true, () => false);
+}
+
+// Gastgeber (unten) und Gast (links) verbinden und austeilen.
+async function connectPair({ hostBrowser = browser, guestBrowser = browser, label = '', pruefen = false } = {}) {
   const hostCtx = await hostBrowser.newContext({ locale: 'de-DE' });
   const guestCtx = await guestBrowser.newContext({ locale: 'de-DE' });
   const host = await hostCtx.newPage();
@@ -424,50 +474,32 @@ async function connectPair({ hostBrowser = browser, guestBrowser = browser, labe
   watchErrors(host, `host${label}`);
   watchErrors(guest, `gast${label}`);
   await toSeating(host);
-  await domClick(host.locator('#modus-host'));
-  await host.selectOption('#deckel-2 select', 'bot');
-  await host.selectOption('#deckel-3 select', 'bot');
-  await domClick(host.locator('#deckel-1 button:text-is("Einladen")'));
-  await host.waitForSelector('#einladung:not([hidden])');
-  const offer = await host.inputValue('#invite-code');
-  await domClick(host.locator('#invite-qr'));
-  check(await visible(host, '#qr-bild svg path'), 'QR-Code der Einladung wird angezeigt');
-  check(await fits(host), 'QR-Ansicht scrollt nicht');
-  await domClick(host.locator('#qr-zu'));
-  check(!(await visible(host, '#qr-ansicht')), 'QR-Ansicht schließt');
-  const stunImLink = await host.evaluate(async (l) => (await (await import('/js/net.js')).fromCode(l, 'offer')).stun, offer);
-  check(stunImLink === 'stun:stun.cloudflare.com:3478', `Einladung bringt den voreingestellten STUN-Server mit (${stunImLink})`);
-  check(offer.startsWith(`${URL_APP}#einladung=z`) && offer.length > 100, `Gepackter Einladungslink erzeugt (${offer.length} Zeichen)`);
-
-  // Der Gast öffnet den Link direkt: Beitreten-Seite mit eingetragenem Code, Code verschwindet aus der Adresse.
-  await guest.goto(offer);
-  await guest.waitForSelector('#screen-beitreten:not([hidden])');
-  check((await guest.inputValue('#offer-code')).length > 100, 'Einladungslink füllt den Code beim Gast aus');
-  check(!guest.url().includes('#'), 'Code wird aus der Adresse entfernt');
-  await guest.fill('#gast-name', '  Gretl\u0007 aus Hof  ');
-  await domClick(guest.locator('#guest-answer'));
-  await guest.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
-  check(await visible(guest, '#beitritt-antwort'), 'Antwortcode ist für den Gast sichtbar');
-  check(await visible(guest, '#screen-beitreten'), 'Gast bleibt bis zum Austeilen auf der Beitrittsseite');
-  const answer = await guest.inputValue('#guest-answer-out');
-  check(answer.startsWith('z'), `Antwortcode ist gepackt (${answer.length} Zeichen)`);
-
-  await host.fill('#answer-code', answer);
-  await domClick(host.locator('#answer-apply'));
-  await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 20000 });
-  check(true, 'Gastgeber und Gast sind verbunden (Platz 2)');
-  check(await host.inputValue('#deckel-1 input') === 'Gretl aus Hof', 'Gastname kommt bereinigt beim Gastgeber an');
-  await shot(host, 'host-besetzen', { fullPage: true });
-
+  await handVerbinden(host, guest, '  Gretl\u0007 aus Hof  ', { pruefen });
+  const wartet = await imWartebereich(host, 'Gretl aus Hof');
+  check(wartet, `${label}Gast kommt bereinigt im Wartebereich an`);
+  if (pruefen) {
+    await guest.waitForFunction(() => /Wartebereich|wartest|setzt/i.test(document.querySelector('#guest-status').textContent), null, { timeout: 10000 })
+      .then(() => check(true, 'Gast erfährt, dass er im Wartebereich ist'))
+      .catch(async () => check(false, `Gast erfährt nichts vom Wartebereich („${await guest.textContent('#guest-status')}“)`));
+    check(await visible(guest, '#screen-beitreten'), 'Gast bleibt bis zum Austeilen auf der Beitrittsseite');
+    check(await fits(host), '„Tisch besetzen“ mit Wartebereich scrollt nicht');
+    await shot(host, 'host-wartebereich', { fullPage: true });
+  }
+  const sitzt = await platzGeben(host, 1, 'Gretl aus Hof');
+  check(sitzt, `${label}Gastgeber setzt den Gast auf den Platz links`);
+  if (pruefen) {
+    check(await host.locator('#leute-reihen .leute-chip').count() === 0, 'Gesetzter Gast verschwindet aus dem Wartebereich');
+    await shot(host, 'host-besetzen', { fullPage: true });
+  }
   await domClick(host.locator('#austeilen'));
   await host.waitForSelector('#screen-tisch:not([hidden])');
   await guest.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 });
-  check(true, 'Gast sieht den Tisch nach dem Austeilen');
+  check(true, `${label}Gast sieht den Tisch nach dem Austeilen`);
   return { hostCtx, guestCtx, host, guest };
 }
 
-// Gast lädt die Seite neu: Gastgeber hält den Platz, lädt am Bierdeckel neu ein, der Gast kommt
-// mit seinem Platz-Schlüssel ohne Rückfrage zurück. Gibt zurück, ob alles geklappt hat.
+// Gast lädt die Seite neu: Der Gastgeber hält den Platz, lädt von Hand neu ein, das Gerät kommt
+// an seinem Ausweis erkannt ohne Rückfrage auf seinen Platz zurück.
 async function wiederverbinden(host, guest, label) {
   const dialoge = [];
   const merke = (d) => { dialoge.push(d.message()); d.dismiss().catch(() => {}); };
@@ -475,29 +507,27 @@ async function wiederverbinden(host, guest, label) {
   // Erst fertig austeilen lassen; bis zum ersten Ausspielen bleibt die Hand bei sechs Karten.
   await guest.waitForFunction(() => document.querySelectorAll('#hand .karte-knopf').length === 6, null, { timeout: 20000 }).catch(() => {});
   const handVorher = await guest.locator('#hand .karte-knopf').count();
-  const schluessel = await guest.evaluate(() => JSON.parse(localStorage.getItem('mucken.platz.v1') ?? 'null'));
-  check(/^[0-9a-f]{32}$/.test(schluessel?.schluessel ?? '') && /^sha-256 /.test(schluessel?.fp ?? ''), `${label}Gast hat einen Platz-Schlüssel gespeichert`);
+  const ausweis = await guest.evaluate(() => JSON.parse(localStorage.getItem('mucken.ausweis.v1') ?? 'null'));
+  check(!!ausweis, `${label}Gast hat einen Geräte-Ausweis gespeichert`);
   await guest.reload();
-  await guest.waitForSelector('#screen-start:not([hidden])');
+  await guest.waitForSelector('#screen-start:not([hidden]), #screen-beitreten:not([hidden])');
   const wegDa = await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 }).then(() => true).catch(() => false);
-  check(wegDa, `${label}Gastgeber hält den Platz frei und zeigt „Neu einladen“`);
+  check(wegDa, `${label}Gastgeber hält den Platz frei`);
   if (!wegDa) { host.off('dialog', merke); return false; }
   check(/^weg · \d:\d\d$/.test((await host.textContent('#platz-1 .weg-zeile')).trim()), `${label}Restzeit am Bierdeckel`);
   check(!/Ein Bot übernimmt/.test(await host.textContent('#log')), `${label}Kein Bot springt sofort ein`);
-  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Neu einladen' }));
-  await host.waitForSelector('#screen-besetzen:not([hidden]) #einladung:not([hidden])', { timeout: 20000 });
-  await host.waitForFunction(() => document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
-  const link = await host.inputValue('#invite-code');
-  await guest.goto(link);
-  await guest.waitForSelector('#screen-beitreten:not([hidden])');
-  await domClick(guest.locator('#guest-answer'));
-  await guest.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
-  await host.fill('#answer-code', await guest.inputValue('#guest-answer-out'));
-  await domClick(host.locator('#answer-apply'));
+  // Ohne Dienst: über „Leute“ zum Einladen von Hand.
+  await domClick(host.locator('#zeige-leute'));
+  await host.waitForSelector('#leute-dialog[open]');
+  check(/weg/.test(await host.textContent('#leute-liste')), `${label}Leute-Liste zeigt den Gast als weg`);
+  await domClick(host.locator('#leute-hand'));
+  await host.waitForSelector('#screen-besetzen:not([hidden])', { timeout: 20000 });
+  await handVerbinden(host, guest, null);
   const zurueck = await host.waitForFunction(() => /ist wieder da/.test(document.querySelector('#log').textContent), null, { timeout: 20000 }).then(() => true).catch(() => false);
   check(zurueck, `${label}Gast ist nach dem Neuladen wieder auf seinem Platz`);
-  check(dialoge.length === 0, `${label}Mit Platz-Schlüssel keine Rückfrage beim Gastgeber (${dialoge.length})`);
-  check(await visible(host, '#screen-tisch'), `${label}Gastgeber ist danach wieder am Tisch`);
+  check(dialoge.length === 0, `${label}Mit Ausweis keine Rückfrage beim Gastgeber (${dialoge.length})`);
+  await domClick(host.locator('#austeilen')); // „Zurück an den Tisch“
+  await host.waitForSelector('#screen-tisch:not([hidden])');
   const tisch = await guest.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 }).then(() => true).catch(() => false);
   await guest.waitForFunction((n) => document.querySelectorAll('#hand .karte-knopf').length === n, handVorher, { timeout: 15000 }).catch(() => {});
   const handNachher = await guest.locator('#hand .karte-knopf').count();
@@ -508,7 +538,7 @@ async function wiederverbinden(host, guest, label) {
 }
 
 {
-  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  const { hostCtx, guestCtx, host, guest } = await connectPair({ pruefen: true });
   // Spruch des Gastes geht über den Gastgeber an alle.
   await domClick(guest.locator('#spruch-menue summary'));
   await domClick(guest.locator('#spruch-liste button').nth(1));
@@ -536,6 +566,15 @@ async function wiederverbinden(host, guest, label) {
     .catch(() => check(false, 'Chat-Zeile des Gastgebers kommt nicht an'));
   await domClick(host.locator('#spruch-menue summary'));
   await domClick(guest.locator('#spruch-menue summary'));
+  // Leute-Liste beim Gast: alle vier Plätze, der Gastgeber mit Schlüssel, der Gast als „du“.
+  check(await visible(guest, '#zeige-leute'), 'Gast hat den Knopf „Leute“');
+  await domClick(guest.locator('#zeige-leute'));
+  await guest.waitForSelector('#leute-dialog[open]');
+  const liste = await guest.textContent('#leute-liste');
+  check(/🔑 Wirtin/.test(liste) && /Gretl aus Hof \(du\)/.test(liste), `Leute-Liste beim Gast nennt Gastgeber und „du“ (${liste.slice(0, 80)})`);
+  check(await fits(guest), 'Leute-Liste scrollt die Seite nicht');
+  await shot(guest, 'gast-leute');
+  await domClick(guest.locator('#leute-zu'));
   const playing = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(guest, { maxSteps: 1500 })]);
   check(playing[0], 'Gastgeber sieht die Abrechnung der Mehrgeräte-Runde');
   check(playing[1], 'Gast sieht die Abrechnung der Mehrgeräte-Runde');
@@ -548,7 +587,7 @@ async function wiederverbinden(host, guest, label) {
 
 // ---------- 3. Gast bricht ab: Bot übernimmt, Partie läuft weiter ----------
 {
-  const { hostCtx, guestCtx, host } = await connectPair();
+  const { hostCtx, guestCtx, host } = await connectPair({ label: '[Abbruch] ' });
   await guestCtx.close();
   await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 })
     .then(() => check(true, 'Gastgeber meldet den Abbruch und hält den Platz frei'))
@@ -565,43 +604,53 @@ async function wiederverbinden(host, guest, label) {
   await hostCtx.close();
 }
 
-// ---------- 3b. Wiedereinstieg: Gast lädt neu, fremdes Gerät wird abgewiesen, ICE-Neustart ----------
+// ---------- 3b. Fremdes Gerät: Wartebereich statt fremdem Platz; Bot-Platz mitten in der Runde ----------
 {
-  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  const { hostCtx, guestCtx, host, guest } = await connectPair({ label: '[Fremd] ' });
   await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
-  // Ein fremdes Gerät ohne Schlüssel bekommt den Platz nur mit Zustimmung des Gastgebers.
+  await guestCtx.close();
+  await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 });
   const fremdCtx = await browser.newContext({ locale: 'de-DE' });
   const fremd = await fremdCtx.newPage();
   watchErrors(fremd, 'fremd');
-  await guestCtx.close();
-  await host.waitForSelector('#platz-1 .weg-schild', { timeout: 30000 });
-  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Neu einladen' }));
-  await host.waitForSelector('#screen-besetzen:not([hidden]) #einladung:not([hidden])', { timeout: 20000 });
-  const fremdLink = await host.inputValue('#invite-code');
-  const fremdAntwort = await beitreten(fremd, fremdLink, 'Fremder');
-  let frage = '';
-  host.once('dialog', (d) => { frage = d.message(); d.dismiss(); });
-  await host.fill('#answer-code', fremdAntwort);
-  await domClick(host.locator('#answer-apply'));
-  await host.waitForFunction(() => /abgewiesen/.test(document.querySelector('#lobby-error').textContent), null, { timeout: 20000 })
-    .then(() => check(/Platz-Schlüssel/.test(frage), 'Fremdes Gerät ohne Schlüssel: Rückfrage und Abweisung'))
-    .catch(() => check(false, 'Fremdes Gerät wurde nicht abgewiesen'));
+  await domClick(host.locator('#zeige-leute'));
+  await host.waitForSelector('#leute-dialog[open]');
+  await domClick(host.locator('#leute-hand'));
+  await host.waitForSelector('#screen-besetzen:not([hidden])', { timeout: 20000 });
+  await handVerbinden(host, fremd, 'Fremder');
+  check(await imWartebereich(host, 'Fremder'), 'Fremdes Gerät landet im Wartebereich, nicht auf dem frei gehaltenen Platz');
   check(await fremd.locator('#hand .karte').count() === 0, 'Fremdes Gerät sieht keine Karten');
-  await fremdCtx.close();
+  // Mitten in der Runde: Der frei gehaltene Platz ist tabu, ein Bot-Platz darf vergeben werden.
+  await domClick(host.locator('#leute-reihen .leute-chip', { hasText: 'Fremder' }));
+  await host.waitForSelector('#frage-dialog[open]');
+  const wahl = await host.locator('#frage-knoepfe button').allTextContents();
+  check(!wahl.some((t) => /Platz links/.test(t)) && wahl.some((t) => /Platz rechts/.test(t)), `Mitten in der Runde nur Bot-Plätze zur Wahl (${wahl.join(' | ')})`);
+  await domClick(host.locator('#frage-knoepfe button', { hasText: 'Platz rechts' }));
+  await fremd.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 })
+    .then(() => check(true, 'Auf den Bot-Platz gesetzt: sieht sofort den Tisch'))
+    .catch(() => check(false, 'Auf den Bot-Platz gesetzt: kein Tisch'));
+  check(await fremd.textContent('#platz-0 .deckel-name') === 'Fremder', 'Übernimmt den Platz mitten in der Runde');
   await domClick(host.locator('#austeilen')); // „Zurück an den Tisch“
   await host.waitForSelector('#screen-tisch:not([hidden])');
+  await domClick(host.locator('#platz-1 .weg-knopf', { hasText: 'Bot' }));
+  const fertig = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(fremd, { maxSteps: 1500 })]);
+  check(fertig[0] && fertig[1], 'Runde mit dem mitten drin Gesetzten endet bei beiden');
+  await fremdCtx.close();
   await hostCtx.close();
 }
+
+// ---------- 3c. Wiedereinstieg nach Neuladen, ICE-Neustart ----------
 {
-  const { hostCtx, guestCtx, host, guest } = await connectPair();
+  const { hostCtx, guestCtx, host, guest } = await connectPair({ label: '[Wieder] ' });
   await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
   await wiederverbinden(host, guest, '');
   // ICE-Neustart über den bestehenden Datenkanal (wie bei einem kurzen Aussetzer).
   const neustart = await host.evaluate(async () => {
     const { state } = await import('/js/ui-basis.js');
-    const pc = state.host.peers.get(1).pc;
+    const vid = state.leute.get(state.sitz[1]).vid;
+    const pc = state.host.peers.get(vid).pc;
     const vorher = /a=ice-ufrag:(\S+)/.exec(pc.remoteDescription.sdp)[1];
-    const ok = await state.host.iceNeustart(1);
+    const ok = await state.host.iceNeustart(vid);
     const nachher = /a=ice-ufrag:(\S+)/.exec(pc.remoteDescription.sdp)[1];
     return { ok, neu: vorher !== nachher };
   });
@@ -619,15 +668,7 @@ async function wiederverbinden(host, guest, label) {
   await guestCtx.close();
 }
 
-// ---------- 4. Platztausch mit offener Einladung und ein Zuschauer ----------
-async function beitreten(page, link, name) {
-  await page.goto(link);
-  await page.waitForSelector('#screen-beitreten:not([hidden])');
-  await page.fill('#gast-name', name);
-  await domClick(page.locator('#guest-answer'));
-  await page.waitForFunction(() => document.querySelector('#guest-answer-out').value.length > 100, null, { timeout: 20000 });
-  return page.inputValue('#guest-answer-out');
-}
+// ---------- 4. Zuschauer, Umsetzen zwischen den Runden, Paarwechsel ----------
 {
   const ctxs = await Promise.all([browser.newContext({ locale: 'de-DE' }), browser.newContext({ locale: 'de-DE' }), browser.newContext({ locale: 'de-DE' })]);
   const [host, gast, opa] = await Promise.all(ctxs.map((c) => c.newPage()));
@@ -635,39 +676,22 @@ async function beitreten(page, link, name) {
   watchErrors(gast, 'gast4');
   watchErrors(opa, 'zuschauer');
   await toSeating(host);
-  await domClick(host.locator('#modus-host'));
-  await host.selectOption('#deckel-2 select', 'bot');
-  await host.selectOption('#deckel-3 select', 'bot');
-  await domClick(host.locator('#deckel-1 button:text-is("Einladen")'));
-  await host.waitForSelector('#einladung:not([hidden])');
-  const link = await host.inputValue('#invite-code');
-  // Einladung für Platz 2 offen, dann wird dieser Platz zum Partner getauscht.
-  await domClick(host.locator('#deckel-1 .tausch-knopf'));
-  const antwort = await beitreten(gast, link, 'Bärbel');
-  await host.fill('#answer-code', antwort);
-  await domClick(host.locator('#answer-apply'));
-  await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-2 .deckel-status')?.textContent ?? ''), null, { timeout: 20000 })
-    .then(() => check(true, 'Offene Einladung wandert beim Platztausch mit'))
-    .catch(() => check(false, 'Offene Einladung geht beim Platztausch verloren'));
-  check(await host.inputValue('#deckel-2 input') === 'Bärbel', 'Getauschter Gast sitzt als Partner');
-  // Zuschauer einladen
-  check(await visible(host, '#zuschauer-einladen'), 'Gastgeber kann Zuschauer einladen');
-  await domClick(host.locator('#zuschauer-einladen'));
-  await host.waitForFunction(() => /Zuschau/.test(document.querySelector('#einladung-titel').textContent) && document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
-  const zLink = await host.inputValue('#invite-code');
-  const zAntwort = await beitreten(opa, zLink, 'Opa');
-  await host.fill('#answer-code', zAntwort);
-  await domClick(host.locator('#answer-apply'));
-  await host.waitForFunction(() => /Opa/.test(document.querySelector('#zuschauer-liste').textContent), null, { timeout: 20000 })
-    .then(() => check(true, 'Zuschauer ist verbunden'))
-    .catch(() => check(false, 'Zuschauer verbindet sich nicht'));
+  await handVerbinden(host, gast, 'Bärbel');
+  await imWartebereich(host, 'Bärbel');
+  check(await platzGeben(host, 2, 'Bärbel'), 'Gast sitzt als Partner (gegenüber)');
+  await handVerbinden(host, opa, 'Opa');
+  check(await imWartebereich(host, 'Opa'), 'Zweite Person wartet im Wartebereich');
+  // Opa schaut zu.
+  await domClick(host.locator('#leute-reihen .leute-chip', { hasText: 'Opa' }));
+  await host.waitForSelector('#frage-dialog[open]');
+  await domClick(host.locator('#frage-knoepfe button', { hasText: 'Zuschauen lassen' }));
+  await host.waitForFunction(() => /Zuschauer:.*Opa/.test(document.querySelector('#leute-reihen').textContent), null, { timeout: 5000 })
+    .then(() => check(true, 'Zuschauer steht in der Zuschauer-Reihe'))
+    .catch(() => check(false, 'Zuschauer fehlt in der Zuschauer-Reihe'));
   check(await fits(host), '„Tisch besetzen“ mit Zuschauer scrollt nicht');
-  let rueckfrage = '';
-  host.once('dialog', (d) => { rueckfrage = d.message(); d.accept(); });
   await domClick(host.locator('#austeilen'));
-  check(/schaut nur zu/.test(rueckfrage), `Rückfrage beim Austeilen mit Zuschauer und Bot: ${rueckfrage.slice(0, 60)}`);
   await Promise.all([gast, opa].map((p) => p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 })));
-  check(await host.textContent('#platz-2 .deckel-name') === 'Bärbel' && await gast.textContent('#platz-0 .deckel-name') === 'Bärbel', 'Gast spielt auf dem getauschten Platz');
+  check(await host.textContent('#platz-2 .deckel-name') === 'Bärbel' && await gast.textContent('#platz-0 .deckel-name') === 'Bärbel', 'Gast spielt auf dem gesetzten Platz');
   await opa.waitForTimeout(500);
   check(await opa.locator('#hand .karte').count() === 0 && /Du schaust zu/.test(await opa.textContent('#hand')), 'Zuschauer sieht keine Handkarten');
   check(!(await visible(opa, '#ansage button')), 'Zuschauer kann nicht ansagen');
@@ -679,6 +703,34 @@ async function beitreten(page, link, name) {
   await opa.waitForTimeout(500);
   const [rH, rG, rZ] = await Promise.all([host, gast, opa].map(statRunden));
   check(rH === 1 && rG === 1 && rZ === null, `Statistik: Gastgeber und Gast zählen die Runde, der Zuschauer nicht (${rH}/${rG}/${rZ})`);
+  // In der Abrechnung umsetzen: Opa bekommt den Bot-Platz rechts, Bärbel wechselt nach links (Paarwechsel).
+  const standVorher = await host.evaluate(async () => (await import('/js/ui-basis.js')).state.game.scores.slice());
+  await domClick(host.locator('#zeige-leute'));
+  await host.waitForSelector('#leute-dialog[open]');
+  await domClick(host.locator('#leute-liste .leute-knopf', { hasText: 'Opa' }));
+  await host.waitForSelector('#frage-dialog[open]');
+  await domClick(host.locator('#frage-knoepfe button', { hasText: 'Platz rechts' }));
+  await host.waitForFunction(() => !document.querySelector('#frage-dialog').open, null, { timeout: 5000 });
+  await domClick(host.locator('#leute-liste .leute-knopf', { hasText: 'Bärbel' }));
+  await host.waitForSelector('#frage-dialog[open]');
+  await domClick(host.locator('#frage-knoepfe button', { hasText: 'Platz links' }));
+  const gefragt = await host.waitForFunction(() => document.querySelector('#frage-dialog').open && /Paare/.test(document.querySelector('#frage-titel').textContent), null, { timeout: 5000 }).then(() => true, () => false);
+  check(gefragt, 'Paarwechsel: Gastgeber wird nach dem Stand gefragt');
+  if (gefragt) await domClick(host.locator('#frage-knoepfe button', { hasText: 'Stand behalten' }));
+  await domClick(host.locator('#leute-zu'));
+  const sitz = await host.evaluate(async () => {
+    const { state } = await import('/js/ui-basis.js');
+    return { namen: state.names.slice(), stand: state.game.scores.slice() };
+  });
+  check(sitz.namen[1] === 'Bärbel' && sitz.namen[3] === 'Opa', `Umsetzen in der Abrechnung (${sitz.namen.join(', ')})`);
+  check(JSON.stringify(sitz.stand) === JSON.stringify(standVorher), 'Stand bleibt beim Paarwechsel auf Wunsch erhalten');
+  await opa.waitForFunction(() => /Opa/.test(document.querySelector('#platz-0 .deckel-name')?.textContent ?? ''), null, { timeout: 10000 })
+    .then(() => check(true, 'Zuschauer sitzt jetzt selbst am Tisch'))
+    .catch(() => check(false, 'Zuschauer sitzt nicht am neuen Platz'));
+  await domClick(host.locator('#naechste-runde'));
+  await Promise.all([host, gast, opa].map((p) => p.waitForSelector('#result', { state: 'hidden', timeout: 20000 }).catch(() => {})));
+  const zwei = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(gast, { maxSteps: 1500 }), playUntilResult(opa, { maxSteps: 1500 })]);
+  check(zwei.every(Boolean), 'Zweite Runde nach dem Umsetzen endet bei allen');
   for (const c of ctxs) await c.close();
 }
 

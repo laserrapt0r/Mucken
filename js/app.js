@@ -9,7 +9,9 @@ import { tr } from './i18n.js';
 import { spracheStarten } from './seite-sprache.js';
 import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, TURN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
 import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, readRulesForm, refreshRulesForm, regelKurzZeigen, rulesNext, writeRulesForm } from './ui-regeln.js';
-import { amTischHinweis, amTischVergessen, applyAnswer, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, freierZuschauerPlatz, guestAnswer, lobbyMeldung, netzAufraeumen, neuerLink, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, startInvite, zeigeQr } from './ui-besetzen.js';
+import { amTischHinweis, amTischVergessen, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, guestAnswer, lobbyMeldung, netzAufraeumen, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, zeigeQr } from './ui-besetzen.js';
+import { gastgeberBeenden, gastgeberStarten, handAntwort, handEinladen, leuteAnzeigen, leuteOeffnen, neuerTischLink } from './ui-leute.js';
+import { meinAusweis } from './ausweis.js';
 import { TISCH_KEY } from './vermittlung.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
 import { begriffeAufbauen, frageName, nameUebernehmen, schnellLosspielen, uebungsrunde } from './ui-einsteiger.js';
@@ -27,10 +29,8 @@ export function leaveGame(goHome = true) {
   state.revealed = null;
   resetAni();
   $('cover').hidden = true;
-  if (state.host) {
-    state.host.closeAll();
-    state.host = null;
-  }
+  if (state.mode === 'host' || state.host) gastgeberBeenden();
+  state.beitritt = null;
   if (state.guest) {
     state.guest.close();
     state.guest = null;
@@ -42,9 +42,9 @@ export function leaveGame(goHome = true) {
   for (const seat of state.substituted) if (state.hostTypes[seat] === 'bot') state.hostTypes[seat] = 'remote';
   state.substituted.clear();
   netzAufraeumen();
-  state.inviteSeat = null;
-  state.zuschauer = {};
+  state.tischbuch = null;
   $('einladung').hidden = true;
+  if ($('leute-dialog').open) $('leute-dialog').close();
   $('qr-ansicht').hidden = true;
   $('answer-code').value = '';
   $('beitritt-antwort').hidden = true;
@@ -52,8 +52,8 @@ export function leaveGame(goHome = true) {
   state.gastTisch = null;
   state.gastAngebot = null;
   state.gastAusLink = false;
-  state.gastBeantwortet = false;
   beitretenAnzeigen();
+  leuteAnzeigen();
   if (state.mode === 'guest') state.mode = 'local';
   if (goHome) showScreen('start');
 }
@@ -61,10 +61,10 @@ export function leaveGame(goHome = true) {
 export function confirmLeave() {
   if (partyVisible() && state.mode === 'guest') return window.confirm(tr('Die laufende Partie verlassen?', 'Leave the current game?'));
   if (partyVisible()) return window.confirm(tr('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.', 'Leave the current game? It stays saved until a new game starts and can be resumed from the start page.'));
-  if ((state.host?.size ?? 0) > 0) return window.confirm(tr('Die offenen Einladungen und Verbindungen verwerfen?', 'Discard the open invitations and connections?'));
-  if (state.mode === 'guest' && state.guest) {
+  if (state.mode === 'host' && [...state.leute.values()].some((p) => p.tid !== state.meinTid && p.da)) return window.confirm(tr('Die Verbindungen zu den anderen trennen und den Tisch schließen?', 'Disconnect the others and close the table?'));
+  if (state.mode === 'guest' && (state.guest || state.beitritt)) {
     return window.confirm(state.guestVerbunden
-      ? (state.guest.zuschauer ? tr('Das Zuschauen beenden?', 'Stop watching?') : tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?'))
+      ? (state.guestView?.seat === null ? tr('Das Zuschauen beenden?', 'Stop watching?') : tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?'))
       : tr('Das Beitreten abbrechen?', 'Stop joining?'));
   }
   return true;
@@ -189,15 +189,16 @@ export function einladungAusAdresse() {
   history.replaceState(null, '', location.pathname + location.search);
   // Ein Gast, dessen Verbindung abgerissen ist, darf mit dem neuen Link auf seinen Platz zurück.
   const gastOhneVerbindung = state.mode === 'guest' && state.guestLost;
-  if (!gastOhneVerbindung && (partyVisible() || (state.host?.size ?? 0) > 0)) {
-    const text = (state.host?.size ?? 0) > 0 && !partyVisible()
+  const eigenerTisch = state.mode === 'host' && [...state.leute.values()].some((p) => p.tid !== state.meinTid && p.da);
+  if (!gastOhneVerbindung && (partyVisible() || eigenerTisch)) {
+    const text = eigenerTisch && !partyVisible()
       ? tr('Das ist ein Einladungslink – den öffnet dein Mitspieler auf seinem Gerät, nicht du hier.', 'That is an invitation link – your player opens it on their device, not you here.')
       : tr('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.', 'Invitation received – finish the current game first, then open the link again.');
     if (state.screen === 'besetzen') lobbyMeldung(text);
     else setStatus(text);
     return true;
   }
-  if (state.guest) {
+  if (state.guest || state.beitritt) {
     if (!gastOhneVerbindung && !confirmLeave()) return true;
     leaveGame(false);
   }
@@ -215,7 +216,7 @@ export function einladungAusAdresse() {
 let wachSperre = null;
 export async function wachHalten() {
   const noetig = document.visibilityState === 'visible'
-    && (partyVisible() || (state.mode === 'guest' && !!state.guest) || (state.host?.size ?? 0) > 0);
+    && (partyVisible() || (state.mode === 'guest' && (!!state.guest || !!state.beitritt)) || (state.host?.size ?? 0) > 0 || !!state.tisch?.offen);
   if (!noetig) {
     const s = wachSperre;
     wachSperre = null;
@@ -333,17 +334,31 @@ export function init() {
   $('schritt-regeln').addEventListener('click', () => showScreen('regeln'));
   $('besetzen-zurueck').addEventListener('click', () => showScreen('regeln'));
   $('austeilen').addEventListener('click', deal);
-  $('answer-apply').addEventListener('click', applyAnswer);
+  $('answer-apply').addEventListener('click', handAntwort);
   // Einfügen genügt: Der Antwortcode wird sofort übernommen.
-  $('answer-code').addEventListener('paste', () => setTimeout(applyAnswer, 0));
+  $('answer-code').addEventListener('paste', () => setTimeout(handAntwort, 0));
   $('invite-copy').addEventListener('click', () => copyField('invite-code', 'invite-rueckmeldung'));
   $('invite-share').addEventListener('click', () => shareField('invite-code', 'invite-rueckmeldung'));
-  $('invite-neu').addEventListener('click', neuerLink);
+  $('invite-neu').addEventListener('click', handEinladen);
+  $('invite-qr').addEventListener('click', () => zeigeQr('invite-code', tr('Einladung von Hand', 'Invitation by hand')));
   $('netz-hinweis-zu').addEventListener('click', () => { $('netz-hinweis').hidden = true; });
-  $('invite-qr').addEventListener('click', zeigeQr);
-  $('zuschauer-einladen').addEventListener('click', () => {
-    const platz = freierZuschauerPlatz();
-    if (platz !== null) startInvite(platz);
+  // Ein Link für alle
+  $('tisch-kopieren').addEventListener('click', () => copyField('tisch-link', 'tisch-rueckmeldung'));
+  $('tisch-teilen').addEventListener('click', () => shareField('tisch-link', 'tisch-rueckmeldung'));
+  $('tisch-qr').addEventListener('click', () => zeigeQr('tisch-link'));
+  $('tisch-neu').addEventListener('click', neuerTischLink);
+  $('tisch-erneut').addEventListener('click', () => {
+    state.tischFehler = null;
+    gastgeberStarten();
+  });
+  $('hand-einladen').addEventListener('click', handEinladen);
+  $('leute-zu').addEventListener('click', () => $('leute-dialog').close());
+  $('leute-link-kopieren').addEventListener('click', () => copyField('leute-link', 'leute-hinweis'));
+  // Ohne Dienst: zum Einladen von Hand auf die Besetzen-Seite (die Partie läuft weiter).
+  $('leute-hand').addEventListener('click', () => {
+    $('leute-dialog').close();
+    showScreen('besetzen');
+    handEinladen();
   });
   $('qr-zu').addEventListener('click', schliesseQr);
   $('qr-ansicht').addEventListener('keydown', (e) => { if (e.key === 'Escape') schliesseQr(); });
@@ -353,7 +368,7 @@ export function init() {
   $('guest-copy').addEventListener('click', () => copyField('guest-answer-out', 'guest-rueckmeldung'));
   $('guest-share').addEventListener('click', () => shareField('guest-answer-out', 'guest-rueckmeldung'));
   $('beitreten-zurueck').addEventListener('click', () => {
-    if (!state.guest) sitzungMerken(null); // bewusst gegangen: nach einem Neuladen nicht zurück zur Einladung
+    if (!state.guest && !state.beitritt) sitzungMerken(null); // bewusst gegangen: nach einem Neuladen nicht zurück zur Einladung
     showScreen('start');
   });
   // Eingefügter Link oder Code: gleich lesen und die Einladung zeigen.
@@ -370,6 +385,7 @@ export function init() {
   const canShare = typeof navigator.share === 'function';
   $('invite-share').hidden = !canShare;
   $('guest-share').hidden = !canShare;
+  $('tisch-teilen').hidden = !canShare;
 
   // Tisch
   $('leave').addEventListener('click', () => {
@@ -377,7 +393,7 @@ export function init() {
     if (state.mode === 'guest') amTischVergessen(); // bewusst gegangen: kein Wiedereinstieg nach Neuladen
     leaveGame(true);
   });
-  $('zeige-plaetze').addEventListener('click', () => showScreen('besetzen'));
+  $('zeige-leute').addEventListener('click', leuteOeffnen);
   $('zeige-verlauf').addEventListener('click', () => {
     state.logOpen = !state.logOpen;
     $('log').hidden = !state.logOpen;
@@ -484,6 +500,7 @@ export function init() {
   // Browser geben Ton erst nach einer Nutzeraktion frei.
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => Klang.unlock(), { capture: true, passive: true });
 
+  meinAusweis().then((a) => { state.meinTid ??= a.tid; }).catch(() => { /* ohne WebCrypto kein Netzspiel */ });
   setMode('local');
   showScreen('start');
   beitretenAnzeigen();

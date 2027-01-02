@@ -10,7 +10,8 @@ import { humanCount, nextRound, refresh, sendAction } from './ui-spiellauf.js';
 import { begriff, berechneTipp } from './ui-einsteiger.js';
 import { chatAktiv, chatAnzeigen } from './ui-gespraech.js';
 import { rerender } from './app.js';
-import { botUebernimmt, restzeit, wiedereinladen } from './ui-besetzen.js';
+import { botUebernimmt, restzeit } from './ui-besetzen.js';
+import { leuteKnopf } from './ui-leute.js';
 
 // ---------- Darstellung: Tisch ----------
 
@@ -243,7 +244,7 @@ export function renderSeat(view, seat, k, viewer) {
   const deckel = el('div', 'deckel');
   deckel.append(el('span', 'deckel-name', view.names[seat]));
   const sub = k === 0 ? (state.mode === 'local' && humanCount() > 1 ? tr('am Zug', 'to play') : tr('du', 'you')) : k === 2 ? tr('Partner', 'partner') : tr('Gegner', 'opponent');
-  const zuschauer = view.seat === null && state.mode === 'guest';
+  const zuschauer = view.seat === null && state.mode !== 'local';
   if (!(k === 0 && state.mode === 'local' && humanCount() > 1) && !zuschauer) deckel.append(el('span', 'deckel-zeile', sub));
   if (view.dealer === seat) deckel.append(el('span', 'rolle geber', tr('gibt', 'deals')));
   // Wer die erste Karte spielt (Vorhand): während der Ansage und bis die erste Karte liegt.
@@ -266,18 +267,16 @@ export function renderSeat(view, seat, k, viewer) {
   }
   box.append(deckel);
 
-  // Gastgeber: Mitspieler ist weg, sein Platz wird frei gehalten. Knapp, mit zwei Auswegen.
+  // Gastgeber: Mitspieler ist weg, sein Platz wird frei gehalten. Er kommt über den Link von selbst zurück.
   if (state.mode === 'host' && k !== 0 && state.gehalten[seat]) {
     const schild = el('span', 'weg-schild');
     const zeile = el('span', 'weg-zeile', tr('weg · ', 'away · '));
     const zeit = el('span', '', restzeit(seat));
     zeit.dataset.haltePlatz = String(seat);
     zeile.append(zeit);
-    const neu = button('weg-knopf', tr('Neu einladen', 'Re-invite'), () => wiedereinladen(seat));
-    neu.setAttribute('aria-label', tr(`${view.names[seat]} neu einladen`, `Invite ${view.names[seat]} again`));
     const bot = button('weg-knopf', 'Bot', () => botUebernimmt(seat));
     bot.setAttribute('aria-label', tr(`Bot spielt für ${view.names[seat]}`, `Bot plays for ${view.names[seat]}`));
-    schild.append(zeile, neu, bot);
+    schild.append(zeile, bot);
     box.append(schild);
   }
 
@@ -592,9 +591,8 @@ export function renderAnsage(view, showHand) {
   if (state.mode === 'host') {
     for (const s of Object.keys(state.gehalten).map(Number)) {
       const zeile = el('p', 'kreide-klein ansage-weg', tr(`${view.names[s]} ist weg · `, `${view.names[s]} is away · `));
-      const neu = button('weg-knopf', tr('Neu einladen', 'Re-invite'), () => wiedereinladen(s));
       const bot = button('weg-knopf', 'Bot', () => botUebernimmt(s));
-      zeile.append(neu, ' ', bot);
+      zeile.append(bot);
       box.append(zeile);
     }
   }
@@ -892,7 +890,7 @@ export function renderStand(view, viewer) {
 }
 
 export function renderLog(view) {
-  $('zeige-plaetze').hidden = state.mode !== 'host';
+  leuteKnopf();
   const log = $('log');
   log.replaceChildren();
   for (const h of view.history.slice().reverse()) {

@@ -1763,11 +1763,73 @@ button:disabled { cursor: default; }
 .karte-knopf.vorschau .karte { box-shadow: 0 0 0 0.1875rem var(--gold-hell), 0 0.25rem 0.625rem rgba(0, 0, 0, 0.6); }
 .karte-knopf.vorschau { translate: 0 -0.5rem; }
 
-/* Zuschauer und Platztausch beim Besetzen */
+/* Ein Link für alle: Einladungszettel, Wartebereich, Zuschauer */
 .chat-zeile[hidden], .spruch-liste[hidden] { display: none; }
-.zuschauer-teil { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.8rem; margin: 0; }
-.zuschauer-teil[hidden] { display: none; }
 .tausch-knopf { font-size: 0.95rem; opacity: 0.85; }
+.tisch-einladung p { margin: 0 0 0.35rem; }
+.tisch-einladung input[type='text'] {
+  width: 100%;
+  margin: 0 0 0.35rem;
+  padding: 0.15rem 0.4rem;
+  font-family: 'Kreide', cursive;
+  font-size: 0.8rem;
+  color: var(--tinte);
+  background: rgba(255, 255, 255, 0.55);
+  border: 0.0625rem solid rgba(43, 33, 24, 0.35);
+  border-radius: 0.25rem;
+}
+.tisch-einladung [hidden], .leute-reihen[hidden] { display: none; }
+.leute-reihen { margin: 0 0 0.4rem; }
+.leute-reihe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; margin: 0 0 0.3rem; }
+.leute-reihe-titel { color: var(--kreide-matt); font-size: 1rem; }
+.leute-chip {
+  padding: 0.05rem 0.7rem;
+  border: 0.125rem solid rgba(241, 238, 226, 0.7);
+  border-radius: 1rem;
+  background: rgba(241, 238, 226, 0.08);
+  color: var(--kreide);
+  font-family: 'Kreide', cursive; font-size-adjust: none;
+  font-size: 1.1rem;
+}
+.leute-chip.wartet { border-color: var(--gold-hell); color: var(--gold-hell); }
+.leute-chip.weg { opacity: 0.55; border-style: dashed; }
+#zeige-leute.ungelesen::after { content: ''; display: inline-block; width: 0.5em; height: 0.5em; margin-left: 0.35em; border-radius: 50%; background: var(--gold-hell); vertical-align: 0.15em; }
+
+/* Leute-Dialog am Tisch: die Liste rollt in sich, die Seite nie */
+.leute-dialog { width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
+.leute-dialog[open] { display: flex; flex-direction: column; }
+.leute-dialog .tafel-titel { margin: 0 0 0.4rem; }
+.leute-liste { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.leute-titel { margin: 0.4rem 0 0.15rem; font-size: 1.05rem; font-weight: normal; color: var(--kreide-matt); }
+.leute-gruppe { list-style: none; margin: 0; padding: 0; }
+.leute-zeile > .leute-knopf, .leute-zeile:not(:has(> .leute-knopf)) {
+  display: flex; justify-content: space-between; gap: 0.8rem; width: 100%;
+  padding: 0.15rem 0.3rem; text-align: left;
+  font-family: 'Kreide', cursive; font-size-adjust: none; font-size: 1.15rem;
+}
+.leute-knopf { background: transparent; color: var(--kreide); border: 0; border-bottom: 0.0625rem dashed rgba(241, 238, 226, 0.25); cursor: pointer; }
+.leute-knopf:hover { background: rgba(241, 238, 226, 0.08); }
+.leute-zeile.weg { opacity: 0.6; }
+.leute-zeile.bot .leute-name { font-style: italic; }
+.leute-was { color: var(--kreide-matt); font-size: 0.95rem; white-space: nowrap; }
+.leute-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leute-link-zeile { margin-top: 0.4rem; }
+.leute-link-zeile[hidden] { display: none; }
+.leute-link-reihe { display: flex; gap: 0.4rem; margin-top: 0.2rem; }
+.leute-link-reihe input { flex: 1; min-width: 0; font-size: 0.8rem; }
+.leute-link-reihe input[hidden], .leute-link-reihe button[hidden] { display: none; }
+.leute-hinweis:empty, #leute-regel:empty { display: none; }
+.leute-dialog .kreide-klein { margin: 0.3rem 0 0; }
+
+/* Auswahl-Dialog (Setzen, Stand behalten …) */
+.frage-dialog .tafel-titel { margin: 0 0 0.4rem; font-size: 1.5rem; }
+.frage-dialog #frage-text { margin: 0 0 0.6rem; }
+.frage-dialog #frage-text[hidden] { display: none; }
+.frage-knoepfe { display: flex; flex-direction: column; align-items: stretch; gap: 0.45rem; max-height: 60dvh; overflow-y: auto; }
+.frage-knopf { text-align: left; font-size: 1.15rem; }
+.frage-knopf.haupt { border-color: var(--gold-hell); color: var(--gold-hell); }
+.frage-knopf.leise { border-style: dashed; opacity: 0.85; }
+.frage-abbrechen { align-self: flex-end; margin-top: 0.2rem; }
 
 /* Nur für Bildschirmleser */
 .nur-sr { position: absolute; width: 0.0625rem; height: 0.0625rem; margin: -0.0625rem; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

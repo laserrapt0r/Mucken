@@ -10,7 +10,7 @@ const MAX_MSG = 16384; // Bytes pro Nachricht
 const ICE_TIMEOUT = 10000;
 // Protokollversion der Codes: Gastgeber und Gast müssen dieselbe haben. Erhöhen, sobald sich
 // Nachrichten oder Ansichten so ändern, dass eine ältere Seite sie nicht mehr versteht.
-export const PROTOKOLL = 2;
+export const PROTOKOLL = 3; // 3: ein Link für alle, Geräte-Ausweis statt Platz-Schlüssel
 // STUN-Server, die ein Gast aus einer Einladung übernimmt; bei anderen nimmt er den voreingestellten.
 // (Ein fremder Server sähe sonst die IP-Adresse des Gastes.)
 export const STUN_VORGABE = 'stun:stun.cloudflare.com:3478';
@@ -32,23 +32,10 @@ const newInviteId = () => zufallsHex(8);
 //    einen ICE-Neustart und tauscht die neue Verbindungsbeschreibung über den bestehenden
 //    Datenkanal aus (Nachricht „ice“, nur intern in dieser Datei). Das klappt, solange der Kanal
 //    noch Nachrichten durchlässt oder sich der Weg von selbst erholt; ein Code-Austausch entfällt.
-// 2. Endgültig weg („failed“, Seite neu geladen): Der Gastgeber hält den Platz eine Weile frei
-//    (ui-besetzen.js) und kann am Bierdeckel neu einladen. Damit niemand Fremdes den Platz
-//    übernimmt, bekommt jeder Gast beim Beitritt einen geheimen Platz-Schlüssel („platz“), den er
-//    lokal speichert, zusammen mit dem DTLS-Fingerabdruck des Gastgebers. Der Gastgeber benutzt
-//    für alle Einladungen dasselbe Zertifikat; der Gast schickt den Schlüssel („hallo“) deshalb nur
-//    an genau diesen Gastgeber zurück. Fehlt der Schlüssel, entscheidet der Gastgeber per Rückfrage.
-//    Schlüssel reisen nie in den kopierten Codes, nur im verschlüsselten Datenkanal.
-export const SCHLUESSEL_MUSTER = /^[0-9a-f]{32}$/;
-export const neuerSchluessel = () => zufallsHex(16);
-
-// Vergleich ohne frühen Abbruch (gleich lange Hex-Texte).
-export function gleicherSchluessel(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || !SCHLUESSEL_MUSTER.test(a) || !SCHLUESSEL_MUSTER.test(b)) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
+// 2. Endgültig weg („failed“, Seite neu geladen): Der Gast klopft über denselben Tisch-Link neu an.
+//    Der Gastgeber erkennt ihn am Geräte-Ausweis (ausweis.js) und setzt ihn auf seinen alten Platz.
+//    Der Gastgeber benutzt für alle Verbindungen dasselbe Zertifikat; die Unterschrift des Gastes
+//    gilt deshalb nur für genau diesen Gastgeber.
 
 // DTLS-Fingerabdruck einer Verbindungsbeschreibung („sha-256 AB:CD:…“) oder null.
 // Nur eindeutig: Stehen mehrere Zeilen mit verschiedenen Werten oder eine andere Hash-Art als sha-256
@@ -84,8 +71,6 @@ export function turnEintrag(url, username, credential) {
   }
   return { urls: url, username, credential };
 }
-export const ERSTER_ZUSCHAUER = 4; // Plätze 4–6 sind Zuschauer
-export const MAX_PLATZ = 6;
 const MAX_ENTPACKT = 65536; // Bytes: Obergrenze beim Entpacken (gegen „Zip-Bomben“)
 
 function zuBase64url(bytes) {
@@ -238,10 +223,6 @@ export async function fromCode(code, expectType) {
   }
   const vf = versionsFehler(obj, expectType);
   if (vf) throw vf;
-  // Jeder Code gehört zu einem Platz (1–3) oder einem Zuschauerplatz (4–6).
-  if (!Number.isInteger(obj.seat) || obj.seat < 1 || obj.seat > MAX_PLATZ) {
-    throw new Error(tr('Der Code gehört zu keinem Platz.', 'The code does not belong to any seat.'));
-  }
   if (typeof obj.inv !== 'string' || !/^[0-9a-f]{16}$/.test(obj.inv)) {
     throw new Error(tr('Der Code ist unvollständig. Bitte den ganzen Text kopieren.', 'The code is incomplete. Please copy the whole text.'));
   }
@@ -423,70 +404,71 @@ export class Host {
     this.iceServers = iceServers;
     this.onMessage = onMessage;
     this.onStatus = onStatus;
-    this.peers = new Map(); // seat -> { pc, channel, open }
+    this.peers = new Map(); // Verbindungskennung (vid) -> { pc, channel, open, ... }
+    this.fp = null; // eigener DTLS-Fingerabdruck (für den Geräte-Ausweis der Gäste)
   }
 
-  // Ein Zertifikat für alle Einladungen dieses Gastgebers: Der DTLS-Fingerabdruck bleibt gleich,
-  // und Gäste erkennen beim Wiedereinstieg, dass es derselbe Gastgeber ist.
+  // Ein Zertifikat für alle Verbindungen dieses Gastgebers: Der DTLS-Fingerabdruck bleibt gleich,
+  // und die Unterschrift eines Gastes gilt nur für diesen Gastgeber.
   zertifikat() {
     this.zertP ??= (async () => {
       try {
         return await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
       } catch {
-        return null; // ohne festes Zertifikat: Wiedereinstieg nur mit Rückfrage beim Gastgeber
+        return null; // ohne festes Zertifikat: Wiedereinstieg klappt nur innerhalb einer Verbindung
       }
     })();
     return this.zertP;
   }
 
-  // extraIce: zusätzliche Server nur für diese Einladung (TURN vom Vermittlungsdienst).
-  async createInvite(seat, { hostName = '', extraIce = [] } = {}) {
-    this.closeSeat(seat);
+  // Neues Angebot für einen Gast. extraIce: zusätzliche Server nur für diese Verbindung (TURN vom Dienst).
+  // → { vid, code }
+  async createInvite({ hostName = '', extraIce = [] } = {}) {
     const zert = await this.zertifikat();
     const pc = new RTCPeerConnection({ iceServers: [...this.iceServers, ...extraIce], ...(zert ? { certificates: [zert] } : {}) });
     const channel = pc.createDataChannel(CHANNEL, { ordered: true });
-    const peer = { pc, channel, open: false, inv: newInviteId(), seat, turnBis: turnBisAus(extraIce) };
-    this.peers.set(seat, peer);
-    this.wire(seat, peer);
-    const stale = () => {
-      const e = new Error(tr('Einladung wurde inzwischen ersetzt.', 'The invitation has been replaced in the meantime.'));
-      e.stale = true;
-      return e;
-    };
+    const vid = newInviteId();
+    const peer = { pc, channel, open: false, inv: vid, vid, turnBis: turnBisAus(extraIce) };
+    this.peers.set(vid, peer);
+    this.wire(peer);
     try {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await waitIce(pc);
     } catch {
-      if (this.peers.get(seat) !== peer) throw stale();
-      this.closeSeat(seat);
+      this.schliessen(vid);
       throw new Error(tr('Einladung konnte nicht erzeugt werden. Bitte erneut versuchen.', 'Could not create the invitation. Please try again.'));
     }
-    // Während des Wartens neu eingeladen oder geschlossen: dieser Code ist nicht mehr gültig.
-    if (this.peers.get(seat) !== peer) throw stale();
+    if (this.peers.get(vid) !== peer) {
+      const e = new Error(tr('Einladung wurde inzwischen ersetzt.', 'The invitation has been replaced in the meantime.'));
+      e.stale = true;
+      throw e;
+    }
     // Der STUN-Server des Gastgebers reist mit, damit Gäste nichts eintragen müssen.
     // TURN-Zugangsdaten bleiben dagegen auf diesem Gerät.
     const stun = this.iceServers.find((s) => typeof s.urls === 'string' && STUN_MUSTER.test(s.urls))?.urls;
     peer.erstellt = Date.now();
+    this.fp ??= fingerabdruck(pc.localDescription.sdp);
     const host = cleanName(hostName);
-    return toCode({ t: 'offer', v: PROTOKOLL, seat, inv: peer.inv, sdp: pc.localDescription.sdp, ...(host ? { host } : {}), ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
+    const code = await toCode({ t: 'offer', v: PROTOKOLL, inv: vid, sdp: pc.localDescription.sdp, ...(host ? { host } : {}), ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
+    return { vid, code };
   }
 
-  // Die Zuordnung läuft über die Einladungskennung: Wurden die Plätze inzwischen getauscht,
-  // landet die Antwort trotzdem bei der richtigen Verbindung.
-  async acceptAnswer(code) {
+  // Die Zuordnung läuft über die Einladungskennung im Antwortcode.
+  // vid: die Verbindung, zu der die Antwort gehören muss (sonst könnte ein Gast eine fremde übernehmen).
+  async acceptAnswer(code, vid) {
     const obj = await fromCode(code, 'answer');
-    const peer = [...this.peers.values()].find((p) => p.inv === obj.inv);
-    if (!peer) {
-      throw new Error(tr('Dieser Antwortcode gehört zu einem Link, der nicht mehr gilt (ersetzt oder abgelaufen). Schick deinem Mitspieler den aktuellen Link.', 'This reply code belongs to a link that is no longer valid (replaced or expired). Send your player the current link.'));
+    const peer = this.peers.get(obj.inv);
+    if (!peer || (vid !== undefined && obj.inv !== vid)) {
+      throw new Error(tr('Dieser Antwortcode gehört zu einer Einladung, die nicht mehr gilt. Bitte eine neue erzeugen.', 'This reply code belongs to an invitation that is no longer valid. Please create a new one.'));
     }
     if (peer.open) {
-      const e = new Error(tr('Dieser Link wurde schon benutzt, der Platz ist verbunden. Für ein weiteres Gerät bitte einen eigenen Platz oder einen Zuschauer einladen.', 'This link has already been used and the seat is connected. For another device, invite it to its own seat or as a spectator.'));
+      const e = new Error(tr('Diese Einladung wurde schon benutzt, die Verbindung steht.', 'This invitation has already been used; the connection is up.'));
       e.doppelt = true;
       throw e;
     }
     if (peer.pc.signalingState !== 'have-local-offer') {
-      throw new Error(tr('Für diesen Link ist schon eine Antwort eingetroffen, die Verbindung wird gerade aufgebaut. Einen Moment warten.', 'A reply for this link has already arrived and the connection is being set up. Please wait a moment.'));
+      throw new Error(tr('Für diese Einladung ist schon eine Antwort eingetroffen, die Verbindung wird gerade aufgebaut. Einen Moment warten.', 'A reply for this invitation has already arrived and the connection is being set up. Please wait a moment.'));
     }
     try {
       await peer.pc.setRemoteDescription({ type: 'answer', sdp: obj.sdp });
@@ -495,41 +477,39 @@ export class Host {
     }
     setTimeout(() => { if (!peer.open) peer.aufgeben?.(); }, VERBINDUNGS_FRIST_MS);
     const eigene = peer.pc.localDescription?.sdp ?? '';
-    return { seat: peer.seat, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(eigene), ohneRelay: ohneRelay(obj.sdp, eigene) };
+    return { vid: peer.vid, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(eigene), ohneRelay: ohneRelay(obj.sdp, eigene) };
   }
 
-  // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt
-  // und ein Wiedereinstieg nur über eine neue Einladung läuft.
-  // Der Platz steht in peer.seat, nicht in der Schließung: So bleibt die Zuordnung beim Tauschen richtig.
-  wire(seat, peer) {
+  // Verlorene Verbindungen werden aktiv geschlossen, damit auch der Gast den Abbruch sicher bemerkt.
+  wire(peer) {
     const lost = () => {
       if (peer.lost) return;
       peer.lost = true;
       peer.open = false;
       peer.unwatch();
       shutdown(peer.pc, peer.channel);
-      if (this.peers.get(peer.seat) === peer) this.peers.delete(peer.seat);
-      this.onStatus?.(peer.seat, 'getrennt');
+      if (this.peers.get(peer.vid) === peer) this.peers.delete(peer.vid);
+      this.onStatus?.(peer.vid, 'getrennt');
     };
     peer.aufgeben = lost;
-    peer.unwatch = watchConnection(peer.pc, lost, () => this.iceNeustart(peer.seat));
+    peer.unwatch = watchConnection(peer.pc, lost, () => this.iceNeustart(peer.vid));
     peer.channel.onopen = () => {
       peer.open = true;
-      this.onStatus?.(peer.seat, 'verbunden');
+      this.onStatus?.(peer.vid, 'verbunden');
     };
     peer.channel.onclose = lost;
     peer.channel.onmessage = (e) => {
       const msg = parseMessage(e.data);
       if (!msg) return;
       if (msg.type === 'ice') return this.iceAntwort(peer, msg);
-      this.onMessage?.(peer.seat, msg);
+      this.onMessage?.(peer.vid, msg);
     };
   }
 
   // ICE-Neustart über den bestehenden Datenkanal (ohne Code-Austausch). Gibt zurück, ob der Gast
   // die neue Beschreibung beantwortet hat. Nur der Gastgeber beginnt, damit sich nichts kreuzt.
-  async iceNeustart(seat) {
-    const peer = this.peers.get(seat);
+  async iceNeustart(vid) {
+    const peer = this.peers.get(vid);
     if (!peer?.open || peer.neustart) return false;
     peer.neustart = true;
     const { pc } = peer;
@@ -565,35 +545,19 @@ export class Host {
     }
   }
 
-  // Zwei Plätze tauschen (vor Spielbeginn): Verbindungen wandern mit.
-  tauscheSitze(a, b) {
-    const pa = this.peers.get(a);
-    const pb = this.peers.get(b);
-    this.peers.delete(a);
-    this.peers.delete(b);
-    if (pa) {
-      pa.seat = b;
-      this.peers.set(b, pa);
-    }
-    if (pb) {
-      pb.seat = a;
-      this.peers.set(a, pb);
-    }
+  isOpen(vid) {
+    return !!this.peers.get(vid)?.open;
   }
 
-  isOpen(seat) {
-    return !!this.peers.get(seat)?.open;
-  }
-
-  // Seit wann die (unbeantwortete) Einladung dieses Platzes besteht; null, wenn keine.
-  einladungSeit(seat) {
-    const peer = this.peers.get(seat);
+  // Seit wann die (unbeantwortete) Einladung besteht; null, wenn keine.
+  einladungSeit(vid) {
+    const peer = this.peers.get(vid);
     return peer && !peer.open && peer.pc.signalingState === 'have-local-offer' ? peer.erstellt ?? null : null;
   }
 
   // Einladung erzeugt, aber noch nicht verbunden.
-  isPending(seat) {
-    const peer = this.peers.get(seat);
+  isPending(vid) {
+    const peer = this.peers.get(vid);
     return !!peer && !peer.open;
   }
 
@@ -601,24 +565,24 @@ export class Host {
     return this.peers.size;
   }
 
-  send(seat, msg) {
-    const peer = this.peers.get(seat);
-    if (peer?.open) safeSend(peer.channel, msg);
+  send(vid, msg) {
+    const peer = this.peers.get(vid);
+    return peer?.open ? safeSend(peer.channel, msg) : false;
   }
 
   // Schließt still, ohne „getrennt“ zu melden (gewolltes Schließen).
-  closeSeat(seat) {
-    const peer = this.peers.get(seat);
+  schliessen(vid) {
+    const peer = this.peers.get(vid);
     if (!peer) return;
     peer.lost = true;
     peer.open = false;
     peer.unwatch?.();
     shutdown(peer.pc, peer.channel);
-    this.peers.delete(seat);
+    this.peers.delete(vid);
   }
 
   closeAll() {
-    for (const seat of [...this.peers.keys()]) this.closeSeat(seat);
+    for (const vid of [...this.peers.keys()]) this.schliessen(vid);
   }
 }
 
@@ -636,11 +600,10 @@ export class Guest {
 
   // extraIce: zusätzliche Server für diese Verbindung (TURN vom Vermittlungsdienst).
   async answer(code, name = '', extraIce = []) {
-    const { sdp, seat, inv, stun, host } = await fromCode(code, 'offer');
+    const { sdp, inv, stun, host } = await fromCode(code, 'offer');
     this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
-    this.hostFp = fingerabdruck(sdp); // für den Platz-Schlüssel: nur an denselben Gastgeber
-    this.zuschauer = seat >= ERSTER_ZUSCHAUER; // nur für die Anzeige; die Rechte vergibt der Gastgeber
+    this.hostFp = fingerabdruck(sdp); // für den Geräte-Ausweis: die Unterschrift gilt nur diesem Gastgeber
     this.hostName = host;
     // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung, aber nur einen bekannten.
     // Ein Gastgeber ohne STUN (nur im selben WLAN) bleibt so.
@@ -676,7 +639,7 @@ export class Guest {
     } catch {
       throw new Error(tr('Die Verbindung konnte nicht vorbereitet werden. Bitte den Link prüfen oder die Seite neu laden.', 'Could not prepare the connection. Please check the link or reload the page.'));
     }
-    const obj = { t: 'answer', v: PROTOKOLL, seat, inv, sdp: this.pc.localDescription.sdp };
+    const obj = { t: 'answer', v: PROTOKOLL, inv, sdp: this.pc.localDescription.sdp };
     this.ohneRelay = ohneRelay(sdp, obj.sdp);
     if (cleanName(name)) obj.name = cleanName(name);
     return toCode(obj);

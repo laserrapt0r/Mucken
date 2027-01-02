@@ -87,7 +87,9 @@ test('Wer zählt: allein am Gerät, Gastgeber, Gast – nicht bei mehreren Mensc
   assert.equal(zaehlenderPlatz('local', ['human', 'bot', 'bot', 'bot'], null), 0);
   assert.equal(zaehlenderPlatz('local', ['bot', 'bot', 'human', 'bot'], null), 2);
   assert.equal(zaehlenderPlatz('local', ['human', 'human', 'bot', 'bot'], null), null);
-  assert.equal(zaehlenderPlatz('host', ['human', 'human', 'bot', 'bot'], null), 0);
+  assert.equal(zaehlenderPlatz('host', ['human', 'human', 'bot', 'bot'], 0), 0);
+  assert.equal(zaehlenderPlatz('host', null, 2), 2);
+  assert.equal(zaehlenderPlatz('host', null, null), null);
   assert.equal(zaehlenderPlatz('guest', null, 3), 3);
   assert.equal(zaehlenderPlatz('guest', null, null), null);
 });

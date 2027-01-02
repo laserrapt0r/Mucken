@@ -1,0 +1,895 @@
+// Gastgeber: ein Link für alle, Wartebereich, Teilnehmer und Setzen. Alle Texte über textContent (kein innerHTML).
+//
+// Jeder, der den Tisch-Link öffnet, klopft beim Vermittlungsdienst an. Der Gastgeber schickt jedem
+// Klopfer automatisch ein Angebot; steht die Verbindung, weist sich das Gerät mit seinem Ausweis aus
+// (ausweis.js) und landet im Wartebereich. Der Gastgeber setzt es dann an einen Platz, lässt es
+// zuschauen oder schickt es weg. Wer schon da war, kommt mit demselben Gerät von selbst auf seinen Platz.
+// Ohne Dienst lädt der Gastgeber von Hand ein (Code hin, Antwortcode zurück); danach gilt dasselbe.
+import { Game } from './engine.js';
+import { Host, PROTOKOLL, cleanChat, cleanName } from './net.js';
+import { TID_MUSTER, ausweisPruefen, ausweisText, meinAusweis } from './ausweis.js';
+import { angebotSenden, gastAblehnen, neuerTisch, tischLink, tischOeffnen, tischSchliessen, tischWarten, vermittlungAn } from './vermittlung.js';
+import { tr } from './i18n.js';
+import { SPRUECHE } from './sprache.js';
+import { $, button, el, partyVisible, setText, state } from './ui-basis.js';
+import { alleDaMelden, buildSeatPlan, einladungsLink, freudenSignal, lobbyMeldung, platzHalten, stunServers, turnServers, turnUhrStarten } from './ui-besetzen.js';
+import { apply, partieSpeichern, refresh } from './ui-spiellauf.js';
+import { SPRUCH_ABSTAND, chatErlaubt, sprichAmTisch, spruchErlaubt, zeigeChat } from './ui-gespraech.js';
+import { wachHalten } from './app.js';
+
+export const MAX_LEUTE = 100; // Teilnehmer je Tisch, Gastgeber und Zuschauer eingeschlossen
+const HALLO_MS = 8000; // so lange wartet der Gastgeber nach dem Verbinden auf den Ausweis
+const ANGEBOT_MS = 150000; // so lange bleibt ein unbeantwortetes Angebot offen
+const HAND_MS = 30 * 60 * 1000; // so lange gilt eine Einladung von Hand
+const TURN_AUFFRISCHEN_MS = 65 * 60 * 1000;
+const GLEICHZEITIG = 3; // Angebote, die gleichzeitig entstehen (Adresssuche dauert)
+const BOT_NAMEN = ['Toni', 'Sepp', 'Vroni', 'Klaus', 'Resi', 'Schorsch', 'Wastl', 'Liesl'];
+let beitrittZaehler = 0;
+
+export const ich = () => state.leute.get(state.meinTid) ?? null;
+export const meinName = () => (state.meinPlatz !== null ? state.names[state.meinPlatz] : ich()?.name) ?? '';
+
+// Platz aus Sicht des Gastgebers (er sitzt „unten“). Schaut er zu: Platz 1–4.
+export function platzWort(i, basis = state.meinPlatz) {
+  if (basis === null || basis === undefined) return tr(`Platz ${i + 1}`, `seat ${i + 1}`);
+  return [tr('unten', 'bottom'), tr('links', 'left'), tr('gegenüber', 'opposite'), tr('rechts', 'right')][(i - basis + 4) % 4];
+}
+
+// Rolle eines Platzes aus Sicht des Gastgebers.
+export function platzRolle(i) {
+  const m = state.meinPlatz;
+  if (m === null || m === undefined) return tr(`Platz ${i + 1}`, `seat ${i + 1}`);
+  if (i === m) return tr('das bist du', 'that’s you');
+  return (i - m + 4) % 4 === 2 ? tr('dein Partner', 'your partner') : tr('Gegner', 'opponent');
+}
+
+function namenVergeben(name, ausser) {
+  for (const p of state.leute.values()) if (p.tid !== ausser && p.name === name) return true;
+  return state.sitz.some((t, i) => t === null && state.names[i] === name);
+}
+
+function eindeutig(name, tid) {
+  let n = name;
+  for (let k = 2; namenVergeben(n, tid); k++) n = `${name.slice(0, 17)} ${k}`;
+  return n;
+}
+
+export function botName(i) {
+  const belegt = new Set(state.names.filter((_, j) => j !== i));
+  for (const p of state.leute.values()) belegt.add(p.name);
+  if (!belegt.has(BOT_NAMEN[i])) return BOT_NAMEN[i];
+  return BOT_NAMEN.find((n) => !belegt.has(n)) ?? `Bot ${i + 1}`;
+}
+
+// Sitzarten aus der Sitzordnung ableiten: eigener Platz „self“, Menschen „remote“ (spielt für sie
+// gerade ein Bot, bleibt das vermerkt), leere Plätze „bot“.
+export function sitzeAbleiten() {
+  for (let i = 0; i < 4; i++) {
+    const tid = state.sitz[i];
+    if (!tid || !state.leute.has(tid)) {
+      state.sitz[i] = null;
+      state.hostTypes[i] = 'bot';
+      state.substituted.delete(i);
+      delete state.gehalten[i];
+    } else if (tid === state.meinTid) {
+      state.hostTypes[i] = 'self';
+      state.substituted.delete(i);
+      delete state.gehalten[i];
+    } else state.hostTypes[i] = state.substituted.has(i) ? 'bot' : 'remote';
+  }
+  const m = state.sitz.indexOf(state.meinTid);
+  state.meinPlatz = m >= 0 ? m : null;
+}
+
+// Verbunden und ausgewiesen: Der Mensch auf diesem Platz darf Ansichten bekommen und Züge schicken.
+export function sitzVerbunden(seat) {
+  const p = state.leute.get(state.sitz[seat]);
+  return !!p && p.tid !== state.meinTid && p.da && !!state.host?.isOpen(p.vid);
+}
+
+export function personAufPlatz(seat) {
+  return state.leute.get(state.sitz[seat]) ?? null;
+}
+
+// ---------- Gastgeber starten, Tisch öffnen ----------
+
+export async function gastgeberStarten() {
+  if (state.mode !== 'host') return;
+  state.host ??= new Host({ iceServers: [], onMessage: onHostMessage, onStatus: onHostStatus });
+  if (!state.meinTid) {
+    try {
+      state.meinTid = (await meinAusweis()).tid;
+    } catch {
+      state.meinTid = `ich-${Math.random().toString(36).slice(2, 12)}`; // ohne WebCrypto: nur für diese Sitzung
+    }
+  }
+  if (state.mode !== 'host') return;
+  if (!state.leute.has(state.meinTid)) {
+    const platz = state.sitz.includes(state.meinTid) ? state.sitz.indexOf(state.meinTid) : state.sitz.indexOf(null);
+    state.leute.set(state.meinTid, { tid: state.meinTid, name: state.names[Math.max(0, platz)], pub: null, rolle: 'platz', vid: null, da: true, seit: 0 });
+    if (!state.sitz.includes(state.meinTid)) state.sitz[platz >= 0 ? platz : 0] = state.meinTid;
+  }
+  sitzeAbleiten();
+  if (vermittlungAn() && !state.tisch && !state.tischFehler) await tischAufmachen();
+  aenderung();
+}
+
+const tischInfo = () => ({ host: cleanName(meinName()), v: PROTOKOLL });
+
+// Neuen Tisch beim Dienst öffnen (oder einen gespeicherten wieder, alt = { id, schluessel, geheim }).
+export async function tischAufmachen(alt = null) {
+  const tisch = alt ? { ...alt } : neuerTisch();
+  state.tisch = tisch;
+  state.tischFehler = null;
+  einladungZeigen();
+  try {
+    const r = await tischOeffnen(tisch, tischInfo());
+    if (state.tisch !== tisch) return;
+    tisch.epoche = r.epoche;
+    tisch.offen = true;
+    tischLauschen(tisch);
+  } catch (e) {
+    if (state.tisch !== tisch) return;
+    state.tisch = null;
+    state.tischFehler = e;
+    // Gespeicherter Tisch gehört inzwischen jemand anderem (Gastgeberwechsel) oder ist belegt: neu.
+    if (alt && e.art === 'beantwortet') return tischAufmachen();
+  }
+  einladungZeigen();
+  partieSpeichern();
+}
+
+let infoUhr = null;
+// Name des Gastgebers geändert: die Vorschau der Gäste auffrischen (gebündelt).
+export function tischInfoAuffrischen() {
+  const p = ich();
+  if (p && state.meinPlatz !== null) p.name = state.names[state.meinPlatz];
+  clearTimeout(infoUhr);
+  infoUhr = setTimeout(() => {
+    const t = state.tisch;
+    if (t?.offen) tischOeffnen(t, tischInfo()).catch(() => {});
+  }, 1500);
+}
+
+// „Neuer Link“: Der alte Tisch wird aufgelöst, alle Verbundenen bleiben und bekommen den neuen Link.
+export async function neuerTischLink() {
+  if (!window.confirm(tr('Neuen Link erzeugen? Der bisherige Link gilt dann nicht mehr. Wer schon da ist, bleibt und bekommt den neuen automatisch.', 'Create a new link? The previous link will stop working. Everyone already here stays and gets the new one automatically.'))) return;
+  const alt = state.tisch;
+  state.tisch = null;
+  state.tischFehler = null;
+  alt?.ab?.abort();
+  if (alt) tischSchliessen(alt);
+  await tischAufmachen();
+  const t = state.tisch;
+  if (!t?.offen) return;
+  for (const p of state.leute.values()) if (p.vid && p.da) state.host?.send(p.vid, { type: 'link', id: t.id, schluessel: t.schluessel });
+}
+
+// Tisch beim Dienst schließen und alles Netz des Gastgebers abbauen (Verlassen, Moduswechsel).
+export function gastgeberBeenden() {
+  const t = state.tisch;
+  state.tisch = null;
+  state.tischFehler = null;
+  t?.ab?.abort();
+  if (t) tischSchliessen(t);
+  state.host?.closeAll();
+  state.host = null;
+  for (const n of state.neuVids.values()) clearTimeout(n.timer);
+  state.neuVids.clear();
+  state.vidTid.clear();
+  state.handEinladung = null;
+  warteschlange.length = 0;
+  const meiner = ich();
+  state.leute.clear();
+  if (meiner) state.leute.set(meiner.tid, { ...meiner, vid: null, da: true, rolle: 'platz' });
+  const m = Math.max(0, state.sitz.indexOf(state.meinTid));
+  state.sitz = [null, null, null, null];
+  if (meiner) state.sitz[m] = meiner.tid;
+  // Plätze von Menschen wieder mit Bot-Namen
+  for (let i = 0; i < 4; i++) if (state.sitz[i] === null && state.hostTypes[i] !== 'bot') state.names[i] = botName(i);
+  sitzeAbleiten();
+}
+
+// Lauscht während der ganzen Partie auf Klopfer und Antworten (das ist auch das Lebenszeichen).
+async function tischLauschen(tisch) {
+  const ab = new AbortController();
+  tisch.ab = ab;
+  let fehl = 0;
+  while (state.tisch === tisch && !ab.signal.aborted) {
+    try {
+      const { ereignisse } = await tischWarten(tisch, ab.signal);
+      fehl = 0;
+      for (const e of ereignisse) {
+        if (e.art === 'klopfen') angebotFuer(tisch, e.gast, e.anfrage);
+        else antwortVon(e.gast, e.code);
+      }
+    } catch (e) {
+      if (e.art === 'abbruch' || ab.signal.aborted || state.tisch !== tisch) return;
+      if (e.code === 'abgeloest') return abgeloest(tisch);
+      if (e.art === 'abgelaufen') {
+        // Verfallen (etwa nach langem Schlaf des Geräts): mit demselben Geheimnis wieder öffnen.
+        try {
+          await tischOeffnen(tisch, tischInfo());
+          continue;
+        } catch (e2) {
+          if (e2.code === 'abgeloest') return abgeloest(tisch);
+        }
+      }
+      fehl++;
+      const grenze = e.art === 'grenze';
+      await new Promise((r) => setTimeout(r, Math.min(grenze ? 60000 : 15000, 1000 * fehl * (grenze ? 10 : 1))));
+    }
+  }
+}
+
+// Ein anderer hat den Tisch übernommen, während dieses Gerät weg war (Gastgeberwechsel).
+function abgeloest(tisch) {
+  if (state.tisch !== tisch) return;
+  state.tisch = null;
+  state.tischFehler = null;
+  lobbyMeldung(tr('Ein anderer Teilnehmer hat den Tisch inzwischen übernommen.', 'Another participant has taken over the table in the meantime.'));
+  einladungZeigen();
+}
+
+// ---------- Angebote für Klopfer ----------
+
+const warteschlange = [];
+let laufend = 0;
+
+function angebotFuer(tisch, gast, anfrage) {
+  warteschlange.push({ tisch, gast, anfrage });
+  naechstesAngebot();
+}
+
+function naechstesAngebot() {
+  while (laufend < GLEICHZEITIG && warteschlange.length) {
+    const a = warteschlange.shift();
+    laufend++;
+    angebotErzeugen(a).catch(() => {}).finally(() => {
+      laufend--;
+      naechstesAngebot();
+    });
+  }
+}
+
+function hostIceSetzen() {
+  try {
+    state.host.iceServers = [...stunServers('stun'), ...turnServers('turn')];
+  } catch {
+    state.host.iceServers = stunServers('stun'); // ungültiger eigener TURN-Eintrag: ohne ihn
+  }
+}
+
+async function angebotErzeugen({ tisch, gast, anfrage }) {
+  if (state.tisch !== tisch || !state.host) return;
+  const tid = typeof anfrage?.tid === 'string' && TID_MUSTER.test(anfrage.tid) ? anfrage.tid : null;
+  if (!(tid && state.leute.has(tid)) && state.leute.size >= MAX_LEUTE) return gastAblehnen(tisch, gast);
+  if (tid && tid === state.meinTid) return gastAblehnen(tisch, gast); // der eigene Link im eigenen Browser
+  // TURN-Zugangsdaten erst beim ersten Gast holen und danach stündlich auffrischen.
+  if (Date.now() - (tisch.iceZeit ?? 0) > TURN_AUFFRISCHEN_MS) {
+    tisch.iceZeit = Date.now();
+    try {
+      const r = await tischOeffnen(tisch, null);
+      if (r.ice.length) tisch.ice = r.ice;
+    } catch { /* ohne TURN weiter */ }
+  }
+  const host = state.host;
+  if (state.tisch !== tisch || !host) return;
+  hostIceSetzen();
+  const { vid, code } = await host.createInvite({ hostName: meinName(), extraIce: tisch.ice ?? [] });
+  if (state.tisch !== tisch || state.host !== host) return host.schliessen(vid);
+  state.neuVids.set(vid, { gast, tischId: tisch.id, name: cleanName(anfrage?.name), timer: setTimeout(() => angebotVerfallen(vid), ANGEBOT_MS) });
+  wachHalten();
+  try {
+    await angebotSenden(tisch, gast, code);
+  } catch {
+    angebotVerfallen(vid);
+  }
+}
+
+function angebotVerfallen(vid) {
+  if (!state.neuVids.has(vid) || state.host?.isOpen(vid)) return;
+  clearTimeout(state.neuVids.get(vid).timer);
+  state.neuVids.delete(vid);
+  state.host?.schliessen(vid);
+}
+
+async function antwortVon(gast, code) {
+  const vid = [...state.neuVids].find(([, n]) => n.gast === gast)?.[0];
+  if (!vid || typeof code !== 'string' || !state.host) return;
+  try {
+    const r = await state.host.acceptAnswer(code, vid);
+    state.nurMdns[vid] = r.nurMdns;
+    state.ohneRelay[vid] = r.ohneRelay;
+  } catch { /* unbrauchbar: Der Gast klopft nach einer Weile neu an */ }
+}
+
+// ---------- Einladung von Hand (ohne Dienst) ----------
+
+export async function handEinladen() {
+  if (state.mode !== 'host') return;
+  if (state.handBusy) return;
+  state.handBusy = true;
+  try {
+    await gastgeberStarten();
+    const host = state.host;
+    const alt = state.handEinladung;
+    if (alt && !host.isOpen(alt.vid)) host.schliessen(alt.vid);
+    hostIceSetzen();
+    lobbyMeldung(tr('Einladung wird erzeugt …', 'Creating invitation …'));
+    const { vid, code } = await host.createInvite({ hostName: meinName() });
+    if (state.host !== host) return host.schliessen(vid);
+    clearTimeout(state.neuVids.get(vid)?.timer);
+    state.neuVids.set(vid, { gast: null, tischId: '', timer: setTimeout(() => angebotVerfallen(vid), HAND_MS) });
+    state.handEinladung = { vid, code, link: einladungsLink(code) };
+    lobbyMeldung('');
+    handKarteZeigen();
+    wachHalten();
+  } catch (e) {
+    lobbyMeldung(e.message);
+  } finally {
+    state.handBusy = false;
+  }
+}
+
+export function handKarteZeigen() {
+  const h = state.handEinladung;
+  $('einladung').hidden = !h;
+  if (!h) return;
+  $('invite-code').value = h.link;
+  setText('einladung-titel', tr('Einladung von Hand (eine je Person)', 'Invitation by hand (one per person)'));
+  setText('einladung-text1', tr('Diesen Link an eine Person schicken. Sie schickt dir einen Antwortcode zurück.', 'Send this link to one person. They send you a reply code back.'));
+  setText('einladung-text2', tr('Antwortcode hier einfügen – das verbindet sofort:', 'Paste the reply code here – that connects straight away:'));
+  $('antwort-schritt').hidden = false;
+  $('invite-hinweis').hidden = true;
+  setText('invite-warten', '');
+}
+
+export async function handAntwort() {
+  const text = $('answer-code').value.trim();
+  const h = state.handEinladung;
+  if (!text) return;
+  if (!h || !state.host) return lobbyMeldung(tr('Erst eine Einladung erzeugen.', 'Create an invitation first.'));
+  try {
+    await state.host.acceptAnswer(text, h.vid);
+    $('answer-code').value = '';
+    state.handEinladung = null;
+    $('einladung').hidden = true;
+    lobbyMeldung(tr('Antwort ist da – Verbindung wird aufgebaut …', 'Reply received – connecting …'), true);
+  } catch (e) {
+    lobbyMeldung(e.message);
+  }
+}
+
+// ---------- Verbindungen und Ausweis ----------
+
+export function onHostStatus(vid, status) {
+  if (state.mode !== 'host') return;
+  if (status === 'verbunden') {
+    turnUhrStarten();
+    const n = state.neuVids.get(vid);
+    if (n) {
+      clearTimeout(n.timer);
+      n.timer = setTimeout(() => {
+        if (state.vidTid.has(vid)) return;
+        state.neuVids.delete(vid);
+        state.host?.schliessen(vid);
+      }, HALLO_MS);
+    }
+    return;
+  }
+  const n = state.neuVids.get(vid);
+  if (n) {
+    clearTimeout(n.timer);
+    state.neuVids.delete(vid);
+  }
+  delete state.nurMdns[vid];
+  delete state.ohneRelay[vid];
+  const tid = state.vidTid.get(vid);
+  state.vidTid.delete(vid);
+  const p = tid ? state.leute.get(tid) : null;
+  if (!p || p.vid !== vid) return;
+  p.vid = null;
+  p.da = false;
+  if (p.rolle === 'warten') state.leute.delete(tid);
+  else if (p.rolle === 'platz' && state.game) {
+    const s = state.sitz.indexOf(tid);
+    if (s >= 0 && state.hostTypes[s] === 'remote') platzHalten(s);
+  }
+  if (p.rolle === 'platz' && state.screen === 'besetzen' && !state.game) {
+    lobbyMeldung(tr(`Die Verbindung zu ${p.name} ist abgerissen. Kommt ${p.name} über den Link zurück, sitzt er wieder auf seinem Platz.`, `The connection to ${p.name} dropped. If ${p.name} comes back via the link, they get their seat back.`));
+  }
+  aenderung();
+}
+
+async function halloPruefen(vid, msg) {
+  const n = state.neuVids.get(vid);
+  if (!n || n.pruefe || !state.host) return;
+  n.pruefe = true;
+  const tid = await ausweisPruefen(msg.pub, ausweisText(n.tischId, state.host.fp), msg.sig);
+  if (!state.host?.isOpen(vid) || state.neuVids.get(vid) !== n) return;
+  clearTimeout(n.timer);
+  state.neuVids.delete(vid);
+  if (!tid || (typeof msg.tid === 'string' && msg.tid !== tid)) return wegschicken(vid, 'ausweis');
+  if (tid === state.meinTid) return wegschicken(vid, 'selbst');
+  ankommen(vid, tid, msg.pub, cleanName(msg.name) || n.name || tr('Gast', 'Guest'));
+}
+
+function wegschicken(vid, grund) {
+  state.host?.send(vid, { type: 'weg', grund });
+  setTimeout(() => state.host?.schliessen(vid), 400); // die Nachricht noch ankommen lassen
+}
+
+function ankommen(vid, tid, pub, name) {
+  let p = state.leute.get(tid);
+  const neu = !p;
+  if (neu) {
+    if (state.leute.size >= MAX_LEUTE) return wegschicken(vid, 'voll');
+    p = { tid, pub, name: eindeutig(name, tid), rolle: 'warten', vid: null, da: false, seit: ++beitrittZaehler };
+    state.leute.set(tid, p);
+  } else if (!(p.rolle === 'platz' && state.game)) {
+    // Neuer Name (anderer Eintrag beim Wiederkommen): übernehmen, solange keine Partie die Namen festhält.
+    p.name = eindeutig(name, tid);
+    const s = state.sitz.indexOf(tid);
+    if (s >= 0) state.names[s] = p.name;
+  }
+  if (p.vid && p.vid !== vid) {
+    state.vidTid.delete(p.vid);
+    state.host.schliessen(p.vid); // alte Verbindung desselben Geräts
+  }
+  p.vid = vid;
+  p.da = true;
+  p.pub = pub;
+  state.vidTid.set(vid, tid);
+  if (p.rolle === 'platz') platzZurueck(state.sitz.indexOf(tid));
+  freudenSignal();
+  if (neu) {
+    lobbyMeldung(tr(`${p.name} wartet im Wartebereich. Antippen, um ${p.name} zu setzen.`, `${p.name} is in the waiting area. Tap to seat ${p.name}.`), true);
+    $('zeige-leute').classList.add('ungelesen');
+  } else if (p.rolle === 'platz') lobbyMeldung(tr(`✓ ${p.name} sitzt wieder am Tisch.`, `✓ ${p.name} is back at the table.`), true);
+  aenderung();
+  if (!state.game && p.rolle === 'platz') alleDaMelden();
+}
+
+// Ein Mitspieler ist zurück: frei gehaltenen Platz freigeben, Bot-Ersatz beenden.
+function platzZurueck(seat) {
+  if (seat < 0) return;
+  const warWeg = !!state.gehalten[seat] || state.substituted.has(seat);
+  delete state.gehalten[seat];
+  state.substituted.delete(seat);
+  state.hostTypes[seat] = 'remote';
+  if (state.game && warWeg) state.game.log({ k: 'wieder', seat });
+}
+
+// ---------- Nachrichten der Gäste ----------
+
+export function onHostMessage(vid, msg) {
+  const tid = state.vidTid.get(vid);
+  if (!tid) {
+    if (msg.type === 'hallo') halloPruefen(vid, msg);
+    return; // vor dem Ausweis zählt nichts anderes
+  }
+  const p = state.leute.get(tid);
+  if (!p || p.vid !== vid || state.mode !== 'host' || !state.game) return;
+  const seat = p.rolle === 'platz' ? state.sitz.indexOf(tid) : -1;
+  if (seat < 0 || state.hostTypes[seat] !== 'remote') return; // nur wer gerade selbst spielt
+  if (msg.type === 'action') {
+    const err = apply(seat, msg.action);
+    if (err) state.host.send(vid, { type: 'error', text: err });
+  } else if (msg.type === 'spruch') {
+    if (SPRUECHE.includes(msg.id) && spruchErlaubt(seat, SPRUCH_ABSTAND)) sprichAmTisch(seat, msg.id);
+  } else if (msg.type === 'chat') {
+    const text = cleanChat(msg.text);
+    if (text && chatErlaubt(seat)) zeigeChat(seat, text);
+  }
+}
+
+// An alle am Tisch (Mitspieler und Zuschauer, nicht den Wartebereich).
+export function anGaeste(msg) {
+  if (state.mode !== 'host' || !state.host) return;
+  for (const p of state.leute.values()) {
+    if (p.vid && p.da && p.rolle !== 'warten') state.host.send(p.vid, msg);
+  }
+}
+
+// Ansichten verschicken: Mitspieler ihre eigene, Zuschauer die ohne Handkarten.
+export function sichtenSenden() {
+  if (state.mode !== 'host' || !state.game || !state.host) return;
+  let offen = null;
+  for (const p of state.leute.values()) {
+    if (!p.vid || !p.da || p.rolle === 'warten') continue;
+    const s = p.rolle === 'platz' ? state.sitz.indexOf(p.tid) : -1;
+    if (s >= 0 && state.hostTypes[s] === 'remote') state.host.send(p.vid, { type: 'view', view: state.game.view(s) });
+    else {
+      offen ??= state.game.view(null);
+      state.host.send(p.vid, { type: 'view', view: offen });
+    }
+  }
+}
+
+// ---------- Liste für alle ----------
+
+const rollenFolge = { platz: 0, zuschauer: 1, warten: 2 };
+export function sortierteLeute() {
+  return [...state.leute.values()].sort((a, b) => rollenFolge[a.rolle] - rollenFolge[b.rolle]
+    || (a.rolle === 'platz' ? state.sitz.indexOf(a.tid) - state.sitz.indexOf(b.tid) : a.seit - b.seit));
+}
+
+// Jeder Gast bekommt die Liste (ohne den Wartebereich) und seine eigene Rolle.
+function tischbuchSenden() {
+  if (!state.host) return;
+  const liste = [];
+  for (const p of sortierteLeute()) {
+    if (p.rolle === 'warten') continue;
+    liste.push({ t: p.tid, n: p.name, r: p.rolle === 'platz' ? 'p' : 'z', ...(p.rolle === 'platz' ? { p: state.sitz.indexOf(p.tid) } : {}), ...(p.da ? {} : { w: 1 }), ...(p.tid === state.meinTid ? { g: 1 } : {}) });
+  }
+  const bots = [0, 1, 2, 3].filter((i) => !state.sitz[i]).map((i) => ({ p: i, n: state.names[i] }));
+  for (const p of state.leute.values()) {
+    if (!p.vid || !p.da) continue;
+    state.host.send(p.vid, { type: 'tischbuch', leute: liste, bots, du: { t: p.tid, r: p.rolle === 'platz' ? 'p' : p.rolle === 'zuschauer' ? 'z' : 'w', ...(p.rolle === 'platz' ? { p: state.sitz.indexOf(p.tid) } : {}) } });
+  }
+}
+
+let aenderungGeplant = false;
+// Nach jeder Änderung an Teilnehmern oder Plätzen: ableiten, Liste schicken, neu zeichnen.
+export function aenderung() {
+  sitzeAbleiten();
+  if (aenderungGeplant) return;
+  aenderungGeplant = true;
+  queueMicrotask(() => {
+    aenderungGeplant = false;
+    if (state.mode !== 'host') return;
+    sitzeAbleiten();
+    tischbuchSenden();
+    if (state.game) refresh();
+    if (state.screen === 'besetzen') buildSeatPlan();
+    leuteAnzeigen();
+    partieSpeichern();
+  });
+}
+
+// ---------- Setzen (nur der Gastgeber) ----------
+
+// Fragt mit eigenen Knöpfen; liefert den Wert des gewählten Knopfs oder null (abgebrochen).
+let frageEnde = null;
+// Auswahl mit eigenen Knöpfen; liefert den Wert oder null (Abbrechen, Esc, neue Frage).
+export function frage(titel, text, optionen) {
+  const d = $('frage-dialog');
+  frageEnde?.(null); // eine noch offene Frage endet ohne Antwort
+  setText('frage-titel', titel);
+  setText('frage-text', text ?? '');
+  $('frage-text').hidden = !text;
+  const box = $('frage-knoepfe');
+  box.replaceChildren();
+  return new Promise((resolve) => {
+    let fertig = false;
+    // Das close-Ereignis kommt verzögert: Ist der Dialog bis dahin schon wieder offen (nächste
+    // Frage), gehört es nicht mehr zu dieser.
+    const beimSchliessen = () => { if (!d.open) ende(null); };
+    const ende = (wert) => {
+      if (fertig) return;
+      fertig = true;
+      if (frageEnde === ende) frageEnde = null;
+      d.removeEventListener('close', beimSchliessen);
+      if (d.open) d.close();
+      resolve(wert);
+    };
+    frageEnde = ende;
+    for (const o of optionen) {
+      box.append(button(`kreide-knopf frage-knopf${o.leise ? ' leise' : ''}${o.haupt ? ' haupt' : ''}`, o.text, () => ende(o.wert)));
+    }
+    box.append(button('text-knopf frage-abbrechen', tr('Abbrechen', 'Cancel'), () => ende(null)));
+    d.addEventListener('close', beimSchliessen);
+    if (!d.open) d.showModal();
+  });
+}
+
+// Darf jetzt umgesetzt werden? Vor der Partie und in der Abrechnung immer; in der Runde nur einen
+// Bot-Platz an jemanden ohne Platz vergeben.
+function setzenErlaubt(von, ziel) {
+  if (!state.game || state.game.phase === 'fertig') return true;
+  return von === null && typeof ziel === 'number' && state.hostTypes[ziel] === 'bot';
+}
+
+export async function setzen(tid, ziel) {
+  const p = state.leute.get(tid);
+  if (!p || state.mode !== 'host') return;
+  const von = p.rolle === 'platz' ? state.sitz.indexOf(tid) : null;
+  if (ziel === von || (ziel === 'zuschauer' && p.rolle === 'zuschauer')) return;
+  if (!setzenErlaubt(von, ziel)) {
+    lobbyMeldung(tr('Umsetzen geht erst nach der Runde (in der Abrechnung).', 'Seats can only be changed after the round (in the score sheet).'));
+    leuteHinweis(tr('Umsetzen geht erst nach der Runde.', 'Seats can only be changed after the round.'));
+    return;
+  }
+  const neu = state.sitz.slice();
+  let verdraengt = null;
+  if (typeof ziel === 'number') {
+    const bisher = neu[ziel];
+    neu[ziel] = tid;
+    if (von !== null) neu[von] = bisher; // Tausch: niemand verliert seinen Platz
+    else verdraengt = bisher; // wer ohne Platz kommt, verdrängt den Bisherigen zu den Zuschauern
+  } else if (von !== null) neu[von] = null;
+  // Wechselt ein Mensch das Paar, gehört der Stand nicht mehr zu denselben Leuten: fragen.
+  let neuBeginnen = false;
+  if (state.game && state.sitz.some((t, a) => t && neu.includes(t) && neu.indexOf(t) % 2 !== a % 2)) {
+    const w = await frage(tr('Paare ändern sich', 'Pairs are changing'), tr('Mit dem Umsetzen spielen andere Leute zusammen. Der Stand gehört zu den Plätzen.', 'After this change different people play together. The score belongs to the seats.'), [
+      { wert: 'behalten', text: tr('Stand behalten', 'Keep the score'), haupt: true },
+      { wert: 'neu', text: tr('Neu beginnen (Stand auf null)', 'Start over (score to zero)') },
+    ]);
+    if (!w) return;
+    neuBeginnen = w === 'neu';
+    if (state.leute.get(tid) !== p || !setzenErlaubt(p.rolle === 'platz' ? state.sitz.indexOf(tid) : null, ziel)) return; // inzwischen geändert
+  }
+  for (let i = 0; i < 4; i++) {
+    if (neu[i] === state.sitz[i]) continue;
+    state.substituted.delete(i);
+    delete state.gehalten[i];
+  }
+  const alt = state.sitz;
+  state.sitz = neu;
+  if (verdraengt && state.leute.has(verdraengt)) state.leute.get(verdraengt).rolle = 'zuschauer';
+  if (ziel === 'zuschauer') p.rolle = 'zuschauer';
+  for (const q of state.leute.values()) if (state.sitz.includes(q.tid)) q.rolle = 'platz';
+  for (let i = 0; i < 4; i++) {
+    if (state.sitz[i]) state.names[i] = state.leute.get(state.sitz[i]).name;
+    else if (alt[i]) state.names[i] = botName(i); // hier saß ein Mensch: wieder ein Bot-Name
+  }
+  sitzeAbleiten();
+  // Nicht verbundene Menschen auf einem Platz: in der Partie spielt für sie erst einmal ein Bot.
+  if (state.game) {
+    for (let i = 0; i < 4; i++) {
+      const q = personAufPlatz(i);
+      if (q && q.tid !== state.meinTid && !q.da) state.substituted.add(i);
+    }
+    sitzeAbleiten();
+    if (neuBeginnen) state.game = new Game(state.rules, state.names, { dealer: (state.game.dealer + 1) % 4 });
+    else state.game.names = state.names.slice();
+  }
+  aenderung();
+  if (!state.game) alleDaMelden();
+}
+
+export function wegschickenPerson(tid) {
+  const p = state.leute.get(tid);
+  if (!p || tid === state.meinTid) return;
+  const von = p.rolle === 'platz' ? state.sitz.indexOf(tid) : null;
+  if (von !== null && state.game && state.game.phase !== 'fertig' && p.da) {
+    lobbyMeldung(tr('Wer gerade mitspielt, kann erst nach der Runde gehen.', 'Someone playing right now can only leave after the round.'));
+    leuteHinweis(tr('Erst nach der Runde.', 'Only after the round.'));
+    return;
+  }
+  if (p.vid) {
+    state.vidTid.delete(p.vid);
+    wegschicken(p.vid, 'weg');
+  }
+  state.leute.delete(tid);
+  if (von !== null) {
+    state.sitz[von] = null;
+    state.names[von] = botName(von);
+    if (state.game) state.game.names = state.names.slice();
+  }
+  aenderung();
+}
+
+// ---------- Menüs ----------
+
+export async function menuPerson(tid) {
+  const p = state.leute.get(tid);
+  if (!p || state.mode !== 'host') return;
+  const von = p.rolle === 'platz' ? state.sitz.indexOf(tid) : null;
+  const optionen = [];
+  for (let i = 0; i < 4; i++) {
+    if (i === von) continue;
+    const q = personAufPlatz(i);
+    const wer = q ? (von !== null ? tr(` – tauscht mit ${q.name}`, ` – swaps with ${q.name}`) : tr(` – ${q.name} schaut dann zu`, ` – ${q.name} then watches`)) : tr(` (statt Bot ${state.names[i]})`, ` (instead of bot ${state.names[i]})`);
+    if (setzenErlaubt(von, i)) optionen.push({ wert: i, text: `${tr('Platz', 'Seat')} ${platzWort(i)}${wer}` });
+  }
+  if (p.rolle !== 'zuschauer' && setzenErlaubt(von, 'zuschauer')) optionen.push({ wert: 'zuschauer', text: von !== null ? tr('Zuschauen (ein Bot übernimmt den Platz)', 'Watch (a bot takes the seat)') : tr('Zuschauen lassen', 'Let them watch') });
+  if (tid !== state.meinTid) optionen.push({ wert: 'weg', text: tr('Wegschicken', 'Send away'), leise: true });
+  const stand = p.rolle === 'platz' ? platzWort(von) : p.rolle === 'zuschauer' ? tr('schaut zu', 'watching') : tr('im Wartebereich', 'in the waiting area');
+  const titel = tid === state.meinTid ? tr(`Du (${stand})`, `You (${stand})`) : `${p.name} (${stand}${p.da ? '' : tr(', gerade weg', ', currently away')})`;
+  const hinweis = state.game && state.game.phase !== 'fertig' ? tr('Umsetzen geht nach der Runde; einen Bot-Platz kannst du jetzt schon vergeben.', 'Seats change after the round; a bot seat can be given away now.') : '';
+  const w = await frage(titel, hinweis, optionen);
+  if (w === null) return;
+  if (w === 'weg') wegschickenPerson(tid);
+  else setzen(tid, w);
+}
+
+// Bot-Platz antippen: wer soll hier sitzen?
+export async function menuPlatz(i) {
+  const q = personAufPlatz(i);
+  if (q) return menuPerson(q.tid);
+  const kandidaten = sortierteLeute().filter((p) => p.rolle !== 'platz' && p.da).slice(0, 12);
+  if (!kandidaten.length) {
+    await frage(tr(`Platz ${platzWort(i)}: Bot ${state.names[i]}`, `Seat ${platzWort(i)}: bot ${state.names[i]}`), tr('Noch niemand im Wartebereich. Wer den Tisch-Link öffnet, erscheint dort.', 'Nobody in the waiting area yet. Whoever opens the table link appears there.'), []);
+    return;
+  }
+  const w = await frage(tr(`Platz ${platzWort(i)}: Wer sitzt hier?`, `Seat ${platzWort(i)}: who sits here?`), '', kandidaten.map((p) => ({ wert: p.tid, text: `${p.name}${p.rolle === 'zuschauer' ? tr(' (schaut zu)', ' (watching)') : ''}` })));
+  if (w) setzen(w, i);
+}
+
+// ---------- Anzeige: Einladung, Wartebereich, Zuschauer ----------
+
+// Einladungszeile auf der Besetzen-Seite (ein Link für alle).
+export function einladungZeigen() {
+  const box = $('tisch-einladung');
+  if (!box) return;
+  box.hidden = state.mode !== 'host';
+  if (box.hidden) return;
+  const t = state.tisch;
+  const link = t?.offen ? tischLink(t.id, t.schluessel) : '';
+  $('tisch-link').value = link;
+  $('tisch-link').hidden = !link;
+  for (const id of ['tisch-teilen', 'tisch-kopieren', 'tisch-qr', 'tisch-neu']) $(id).hidden = !link;
+  $('tisch-teilen').hidden = !link || typeof navigator.share !== 'function';
+  setText('tisch-einladung-text', link
+    ? tr('Diesen Link an alle schicken. Wer ihn öffnet, wartet im Wartebereich, bis du ihn setzt.', 'Send this link to everyone. Whoever opens it waits in the waiting area until you seat them.')
+    : t ? tr('Tisch wird geöffnet …', 'Opening the table …')
+      : vermittlungAn()
+        ? tr('Der Vermittlungsdienst ist gerade nicht erreichbar. Einladen geht trotzdem, von Hand mit Antwortcode:', 'The relay service cannot be reached right now. You can still invite by hand with a reply code:')
+        : tr('Einladen von Hand: Jede Person bekommt einen eigenen Link und schickt einen Antwortcode zurück.', 'Invite by hand: each person gets their own link and sends a reply code back.'));
+  $('tisch-erneut').hidden = !!t || !vermittlungAn();
+}
+
+function chip(p, klasse = '') {
+  const b = button(`leute-chip${klasse}${p.da ? '' : ' weg'}`, p.name, () => menuPerson(p.tid));
+  b.setAttribute('aria-label', tr(`${p.name} – setzen, zuschauen lassen oder wegschicken`, `${p.name} – seat, let watch or send away`));
+  return b;
+}
+
+const MAX_CHIPS = 6;
+// Wartebereich und Zuschauer als Reihen antippbarer Namen (Besetzen-Seite).
+export function leuteReihen() {
+  const box = $('leute-reihen');
+  if (!box) return;
+  box.hidden = state.mode !== 'host';
+  if (box.hidden) return;
+  box.replaceChildren();
+  const alle = sortierteLeute();
+  for (const [rolle, titel] of [['warten', tr('Wartebereich', 'Waiting area')], ['zuschauer', tr('Zuschauer', 'Spectators')]]) {
+    const liste = alle.filter((p) => p.rolle === rolle && (p.da || rolle === 'zuschauer'));
+    if (!liste.length) continue;
+    const zeile = el('p', `leute-reihe reihe-${rolle}`);
+    zeile.append(el('span', 'leute-reihe-titel', `${titel}:`));
+    for (const p of liste.slice(0, MAX_CHIPS)) zeile.append(chip(p, rolle === 'warten' ? ' wartet' : ''));
+    if (liste.length > MAX_CHIPS) zeile.append(button('text-knopf', `+${liste.length - MAX_CHIPS}`, leuteOeffnen));
+    box.append(zeile);
+  }
+}
+
+// ---------- Liste am Tisch („Leute“) ----------
+
+export function leuteAnzahl() {
+  if (state.mode === 'host') return [...state.leute.values()].filter((p) => p.da || p.rolle === 'platz').length;
+  return state.tischbuch?.leute?.length ?? 0;
+}
+
+// Knopf „Leute (n)“ am Tisch, mit Punkt, solange jemand im Wartebereich steht.
+export function leuteKnopf() {
+  const knopf = $('zeige-leute');
+  const zeigen = (state.mode === 'host' && partyVisible()) || (state.mode === 'guest' && !!state.tischbuch && partyVisible());
+  knopf.hidden = !zeigen;
+  const n = leuteAnzahl();
+  knopf.textContent = tr(`Leute (${n})`, `People (${n})`);
+  const wartend = state.mode === 'host' && [...state.leute.values()].some((p) => p.rolle === 'warten' && p.da);
+  if (!wartend) knopf.classList.remove('ungelesen');
+}
+
+export function leuteAnzeigen() {
+  leuteKnopf();
+  if ($('leute-dialog').open) leuteListe();
+  leuteReihen();
+  einladungZeigen();
+}
+
+let hinweisUhr = null;
+function leuteHinweis(text) {
+  const p = $('leute-hinweis');
+  if (!p) return;
+  p.textContent = text;
+  clearTimeout(hinweisUhr);
+  hinweisUhr = setTimeout(() => { p.textContent = ''; }, 5000);
+}
+
+export function leuteOeffnen() {
+  $('zeige-leute').classList.remove('ungelesen');
+  leuteListe();
+  if (!$('leute-dialog').open) $('leute-dialog').showModal();
+}
+
+function zeile(name, was, { gastgeber = false, weg = false, tid = null } = {}) {
+  const z = el('li', `leute-zeile${weg ? ' weg' : ''}`);
+  const n = el('span', 'leute-name', `${gastgeber ? '🔑 ' : ''}${name}`);
+  if (gastgeber) n.title = tr('Gastgeber', 'Host');
+  const w = el('span', 'leute-was', was);
+  if (tid && state.mode === 'host') {
+    const b = button('leute-knopf', '', () => menuPerson(tid));
+    b.append(n, w);
+    z.append(b);
+  } else z.append(n, w);
+  return z;
+}
+
+// Inhalt des Leute-Dialogs: Plätze, Zuschauer, (für den Gastgeber) Wartebereich und Link.
+export function leuteListe() {
+  const box = $('leute-liste');
+  box.replaceChildren();
+  const host = state.mode === 'host';
+  const plaetze = el('ul', 'leute-gruppe');
+  const zusch = el('ul', 'leute-gruppe');
+  const warten = el('ul', 'leute-gruppe');
+  if (host) {
+    for (let i = 0; i < 4; i++) {
+      const p = personAufPlatz(i);
+      const weg = p && p.tid !== state.meinTid && !p.da;
+      const was = `${platzWort(i)}${p ? '' : ' · Bot'}${state.gehalten[i] ? tr(' · weg', ' · away') : state.substituted.has(i) ? tr(' · Bot spielt', ' · bot plays') : weg ? tr(' · weg', ' · away') : ''}`;
+      plaetze.append(p ? zeile(p.name, was, { gastgeber: p.tid === state.meinTid, weg, tid: p.tid }) : zeileBot(i, was));
+    }
+    for (const p of sortierteLeute()) {
+      if (p.rolle === 'zuschauer') zusch.append(zeile(p.name, p.da ? '' : tr('weg', 'away'), { gastgeber: p.tid === state.meinTid, weg: !p.da, tid: p.tid }));
+      else if (p.rolle === 'warten' && p.da) warten.append(zeile(p.name, tr('wartet', 'waiting'), { tid: p.tid }));
+    }
+  } else {
+    const tb = state.tischbuch;
+    const basis = state.guestView?.seat ?? tb?.du?.p ?? null;
+    for (let i = 0; i < 4; i++) {
+      const p = tb?.leute.find((x) => x.r === 'p' && x.p === i);
+      const bot = tb?.bots?.find((b) => b.p === i);
+      const was = `${platzWort(i, basis)}${p ? '' : ' · Bot'}${p?.w ? tr(' · weg', ' · away') : ''}`;
+      if (p) plaetze.append(zeile(`${p.n}${p.t === tb.du?.t ? tr(' (du)', ' (you)') : ''}`, was, { gastgeber: !!p.g, weg: !!p.w }));
+      else if (bot) plaetze.append(zeile(bot.n, was));
+    }
+    for (const p of tb?.leute ?? []) if (p.r === 'z') zusch.append(zeile(`${p.n}${p.t === tb.du?.t ? tr(' (du)', ' (you)') : ''}`, p.w ? tr('weg', 'away') : '', { gastgeber: !!p.g, weg: !!p.w }));
+  }
+  box.append(el('h3', 'leute-titel', tr('Am Tisch', 'At the table')), plaetze);
+  if (zusch.children.length) box.append(el('h3', 'leute-titel', tr(`Zuschauer (${zusch.children.length})`, `Spectators (${zusch.children.length})`)), zusch);
+  if (warten.children.length) box.append(el('h3', 'leute-titel', tr(`Wartebereich (${warten.children.length})`, `Waiting area (${warten.children.length})`)), warten);
+  $('leute-link-zeile').hidden = !host;
+  if (host) {
+    const t = state.tisch;
+    $('leute-link').value = t?.offen ? tischLink(t.id, t.schluessel) : '';
+    $('leute-link').hidden = !t?.offen;
+    $('leute-link-kopieren').hidden = !t?.offen;
+    $('leute-hand').hidden = !!t?.offen;
+    setText('leute-link-text', t?.offen
+      ? tr('Tisch-Link (Neue warten im Wartebereich):', 'Table link (newcomers wait in the waiting area):')
+      : tr('Ohne Vermittlungsdienst: jede Person von Hand einladen.', 'Without the relay service: invite each person by hand.'));
+    setText('leute-regel', state.game && state.game.phase !== 'fertig'
+      ? tr('Umsetzen geht nach der Runde.', 'Seats change after the round.')
+      : tr('Namen antippen zum Setzen.', 'Tap a name to seat them.'));
+  } else setText('leute-regel', '');
+}
+
+function zeileBot(i, was) {
+  const z = el('li', 'leute-zeile bot');
+  const b = button('leute-knopf', '', () => menuPlatz(i));
+  b.append(el('span', 'leute-name', state.names[i]), el('span', 'leute-was', was));
+  z.append(b);
+  return z;
+}
+
+// ---------- Fortsetzen nach dem Neuladen des Gastgebers ----------
+
+// Für die gespeicherte Partie: Tisch und Teilnehmer (ohne Verbindungen).
+export function leuteSichern() {
+  if (state.mode !== 'host') return null;
+  const t = state.tisch;
+  return {
+    tisch: t ? { id: t.id, schluessel: t.schluessel, geheim: t.geheim } : null,
+    meinTid: state.meinTid,
+    sitz: state.sitz.slice(),
+    leute: [...state.leute.values()].filter((p) => p.rolle !== 'warten').slice(0, MAX_LEUTE).map((p) => ({ tid: p.tid, name: p.name, pub: p.pub, rolle: p.rolle })),
+  };
+}
+
+export function leuteWiederherstellen(d) {
+  state.leute.clear();
+  if (!d || typeof d !== 'object' || !Array.isArray(d.leute) || !Array.isArray(d.sitz) || d.sitz.length !== 4) return null;
+  for (const p of d.leute.slice(0, MAX_LEUTE)) {
+    if (typeof p?.tid !== 'string' || !['platz', 'zuschauer'].includes(p.rolle)) continue;
+    state.leute.set(p.tid, { tid: p.tid, name: cleanName(p.name) || '?', pub: p.pub ?? null, rolle: p.rolle, vid: null, da: p.tid === state.meinTid, seit: ++beitrittZaehler });
+  }
+  state.sitz = d.sitz.map((t) => (typeof t === 'string' && state.leute.has(t) ? t : null));
+  const t = d.tisch;
+  return t && typeof t.id === 'string' && typeof t.schluessel === 'string' && typeof t.geheim === 'string' ? t : null;
+}

@@ -1,12 +1,12 @@
 # Vermittlungsdienst für Mucken
 
 Ein kleiner Cloudflare Worker, der den Verbindungsaufbau zwischen Gastgeber und Gast vermittelt.
-Mit ihm schickt der Gastgeber nur noch einen kurzen Link. Der Gast öffnet ihn, drückt **Mitspielen**
-und ist verbunden. Einen Antwortcode muss niemand mehr zurückschicken. Zusätzlich kann der Dienst
+Mit ihm schickt der Gastgeber nur noch einen kurzen Link für alle. Wer ihn öffnet, drückt **Zum Tisch**
+und ist verbunden (zunächst im Wartebereich). Einen Antwortcode muss niemand mehr zurückschicken. Zusätzlich kann der Dienst
 Zugangsdaten für den TURN-Server von Cloudflare ausgeben. Damit klappt die Verbindung auch dort,
 wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind.
 
-Ohne den Dienst funktioniert Mucken wie bisher über Einladungslink und Antwortcode. Fällt der Dienst
+Ohne den Dienst funktioniert Mucken über Einladungen von Hand mit Antwortcode. Fällt der Dienst
 aus, fällt die Seite von selbst auf diesen Weg zurück.
 
 ## Was der Dienst sieht und was nicht
@@ -16,10 +16,14 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
   geschickt.
 - Er sieht die **IP-Adressen** der Anfragenden. Zum Begrenzen der Anfragen zählt er sie je Stunde,
   nur als gesalzenen Hash und bei IPv6 nur das /48-Netz.
-- Eine Einladung lebt **30 Minuten** nach dem letzten Ablegen des Angebots. Danach löscht ein Alarm
-  Angebot und Antwort. Nur das Geheimnis des Gastgebers bleibt noch einen Tag als Grabstein, damit
-  niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim Verlassen des Tisches
-  löscht der Gastgeber seine Einladungen selbst.
+- Ein Tisch lebt, solange der Gastgeber am Tisch ist (er fragt ständig nach neuen Klopfern), und danach
+  noch **30 Minuten**. Dann löscht ein Alarm alles. Nur der Hash des Geheimnisses bleibt noch einen Tag als
+  Grabstein, damit niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim
+  Verlassen des Tisches löscht der Gastgeber den Tisch selbst. Ein Anklopfen ohne Fortgang verfällt
+  nach 2 Minuten.
+- Gespeichert sind vom Gastgeber nur **Hashes** (Geheimnis, Nachfolge-Zeichen), kein Klartext.
+- Auch den Namen des Gastgebers für die Vorschau und den Namen, mit dem ein Gast anklopft, bekommt er nur
+  verschlüsselt mit demselben Schlüssel aus dem Link.
 - Die Spieldaten selbst laufen nie über den Worker. Sie gehen direkt oder über TURN zwischen den
   Geräten und sind dabei DTLS-verschlüsselt.
 - Nur die Seite unter `ERLAUBT` darf den Dienst nutzen. Die Prüfung läuft über den `Origin`-Header.
@@ -28,12 +32,11 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
 
 Cloudflare Realtime TURN kostet nach einem Freikontingent von **1.000 GB im Monat** 0,05 $ je GB
 ausgehenden Verkehrs. Eine Mucken-Partie braucht über TURN grob 1–5 MB. Ein echtes Risiko entsteht
-daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb einer Einladung aus:
+daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur an einem offenen Tisch aus:
 
-- **Gastgeber:** einmal beim Reservieren einer Einladung, bevor er das Angebot erzeugt. Weitere
-  Aufrufe auf dieselbe Reservierung liefern keine neuen Zugangsdaten.
-- **Gast:** erst nachdem er die Einladung eingelöst hat, höchstens dreimal je Einlösung, etwa nach
-  einem Neuladen.
+- **Gastgeber:** höchstens einmal je Stunde (zum Auffrischen) je Tisch.
+- **Gast:** beim Anklopfen, höchstens dreimal je Gast-Zeichen.
+- **Je Tisch:** höchstens 250 Zugangsdaten am Tag und 600 Klopfer in der Stunde.
 - **Pro IP-Adresse (IPv6: je /48):** höchstens 20 Abrufe je Stunde und 60 je Tag. Ein einzelner
   Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
@@ -45,10 +48,10 @@ daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb e
 - **Gültigkeit der Zugangsdaten:** 10 Stunden. Schon ausgegebene Zugangsdaten laufen nach Erreichen der
   Grenze also höchstens noch so lange. Die Seite warnt 30 Minuten vor dem Ablauf, wenn die Verbindung
   über das eigene Relais läuft. Läuft eine Verbindung über TURN länger, trennt Cloudflare sie;
-  der Gast kommt über denselben Link von selbst zurück. Der Gastgeber holt dafür beim Erneuern eines
-  Links frische Zugangsdaten, sobald seine älter als eine Stunde sind.
+  der Gast kommt über denselben Link von selbst zurück. Der Gastgeber holt beim nächsten Klopfer
+  frische Zugangsdaten, sobald seine älter als eine Stunde sind.
 
-Ehrlich gesagt: Ohne Anmeldung kann jeder, der die Seite nachbaut, Einladungen anlegen und so
+Ehrlich gesagt: Ohne Anmeldung kann jeder, der die Seite nachbaut, Tische anlegen und so
 TURN-Zugangsdaten bekommen. Die Grenzen deckeln, wie viele das sind, aber nicht, wie viel Verkehr
 jemand darüber schickt. Laut Cloudflare gibt es keine harte Ausgabengrenze. Bitte deshalb im
 Cloudflare-Konto unter *Manage Account → Billing → Notifications* eine **Budget-Benachrichtigung**
@@ -90,29 +93,34 @@ laufen in diesem Ordner.
 
 ## Schnittstelle
 
+Die Seite nutzt den **Tisch** unter `/v1/t/:id`. Ein Link `…#t=ID.SCHLÜSSEL` gilt für alle; der Schlüssel
+verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
+
 | Anfrage | Inhalt | Wer |
 |---|---|---|
-| `PUT /v1/e/:id` | `{ geheim, turn: true }` → `{ iceServers? }` | Gastgeber reserviert die Kennung und holt TURN |
-| `PUT /v1/e/:id` | `{ geheim, angebot }` | Gastgeber legt das Angebot ab bzw. erneuert es (Antwort und Einlösung verfallen) |
-| `GET /v1/e/:id` | → `{ angebot, vergeben }` | Gast liest das Angebot (Vorschau) |
-| `POST /v1/e/:id/einloesen` | `{ gast? }` → `{ gast, iceServers? }` | Gast nimmt die Einladung, bevor er die Verbindung aufbaut; nur ein Gerät (sonst 409). Ohne Antwort gibt eine Einlösung nach 90 s wieder frei |
-| `POST /v1/e/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur mit seinem Einlöse-Zeichen |
-| `POST /v1/e/:id/warten` | `{ geheim }` | Gastgeber wartet bis 20 s auf die Antwort (204 = noch keine) |
-| `DELETE /v1/e/:id` | `{ geheim }` | Gastgeber zieht die Einladung zurück |
+| `PUT /v1/t/:id` | `{ geheim, info?, turn? }` → `{ epoche, iceServers? }` | Gastgeber öffnet den Tisch, erneuert ihn oder holt TURN. Fremdes Geheimnis an einem lebenden Tisch: 409 `belegt` bzw. `abgeloest` |
+| `GET /v1/t/:id` | → `{ info, epoche, verwaist }` | Vorschau für den Gast |
+| `POST /v1/t/:id/klopfen` | `{ anfrage, gast? }` → `{ gast, epoche, verwaist, iceServers? }` | Gast klopft an (mit Name und Ausweis-Kennung in `anfrage`, verschlüsselt) |
+| `POST /v1/t/:id/warten` | `{ geheim }` → `{ ereignisse }` | Gastgeber wartet bis 20 s auf Klopfer und Antworten; zugleich sein Lebenszeichen |
+| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll) |
+| `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot } \| { abgelehnt } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot; 409 `ersetzt`, wenn er neu geklopft hat |
+| `POST /v1/t/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur einmal je Angebot |
+| `POST /v1/t/:id/nachfolge` | `{ geheim, liste }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen (Gastgeberwechsel) |
+| `POST /v1/t/:id/uebernehmen` | `{ token, geheimNeu, epoche }` | Nachfolger übernimmt einen verwaisten Tisch; in der hinterlegten Reihenfolge gestaffelt |
+| `POST /v1/t/:id/uebergeben` | `{ geheim }` | Gastgeber geht absichtlich: der Tisch gilt sofort als verwaist |
+| `DELETE /v1/t/:id` | `{ geheim }` | Gastgeber schließt den Tisch |
 
-`id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim` aus 32 Hex-Zeichen. Scheitert eine
-Verbindung oder reißt sie ab, vor oder während der Partie, legt der Gastgeber unter derselben Kennung
-ein neues Angebot ab. Der Link bleibt dadurch gültig, solange der Gastgeber am Tisch ist, und die
-Seite des Gastes klopft nach einem Abriss oder Neuladen von selbst wieder an. Eine unbrauchbare Antwort verwirft der
-Gastgeber ebenso, indem er das Angebot neu ablegt.
+`id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim`, `gast` und `token` aus 32 Hex-Zeichen.
+Verwaist ist ein Tisch, wenn der Gastgeber 45 Sekunden nicht mehr gewartet hat. Die ältere
+Einzel-Einladung unter `/v1/e/:id` bleibt für Seiten älterer Versionen erhalten.
 
-Obergrenzen je IP-Adresse und Stunde: 120 Einladungen, 600 Lese- bzw. Einlöse-Anfragen, 2000
-Warte-Anfragen (eine offene Einladung braucht etwa 180), 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
+Obergrenzen je IP-Adresse und Stunde: 120 Tische bzw. Einladungen, 600 Lese- bzw. Klopf-Anfragen, 2000
+Warte-Anfragen (ein offener Tisch braucht etwa 180), 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
 Geheimnis, sonst mit dem TURN-Token).
 
 ## Lokal testen
 
 `npx wrangler dev --var ERLAUBT:http://127.0.0.1:8123` startet den Dienst auf Port 8787.
-`tests/vermittlung-worker.mjs` prüft das Protokoll direkt, auch gleichzeitiges Einlösen und
-gleichzeitige Antworten. `tests/vermittlung-e2e.mjs` spielt damit Einladung, gescheiterten Versuch, Neuladen, Zuschauer und
-den Rückfall ohne Dienst mit mehreren Browsern durch.
+`tests/vermittlung-worker.mjs` prüft das Protokoll direkt, auch gleichzeitiges Anklopfen, Übernahme und
+Grabstein. `tests/vermittlung-e2e.mjs` spielt damit einen Tisch mit mehreren Browsern durch: Wartebereich,
+Setzen, Zuschauen, Neuladen, Abriss, neuer Link und den Rückfall ohne Dienst.

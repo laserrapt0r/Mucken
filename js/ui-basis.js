@@ -14,7 +14,6 @@ export const NAME_KEY = 'mucken.name.v1'; // eigener Name, nur in diesem Browser
 export const STUN_KEY = 'mucken.stun.v1'; // STUN-Eintrag des Gastgebers ('' = keiner)
 export const STANDARD_STUN = 'stun:stun.cloudflare.com:3478'; // frei nutzbarer STUN-Server von Cloudflare
 export const TURN_KEY = 'mucken.turn.v1'; // TURN-Adresse und Benutzer des Gastgebers (das Passwort nie)
-export const PLATZ_KEY = 'mucken.platz.v1'; // Gast: Platz-Schlüssel { fp, schluessel, zeit } für den Wiedereinstieg
 export const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 export const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
 export const KONTRA_BIS_TEXT = Object.freeze({
@@ -31,35 +30,38 @@ export const state = {
   game: null, // Partie bei Ein-Gerät und Host
   // Sitzarten je Modus: Ein-Gerät human|bot, Host self|remote|bot
   localTypes: ['human', 'bot', 'bot', 'bot'],
-  hostTypes: ['self', 'bot', 'bot', 'bot'], // „Einladen“ macht aus einem Bot-Platz einen Mitspieler-Platz
+  hostTypes: ['self', 'bot', 'bot', 'bot'], // abgeleitet aus state.sitz (ui-leute.js)
   seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
   substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
   gehalten: {}, // Gastgeber: Platz -> Zeitpunkt, bis zu dem er nach einem Abbruch frei bleibt
-  schluessel: {}, // Gastgeber: Platz -> geheimer Platz-Schlüssel des Gastes
-  ohneSchluessel: new Set(), // Gastgeber: vergebene Plätze einer fortgesetzten Partie (Schlüssel verloren)
-  ungeprueft: new Map(), // Gastgeber: Platz -> Zeitgeber, solange der Schlüssel noch nicht geprüft ist
+  leute: new Map(), // Gastgeber: Geräte-Kennung (tid) -> { tid, name, pub, rolle, vid, da, seit }
+  sitz: [null, null, null, null], // Gastgeber: Platz -> tid (null = Bot)
+  meinTid: null, // eigene Geräte-Kennung (Gastgeber)
+  meinPlatz: 0, // Gastgeber: eigener Platz (null = schaut zu)
+  tisch: null, // Gastgeber: Tisch beim Vermittlungsdienst { id, schluessel, geheim, ice, iceZeit, epoche, offen, ab }
+  tischFehler: null, // Gastgeber: Tisch ließ sich nicht öffnen
+  neuVids: new Map(), // Gastgeber: Verbindung ohne Ausweis -> { gast, tischId, name, timer }
+  vidTid: new Map(), // Gastgeber: Verbindung -> Geräte-Kennung
+  handEinladung: null, // Gastgeber: { vid, code, link } einer Einladung von Hand
+  tischbuch: null, // Gast: Liste vom Gastgeber { leute, bots, du }
+  beitritt: null, // Gast: laufendes Anklopfen
+  weggeschickt: false, // Gast: vom Gastgeber weggeschickt (kein automatischer Wiedereinstieg)
   names: ['Toni', 'Sepp', 'Vroni', 'Klaus'],
   rules: null,
   revealed: null, // Ein-Gerät: Sitz, dessen Hand gerade sichtbar ist
   lastViewer: 0,
   guestView: null, // Gast: letzte Sicht vom Host
   tableShown: false, // Gast: Tisch wurde bereits geöffnet
-  inviteSeat: null,
   botTimer: null,
   host: null,
   guest: null,
   opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false, bots: 'stammtisch' },
   chatLog: [], // letzte Chat-Zeilen { seat, name, text }
-  zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
-  einladungen: {}, // Gastgeber: Platz -> { link, code, einl (Vermittlung) | null, manuell, ab, hinweis }
-  verloren: new Set(), // Gastgeber: Plätze, deren Verbindung in der Vorbereitung abgerissen ist
-  beantwortet: new Set(), // Gastgeber: Plätze mit übernommener Antwort, noch nicht verbunden
-  nurMdns: {}, // Gastgeber: Platz -> nur mDNS-Adressen ausgetauscht (für die Fehlermeldung)
-  ohneRelay: {}, // Gastgeber: Platz -> ohne Relay-Kandidaten (für den TURN-Hinweis)
-  gastTisch: null, // Gast: { id, schluessel } einer Einladung über den Vermittlungsdienst
-  gastAngebot: null, // Gast: { code, host, seat, zuschauer } der geöffneten Einladung
+  nurMdns: {}, // Gastgeber: Verbindung -> nur mDNS-Adressen ausgetauscht (für die Fehlermeldung)
+  ohneRelay: {}, // Gastgeber: Verbindung -> ohne Relay-Kandidaten (für den TURN-Hinweis)
+  gastTisch: null, // Gast: { id, schluessel } des Tisch-Links
+  gastAngebot: null, // Gast: { host, dienst, code? } der geöffneten Einladung
   gastAusLink: false, // Gast: Einladung kam über die Adresse (Einfügefeld ausgeblendet)
-  gastBeantwortet: false, // Gast: Einladung beim Dienst schon beantwortet
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
   geben: null, // läuft das Austeilen? { viewer, dealt: Karten je Sitz, timers }
   logOpen: false,
@@ -91,7 +93,7 @@ export function showScreen(name) {
   for (const s of SCREENS) $(`screen-${s}`).hidden = s !== name;
   if (name !== 'start') $('start-hinweis').hidden = true; // Wiedereinstiegs-Hinweis nur bis zur nächsten Wahl
   const atTable = partyVisible();
-  const preparing = !atTable && state.mode === 'host' && (state.host?.size ?? 0) > 0;
+  const preparing = !atTable && state.mode === 'host' && [...state.leute.values()].some((p) => p.tid !== state.meinTid && p.da);
   $('nav-tisch').hidden = !atTable || name === 'tisch';
   $('start-tisch').hidden = !atTable && !preparing;
   $('start-tisch').textContent = atTable ? tr('Zurück an den Tisch', 'Back to the table') : tr('Zurück zur Einladung', 'Back to the invitation');

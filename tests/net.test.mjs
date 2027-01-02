@@ -37,7 +37,7 @@ test('SDP-Kürzung: TCP-Kandidaten und Zusätze entfallen, UDP bleibt', () => {
 test('STUN-Eintrag in der Einladung: gültige Adresse bleibt, alles andere fällt weg', async () => {
   const { fromCode } = await import('../js/net.js');
   const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  const basis = { t: 'offer', v: 2, seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  const basis = { t: 'offer', v: 3, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
   assert.equal((await fromCode(code({ ...basis, stun: 'stun:stun.cloudflare.com:3478' }), 'offer')).stun, 'stun:stun.cloudflare.com:3478');
   for (const boese of ['turn:evil.example:3478', 'stun:a b', 'javascript:alert(1)', 42, `stun:${'a'.repeat(200)}`]) {
     assert.equal((await fromCode(code({ ...basis, stun: boese }), 'offer')).stun, undefined, String(boese));
@@ -58,18 +58,22 @@ test('TURN-Eintrag: strenge Prüfung, Zugangsdaten Pflicht, leer = keiner', asyn
   assert.throws(() => turnEintrag('turn:relay.example.org', 'u', 'mit leerzeichen'), /Benutzer und Passwort/);
 });
 
-test('Platz-Schlüssel: 128 Bit Zufall, Vergleich nur bei gültiger Form', async () => {
-  const { neuerSchluessel, gleicherSchluessel, SCHLUESSEL_MUSTER } = await import('../js/net.js');
-  const a = neuerSchluessel();
-  const b = neuerSchluessel();
-  assert.match(a, SCHLUESSEL_MUSTER);
-  assert.notEqual(a, b);
-  assert.equal(gleicherSchluessel(a, a.slice()), true);
-  assert.equal(gleicherSchluessel(a, b), false);
-  assert.equal(gleicherSchluessel(undefined, undefined), false);
-  assert.equal(gleicherSchluessel('', ''), false);
-  assert.equal(gleicherSchluessel(a.toUpperCase(), a.toUpperCase()), false);
-  assert.equal(gleicherSchluessel({}, a), false);
+test('Geräte-Ausweis: Unterschrift gilt nur für Tisch und Fingerabdruck, für die sie gemacht ist', async () => {
+  const { meinAusweis, unterschreiben, ausweisPruefen, ausweisText, oeffentlichOk, TID_MUSTER } = await import('../js/ausweis.js');
+  const a = await meinAusweis();
+  assert.match(a.tid, TID_MUSTER);
+  assert.ok(oeffentlichOk(a.pub));
+  assert.equal((await meinAusweis()).tid, a.tid, 'gleiches Gerät, gleiche Kennung');
+  const text = ausweisText('TISCH', 'sha-256 AB:CD');
+  const sig = await unterschreiben(text);
+  assert.equal(await ausweisPruefen(a.pub, text, sig), a.tid);
+  assert.equal(await ausweisPruefen(a.pub, ausweisText('TISCH', 'sha-256 AB:CE'), sig), null, 'anderer Gastgeber');
+  assert.equal(await ausweisPruefen(a.pub, ausweisText('ANDERS', 'sha-256 AB:CD'), sig), null, 'anderer Tisch');
+  const fremd = { ...a.pub, x: a.pub.y, y: a.pub.x };
+  assert.equal(await ausweisPruefen(fremd, text, sig), null, 'fremder Schlüssel');
+  for (const boese of [null, {}, { kty: 'EC', crv: 'P-384', x: a.pub.x, y: a.pub.y }, { ...a.pub, x: 'kurz' }]) assert.equal(await ausweisPruefen(boese, text, sig), null);
+  assert.equal(await ausweisPruefen(a.pub, text, 'x'.repeat(86)), null);
+  assert.equal(await ausweisPruefen(a.pub, text, 42), null);
 });
 
 test('DTLS-Fingerabdruck aus der Verbindungsbeschreibung', async () => {
@@ -104,7 +108,7 @@ test('Relay-Erkennung für den TURN-Hinweis', async () => {
 test('Einladung: TURN-Adresse wird nie als STUN-Eintrag übernommen', async () => {
   const { fromCode } = await import('../js/net.js');
   const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  const basis = { t: 'offer', v: 2, seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  const basis = { t: 'offer', v: 3, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
   const obj = await fromCode(code({ ...basis, stun: 'turn:relay.example.org:3478', turn: { urls: 'turn:x', username: 'u', credential: 'p' } }), 'offer');
   assert.equal(obj.stun, undefined);
 });
@@ -160,14 +164,15 @@ test('Versionsabgleich: Einladung und Antwort einer anderen Version werden klar 
 
 test('Vermittlung: Link-Erkennung und Verschlüsselung hin und zurück', async () => {
   const v = await import('../js/vermittlung.js');
-  const e = v.neueEinladung();
+  const e = v.neuerTisch();
   assert.match(e.id, /^[A-Za-z0-9_-]{22}$/);
   assert.match(e.geheim, /^[0-9a-f]{32}$/);
-  assert.deepEqual(v.tischAusText(`schau: https://x.example/#tisch=${e.id}.${e.schluessel} !`), { id: e.id, schluessel: e.schluessel });
-  assert.equal(v.tischAusText(`#tisch=${e.id}.${e.schluessel}x`), null);
+  assert.deepEqual(v.tischAusText(`schau: https://x.example/#t=${e.id}.${e.schluessel} !`), { id: e.id, schluessel: e.schluessel });
+  assert.equal(v.tischAusText(`#t=${e.id}.${e.schluessel}x`), null);
+  assert.equal(v.tischAusText(`#tisch=${e.id}.${e.schluessel}`), null, 'alte Einzel-Links gelten nicht');
   const geheim = await v.verschluesseln(e.schluessel, 'Angebot äöü');
   assert.equal(await v.entschluesseln(e.schluessel, geheim), 'Angebot äöü');
-  await assert.rejects(v.entschluesseln(v.neueEinladung().schluessel, geheim));
+  await assert.rejects(v.entschluesseln(v.neuerTisch().schluessel, geheim));
   assert.equal(typeof v.vermittlungAn(), 'boolean'); // hängt von js/konfig.js ab
 });
 
