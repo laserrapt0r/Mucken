@@ -58,14 +58,17 @@ async function laden() {
   const priv = await crypto.subtle.importKey('jwk', privJwk, ALG, false, ['sign']);
   // Hat ein zweiter Tab (erster Start in zwei Tabs) inzwischen einen brauchbaren Ausweis abgelegt, gilt
   // dessen: Sonst arbeitete einer der beiden mit einer Kennung, die nirgends gespeichert ist. Ein
-  // unbrauchbarer Eintrag (lässt sich nicht einlesen) wird überschrieben. Zwischen Prüfen und Schreiben
-  // liegt kein await mehr.
+  // unbrauchbarer Eintrag (lässt sich nicht einlesen) wird überschrieben. Danach noch einmal lesen:
+  // Haben zwei Tabs gleichzeitig geschrieben, gilt für beide der zuletzt gespeicherte.
   const schon = await gespeichert();
   if (schon) return schon;
   try {
     localStorage.setItem(AUSWEIS_KEY, JSON.stringify({ pub, priv: privJwk }));
   } catch { /* privater Modus: gilt nur für diese Sitzung */ }
-  return { pub, priv, tid: await tidVon(pub) };
+  const tid = await tidVon(pub);
+  const zuletzt = await gespeichert();
+  if (zuletzt && zuletzt.tid !== tid) return zuletzt;
+  return { pub, priv, tid };
 }
 
 // { tid, pub } dieses Geräts (der geheime Schlüssel bleibt in diesem Modul).

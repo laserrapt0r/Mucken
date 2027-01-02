@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.8 – 02.01.2027
+
+Nachprüfung von 0.7.7 durch einen unabhängigen Prüfer:
+
+- **Wichtig:** Die neue Pause bei fehlendem Vermittlungsdienst griff in 0.7.7 auch im Normalbetrieb alle rund 20 Sekunden für bis zu zwei Sekunden. Die Seite zeigte dann kurz „Partie angehalten“ und wies Züge ab. Die Pause kommt jetzt nur noch, wenn der Dienst wirklich nicht antwortet. Nach „Neuer Link“ ohne Netz bleibt sie nicht mehr hängen.
+- Eigene Namen, die der Gastgeber Bots gegeben hat, bleiben nach der ersten Runde erhalten. Nur Plätze, von denen jemand mitten in der Runde gegangen ist, bekommen einen Bot-Namen, auch nach einem Gastgeberwechsel oder „Partie fortsetzen“.
+- Bots rufen „Schneider“ nur noch, wenn die Hausregeln Schneider zählen, und mit derselben Grenze wie die Abrechnung.
+- Öffnen zwei Tabs gleichzeitig zum ersten Mal die Seite, nutzen wieder beide denselben Geräte-Ausweis.
+- Der Hinweis im Personen-Menü nennt auch „zuschauen lassen“ mitten in der Runde. Überlagerungen bleiben auch in älteren Browsern mittig.
+
 ## 0.7.7 – 02.01.2027
 
 Noch eine Fehlerprüfung quer durchs Spiel:

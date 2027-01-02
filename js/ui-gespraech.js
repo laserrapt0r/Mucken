@@ -149,8 +149,12 @@ export function fuelleSpruchMenue() {
 // es ist nur Beiwerk.
 // Wirklich Schneider gespielt? res.erreicht zählt auch die angesagte Stufe mit, die reicht hier nicht.
 function schneiderGemacht(res) {
+  const r = state.game?.rules;
+  if (!r?.schneider?.enabled) return false;
   const v = 1 - res.winner;
-  return res.tricks?.[v] === 0 || res.points[v] < 30 || (res.points[v] === 30 && !res.pflicht);
+  // wie engine.js: Beim Muss-Spiel (60 Augen reichen) sind die Gegner schon mit 30 Augen schneiderfrei.
+  const muss = res.pflicht && r.pflicht?.gleichstand === 'spieler' && res.winner === res.declarerTeam;
+  return res.tricks?.[v] === 0 || res.points[v] <= (muss ? 29 : 30);
 }
 
 export function botSprueche(g) {

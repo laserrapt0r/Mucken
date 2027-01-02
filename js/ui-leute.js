@@ -197,6 +197,7 @@ export async function neuerTischLink() {
   const alt = state.tisch;
   state.tisch = null;
   state.tischFehler = null;
+  dienstPauseSetzen(false); // ohne offenen Tisch gibt es keinen Nachfolger, der übernehmen könnte
   alt?.ab?.abort();
   if (alt) tischSchliessen(alt);
   await tischAufmachen();
@@ -230,6 +231,7 @@ export function gastgeberBeenden() {
   state.handEinladung = null;
   warteschlange.length = 0;
   state.gesperrt.clear(); // Sperren gelten für diesen Tisch
+  botNameFaellig.clear();
   const meiner = ich();
   const vorher = state.sitz.slice();
   const meinName_ = meinName();
@@ -266,10 +268,11 @@ async function tischLauschen(tisch) {
   }, 2000);
   while (state.tisch === tisch && !ab.signal.aborted) {
     try {
-      const start = Date.now();
       const { ereignisse } = await tischWarten(tisch, ab.signal);
       fehl = 0;
-      tisch.leben = start; // der Dienst hat dieses Lebenszeichen spätestens jetzt verbucht
+      // Der Dienst verbucht das Lebenszeichen unmittelbar vor seiner Antwort (auch nach 20 s Warten);
+      // der Abschlag deckt die Laufzeit der Antwort ab.
+      tisch.leben = Date.now() - 2000;
       dienstPauseSetzen(false);
       for (const e of ereignisse) {
         if (e.art === 'klopfen') angebotFuer(tisch, e.gast, e.anfrage);
@@ -863,7 +866,8 @@ export function wegschickenPerson(tid, sperren = false, nameFallback = '') {
     state.sitz[von] = null;
     // Mitten in der Runde behält der Platz den Namen (sonst stünde im Verlauf plötzlich der Bot),
     // den Bot-Namen bekommt er zur nächsten Runde.
-    if (!state.game || state.game.phase === 'fertig') {
+    if (state.game && state.game.phase !== 'fertig') botNameFaellig.add(von);
+    else {
       state.names[von] = botName(von);
       if (state.game) state.game.names = state.names.slice();
     }
@@ -874,14 +878,20 @@ export function wegschickenPerson(tid, sperren = false, nameFallback = '') {
 // Vor der nächsten Runde: Plätze, von denen mitten in der Runde jemand gegangen ist, bekommen ihren
 // Bot-Namen (aus der Sitzordnung abgeleitet, damit es auch nach einem Gastgeberwechsel stimmt), und
 // Zuschauer ohne Verbindung verlassen die Liste.
-const istBotName = (n) => BOT_NAMEN.includes(n) || /^Bot [1-4]$/.test(n);
+// Eigene Namen, die der Gastgeber Bots gegeben hat, bleiben: Vorgemerkt sind nur frei gewordene Plätze.
+const botNameFaellig = new Set();
+const faelligLesen = (liste) => {
+  botNameFaellig.clear();
+  for (const i of Array.isArray(liste) ? liste : []) if (Number.isInteger(i) && i >= 0 && i < 4) botNameFaellig.add(i);
+};
 export function botNamenNachRunde() {
   let geaendert = false;
-  for (let i = 0; i < 4; i++) {
-    if (state.sitz[i] || istBotName(state.names[i])) continue;
+  for (const i of botNameFaellig) {
+    if (state.sitz[i]) continue;
     state.names[i] = botName(i);
     geaendert = true;
   }
+  botNameFaellig.clear();
   if (geaendert && state.game) state.game.names = state.names.slice();
   let weg = false;
   for (const [tid, p] of state.leute) {
@@ -913,7 +923,7 @@ export async function menuPerson(tid) {
   }
   const stand = p.rolle === 'platz' ? platzWort(von) : p.rolle === 'zuschauer' ? tr('schaut zu', 'watching') : tr('im Wartebereich', 'in the waiting area');
   const titel = tid === state.meinTid ? tr(`Du (${p.rolle === 'zuschauer' ? 'schaust zu' : stand})`, `You (${stand})`) : `${p.name} (${stand}${p.da ? '' : tr(', gerade weg', ', currently away')})`;
-  const hinweis = state.game && state.game.phase !== 'fertig' ? tr('Umsetzen geht nach der Runde; einen Bot-Platz kannst du jetzt schon vergeben.', 'Seats change after the round; a bot seat can be given away now.') : '';
+  const hinweis = state.game && state.game.phase !== 'fertig' ? tr('Umsetzen geht nach der Runde; einen Bot-Platz vergeben oder zuschauen lassen geht schon jetzt.', 'Seats change after the round; giving away a bot seat or letting someone watch works right now.') : '';
   const w = await frage(titel, hinweis, optionen);
   if (w === null) return;
   if (w === 'weg') wegschickenPerson(tid);
@@ -1147,7 +1157,7 @@ export function leuteListe() {
       ? tr('Tisch-Link (Neue warten im Wartebereich):', 'Table link (newcomers wait in the waiting area):')
       : tr('Ohne Vermittlungsdienst: jede Person von Hand einladen.', 'Without the relay service: invite each person by hand.'));
     setText('leute-regel', state.game && state.game.phase !== 'fertig'
-      ? tr('Umsetzen geht nach der Runde; einen Bot-Platz kannst du jetzt schon vergeben.', 'Seats change after the round; a bot seat can be given away now.')
+      ? tr('Umsetzen geht nach der Runde; einen Bot-Platz vergeben oder zuschauen lassen geht schon jetzt.', 'Seats change after the round; giving away a bot seat or letting someone watch works right now.')
       : tr('Namen antippen zum Setzen.', 'Tap a name to seat them.'));
   } else setText('leute-regel', '');
 }
@@ -1251,6 +1261,7 @@ function reserveStand() {
     sitz: state.sitz.slice(),
     leute: [...state.leute.values()].filter((p) => p.rolle !== 'warten').slice(0, MAX_LEUTE).map((p) => ({ tid: p.tid, name: p.name, rolle: p.rolle, kurz: kurzVon(p) })),
     gesperrt: gesperrtListe(),
+    faellig: [...botNameFaellig],
     substituted: [...state.substituted],
     game: state.game ? state.game.toJSON() : null,
   };
@@ -1344,6 +1355,7 @@ export async function gastgeberWerden(stand, tisch) {
   }
   if (!state.leute.has(state.meinTid)) throw new Error('Nachfolger fehlt in der Reserve');
   gesperrtLesen(stand.gesperrt);
+  faelligLesen(stand.faellig);
   state.sitz = stand.sitz.map((t) => (typeof t === 'string' && state.leute.has(t) ? t : null));
   sitzeAbleiten();
   state.host = new Host({ iceServers: [], onMessage: onHostMessage, onStatus: onHostStatus });
@@ -1388,6 +1400,7 @@ export function leuteSichern() {
     sitz: state.sitz.slice(),
     leute: [...state.leute.values()].filter((p) => p.rolle !== 'warten').slice(0, MAX_LEUTE).map((p) => ({ tid: p.tid, name: p.name, pub: p.pub, rolle: p.rolle, kurz: kurzVon(p) })),
     gesperrt: gesperrtListe(),
+    faellig: [...botNameFaellig],
   };
 }
 
@@ -1399,6 +1412,7 @@ export function leuteWiederherstellen(d) {
     state.leute.set(p.tid, { tid: p.tid, name: cleanName(p.name) || '?', pub: p.pub ?? null, rolle: p.rolle, vid: null, da: p.tid === state.meinTid, seit: ++beitrittZaehler, kurz: kurzOk(p.kurz) });
   }
   gesperrtLesen(d.gesperrt);
+  faelligLesen(d.faellig);
   state.sitz = d.sitz.map((t) => (typeof t === 'string' && state.leute.has(t) ? t : null));
   const t = d.tisch;
   return t && typeof t.id === 'string' && typeof t.schluessel === 'string' && typeof t.geheim === 'string' ? t : null;
