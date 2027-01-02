@@ -17,8 +17,8 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
 - Er sieht die **IP-Adressen** der Anfragenden. Zum Begrenzen der Anfragen zählt er sie je Stunde,
   nur als gesalzenen Hash und bei IPv6 nur das /48-Netz.
 - Ein Tisch lebt, solange der Gastgeber am Tisch ist (er fragt ständig nach neuen Klopfern), und danach
-  noch **30 Minuten**. Dann löscht ein Alarm alles. Nur der Hash des Geheimnisses bleibt noch einen Tag als
-  Grabstein, damit niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim
+  noch **30 Minuten**. Dann löscht ein Alarm alles. Nur der Hash des Geheimnisses (dazu die Hashes abgelöster Gastgeber und
+  die Epoche) bleibt noch einen Tag als Grabstein, damit niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim
   Verlassen des Tisches löscht der Gastgeber den Tisch selbst. Ein Anklopfen ohne Fortgang verfällt
   nach 2 Minuten.
 - Gespeichert sind vom Gastgeber nur **Hashes** (Geheimnis, Nachfolge-Zeichen), kein Klartext. Dazu kommt
@@ -38,7 +38,8 @@ daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur an einem of
 
 - **Gastgeber:** höchstens einmal je Stunde (zum Auffrischen) je Tisch.
 - **Gast:** beim Anklopfen, höchstens dreimal je Gast-Zeichen.
-- **Je Tisch:** höchstens 250 Zugangsdaten am Tag und 600 Klopfer in der Stunde.
+- **Je Tisch:** höchstens 250 Zugangsdaten am Tag, 2000 Klopfer in der Stunde und davon 120 je
+  Anschluss. Wer an seiner eigenen TURN-Grenze ist, verbraucht beim Anklopfen nichts vom Kontingent des Tisches.
 - **Pro IP-Adresse (IPv6: je /48):** höchstens 20 Abrufe je Stunde und 60 je Tag. Ein einzelner
   Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
@@ -104,7 +105,7 @@ verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
 | `GET /v1/t/:id` | → `{ info, epoche, verwaist }` | Vorschau für den Gast |
 | `POST /v1/t/:id/klopfen` | `{ anfrage, gast? }` → `{ gast, epoche, verwaist, iceServers? }` | Gast klopft an (mit Name und Ausweis-Kennung in `anfrage`, verschlüsselt) |
 | `POST /v1/t/:id/warten` | `{ geheim }` → `{ ereignisse }` | Gastgeber wartet bis 20 s auf Klopfer und Antworten; zugleich sein Lebenszeichen |
-| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll) |
+| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt, weg? }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll); `weg` entfernt ein unlesbares Klopfen sofort |
 | `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot } \| { abgelehnt } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot; 409 `ersetzt`, wenn er neu geklopft hat |
 | `POST /v1/t/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur einmal je Angebot |
 | `POST /v1/t/:id/nachfolge` | `{ geheim, liste, kiste? }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen und den Schlüssel („Kiste“) zum verschlüsselten Spielstand, den die Nachfolger vorab bekommen |
@@ -117,7 +118,8 @@ Verwaist ist ein Tisch, wenn der Gastgeber 45 Sekunden nicht mehr gewartet hat. 
 Einzel-Einladung unter `/v1/e/:id` bleibt für Seiten älterer Versionen erhalten.
 
 Obergrenzen je IP-Adresse und Stunde: 120 Tische bzw. Einladungen, 600 Lese- bzw. Klopf-Anfragen, 2000
-Warte-Anfragen (ein offener Tisch braucht etwa 180), 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
+Abhol-Anfragen, 20 TURN-Abrufe. Das Warten des Gastgebers am Tisch zählt nicht mit: Es ist sein
+Lebenszeichen, und wer im selben Netz die Grenze ausschöpft, soll den Tisch nicht verwaisen lassen können. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
 Geheimnis, sonst mit dem TURN-Token).
 
 ## Lokal testen

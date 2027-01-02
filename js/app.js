@@ -52,6 +52,7 @@ export function leaveGame(goHome = true) {
   $('answer-code').value = '';
   $('beitritt-antwort').hidden = true;
   $('guest-answer-out').value = '';
+  if (state.mode === 'guest') amTischVergessen(); // nach einem Neuladen nicht von selbst an den alten Tisch
   state.gastTisch = null;
   state.gastAngebot = null;
   state.gastAusLink = false;

@@ -90,6 +90,19 @@ ok(tw2 === 200 && twd2.ereignisse.length === 1 && twd2.ereignisse[0].art === 'an
 ok((await j('POST', `${T}/abholen`, { gast: gA }))[0] === 404, 'erledigter Beitritt ist weg');
 const [k2, kd2] = await j('POST', `${T}/klopfen`, { gast: gC, anfrage: 'NAMEC2' });
 ok(k2 === 200 && kd2.gast === gC, 'erneutes Klopfen behält das Zeichen');
+// Ein neues Warten löst ein altes ab (Netzwechsel): Die Ereignisse gehen an das neue.
+ok((await j('POST', `${T}/warten`, { geheim: hg }))[1].ereignisse.some((e) => e.gast === gC), 'Klopfen von C abgeholt');
+const wAltStart = Date.now();
+const wAlt = j('POST', `${T}/warten`, { geheim: hg });
+await warte(300);
+const wNeu = j('POST', `${T}/warten`, { geheim: hg });
+const [wAs, wAd] = await wAlt;
+ok(wAs === 200 && wAd.ereignisse.length === 0 && Date.now() - wAltStart < 5000, 'altes Warten endet sofort, leer');
+const [kD, kdD] = await j('POST', `${T}/klopfen`, { anfrage: 'UNLESBAR' });
+const [w2s, w2d] = await wNeu;
+ok(kD === 200 && w2s === 200 && w2d.ereignisse.some((e) => e.gast === kdD.gast), 'neues Warten bekommt das Klopfen');
+ok((await j('POST', `${T}/angebot`, { geheim: hg, gast: kdD.gast, abgelehnt: true, weg: true }))[0] === 200, 'unlesbares Klopfen entfernt');
+ok((await j('POST', `${T}/abholen`, { gast: kdD.gast }))[0] === 404, 'entferntes Klopfen ist weg');
 // Nachfolge und Übernahme
 const tok = ['1', '2', '3'].map((z) => z.repeat(32));
 ok((await j('POST', `${T}/nachfolge`, { geheim: hg, liste: [await sha(tok[0])], kiste: 'kurz' }))[0] === 400, 'Nachfolge: ungültige Kiste 400');

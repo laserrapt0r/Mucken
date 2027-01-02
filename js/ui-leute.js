@@ -5,15 +5,15 @@
 // (ausweis.js) und landet im Wartebereich. Der Gastgeber setzt es dann an einen Platz, lässt es
 // zuschauen oder schickt es weg. Wer schon da war, kommt mit demselben Gerät von selbst auf seinen Platz.
 // Ohne Dienst lädt der Gastgeber von Hand ein (Code hin, Antwortcode zurück); danach gilt dasselbe.
-import { Game } from './engine.js';
+import { DEFAULT_RULES, Game, validateRules } from './engine.js';
 import { Host, PROTOKOLL, cleanChat, cleanName } from './net.js';
 import { TID_MUSTER, ausweisPruefen, ausweisText, meinAusweis } from './ausweis.js';
 import { angebotSenden, gastAblehnen, nachfolgeSetzen, neuerTisch, sha256Hex, tischLink, tischOeffnen, tischSchliessen, tischUebergeben, tischWarten, vermittlungAn, zufallHex } from './vermittlung.js';
 import { neueKiste, reservePacken, stuecke, MAX_STUECKE } from './reserve.js';
 import { tr } from './i18n.js';
 import { SPRUECHE } from './sprache.js';
-import { $, button, el, partyVisible, setText, showScreen, state } from './ui-basis.js';
-import { HALTE_MS, alleDaMelden, alsGastZurueck, buildSeatPlan, einladungsLink, freudenSignal, halteUhrStarten, lobbyMeldung, platzHalten, stunServers, turnServers, turnUhrStarten } from './ui-besetzen.js';
+import { $, PARTIE_KEY, button, el, partyVisible, setText, showScreen, state, storeSet } from './ui-basis.js';
+import { HALTE_MS, alleDaMelden, alsGastZurueck, amTischVergessen, buildSeatPlan, einladungsLink, freudenSignal, halteUhrStarten, lobbyMeldung, platzHalten, stunServers, turnServers, turnUhrStarten } from './ui-besetzen.js';
 import { apply, partieSpeichern, refresh } from './ui-spiellauf.js';
 import { resetAni, stichAlsGesehen } from './ui-tisch.js';
 import { SPRUCH_ABSTAND, chatErlaubt, sprichAmTisch, spruchErlaubt, zeigeChat } from './ui-gespraech.js';
@@ -139,7 +139,10 @@ export async function tischAufmachen(alt = null) {
     state.tisch = null;
     state.tischFehler = e;
     // Gespeicherter Tisch: inzwischen von einem Nachfolger übernommen → als Gast dorthin; sonst neu.
-    if (alt && e.code === 'abgeloest') return alsGastZurueck({ id: alt.id, schluessel: alt.schluessel }, meinName());
+    if (alt && e.code === 'abgeloest') {
+      storeSet(PARTIE_KEY, null); // die Partie läuft beim Nachfolger weiter, nicht mehr hier
+      return alsGastZurueck({ id: alt.id, schluessel: alt.schluessel }, meinName());
+    }
     if (alt && e.art === 'beantwortet') return tischAufmachen();
   }
   einladungZeigen();
@@ -191,13 +194,16 @@ export function gastgeberBeenden() {
   state.handEinladung = null;
   warteschlange.length = 0;
   const meiner = ich();
+  const vorher = state.sitz.slice();
+  const meinName_ = meinName();
   state.leute.clear();
   if (meiner) state.leute.set(meiner.tid, { ...meiner, vid: null, da: true, rolle: 'platz' });
-  const m = Math.max(0, state.sitz.indexOf(state.meinTid));
+  const m = Math.max(0, vorher.indexOf(state.meinTid));
   state.sitz = [null, null, null, null];
   if (meiner) state.sitz[m] = meiner.tid;
-  // Plätze von Menschen wieder mit Bot-Namen
-  for (let i = 0; i < 4; i++) if (state.sitz[i] === null && state.hostTypes[i] !== 'bot') state.names[i] = botName(i);
+  // Plätze, auf denen andere Menschen saßen (auch mit Bot-Ersatz), wieder mit Bot-Namen
+  if (meinName_) state.names[m] = meinName_;
+  for (let i = 0; i < 4; i++) if (i !== m && vorher[i] && vorher[i] !== state.meinTid) state.names[i] = botName(i);
   sitzeAbleiten();
 }
 
@@ -216,14 +222,22 @@ async function tischLauschen(tisch) {
       }
     } catch (e) {
       if (e.art === 'abbruch' || ab.signal.aborted || state.tisch !== tisch) return;
-      if (e.code === 'abgeloest') return abgeloest(tisch);
+      // Abgelöst, oder das Geheimnis gilt nicht mehr (der Tisch gehört einem anderen): als Gast zurück.
+      if (e.code === 'abgeloest' || e.code === 'geheim') return abgeloest(tisch);
       if (e.art === 'abgelaufen') {
         // Verfallen (etwa nach langem Schlaf des Geräts): mit demselben Geheimnis wieder öffnen.
         try {
-          await tischOeffnen(tisch, tischInfo());
+          const r = await tischOeffnen(tisch, tischInfo());
+          if (state.tisch !== tisch) return;
+          if (r.epoche !== tisch.epoche) {
+            // Neu angelegt: Der Dienst kennt die Nachfolger nicht mehr, also neu hinterlegen.
+            tisch.epoche = r.epoche;
+            tisch.nachfolger = null;
+            aenderung();
+          }
           continue;
         } catch (e2) {
-          if (e2.code === 'abgeloest') return abgeloest(tisch);
+          if (e2.code === 'abgeloest' || e2.code === 'geheim') return abgeloest(tisch);
         }
       }
       fehl++;
@@ -273,6 +287,9 @@ function hostIceSetzen() {
 
 async function angebotErzeugen({ tisch, gast, anfrage }) {
   if (state.tisch !== tisch || !state.host) return;
+  if (!anfrage) return gastAblehnen(tisch, gast, true); // ohne den Schlüssel aus dem Link: nicht von uns
+  // Klopft derselbe Gast neu an (etwa nach einem Neuladen), gilt nur noch das neue Angebot.
+  for (const [v, n] of state.neuVids) if (n.gast === gast) angebotVerfallen(v);
   const tid = typeof anfrage?.tid === 'string' && TID_MUSTER.test(anfrage.tid) ? anfrage.tid : null;
   if (!(tid && state.leute.has(tid)) && state.leute.size >= MAX_LEUTE) return gastAblehnen(tisch, gast);
   if (tid && tid === state.meinTid) return gastAblehnen(tisch, gast); // der eigene Link im eigenen Browser
@@ -306,7 +323,7 @@ function angebotVerfallen(vid) {
 }
 
 async function antwortVon(gast, code) {
-  const vid = [...state.neuVids].find(([, n]) => n.gast === gast)?.[0];
+  const vid = [...state.neuVids].filter(([, n]) => n.gast === gast).pop()?.[0]; // das neueste Angebot
   if (!vid || typeof code !== 'string' || !state.host) return;
   try {
     const r = await state.host.acceptAnswer(code, vid);
@@ -415,7 +432,7 @@ export function onHostStatus(vid, status) {
 
 async function halloPruefen(vid, msg) {
   const n = state.neuVids.get(vid);
-  if (!n || n.pruefe || !state.host) return;
+  if (!n || n.pruefe || !state.host?.fp) return; // ohne eigenen Fingerabdruck keinen Ausweis annehmen
   n.pruefe = true;
   const tid = await ausweisPruefen(msg.pub, ausweisText(n.tischId, state.host.fp), msg.sig);
   if (!state.host?.isOpen(vid) || state.neuVids.get(vid) !== n) return;
@@ -452,6 +469,12 @@ function ankommen(vid, tid, pub, name) {
   p.da = true;
   p.pub = pub;
   state.vidTid.set(vid, tid);
+  // Ein Nachfolger, der neu geladen hat, kennt sein Zeichen nicht mehr: erneut schicken, samt Stand.
+  const rang = (state.tisch?.nachfolger ?? []).findIndex((x) => x.tid === tid);
+  if (rang >= 0) {
+    state.host.send(vid, { type: 'nachfolge', token: state.tisch.nachfolger[rang].token, rang });
+    reserveBald(true);
+  }
   if (p.rolle === 'platz') platzZurueck(state.sitz.indexOf(tid));
   freudenSignal();
   if (neu) {
@@ -937,7 +960,6 @@ function zeileBot(i, was) {
 const RESERVE_MS = 700; // Stand höchstens so oft schicken
 let reserveUhr = null;
 let reserveNr = 0;
-let nachfolgeLaeuft = false;
 
 function nachfolgerWaehlen() {
   const offen = (p) => p && p.tid !== state.meinTid && p.da && p.vid && state.host?.isOpen(p.vid);
@@ -953,12 +975,13 @@ function nachfolgerWaehlen() {
 
 async function nachfolgeAbgleichen() {
   const t = state.tisch;
-  if (!t?.offen || !state.host || nachfolgeLaeuft) return;
+  if (!t?.offen || !state.host || t.nachfolgeLaeuft || t.nachfolgeUhr) return;
   t.kiste ??= neueKiste();
   const wahl = nachfolgerWaehlen();
   const alt = t.nachfolger ?? [];
-  if (alt.length === wahl.length && alt.every((x, i) => x.tid === wahl[i])) return;
-  nachfolgeLaeuft = true;
+  if (t.nachfolger && alt.length === wahl.length && alt.every((x, i) => x.tid === wahl[i])) return;
+  t.nachfolgeLaeuft = true;
+  let ok = false;
   try {
     const zeichen = new Map(alt.map((x) => [x.tid, x.token]));
     const liste = wahl.map((tid) => ({ tid, token: zeichen.get(tid) ?? zufallHex() }));
@@ -968,13 +991,26 @@ async function nachfolgeAbgleichen() {
     for (const x of alt) if (!wahl.includes(x.tid)) senden(x.tid, { type: 'nachfolge', token: null });
     liste.forEach((x, rang) => senden(x.tid, { type: 'nachfolge', token: x.token, rang }));
     reserveBald(true);
-  } catch { /* beim nächsten Anlass wieder */ } finally {
-    nachfolgeLaeuft = false;
+    ok = true;
+    t.nachfolgeFehl = 0;
+  } catch { /* gleich mit Pause noch einmal */ } finally {
+    t.nachfolgeLaeuft = false;
   }
-  if (state.tisch === t) {
-    const jetzt = nachfolgerWaehlen();
-    if (jetzt.join() !== (t.nachfolger ?? []).map((x) => x.tid).join()) nachfolgeAbgleichen();
+  if (state.tisch !== t) {
+    nachfolgeAbgleichen(); // inzwischen ein neuer Tisch (neuer Link): dort abgleichen
+    return;
   }
+  if (!ok) {
+    // Dienst nicht erreichbar oder Grenze: mit wachsender Pause wiederholen, nicht sofort.
+    t.nachfolgeFehl = (t.nachfolgeFehl ?? 0) + 1;
+    t.nachfolgeUhr = setTimeout(() => {
+      t.nachfolgeUhr = null;
+      nachfolgeAbgleichen();
+    }, Math.min(60000, 2000 * 2 ** (t.nachfolgeFehl - 1)));
+    return;
+  }
+  const jetzt = nachfolgerWaehlen();
+  if (jetzt.join() !== t.nachfolger.map((x) => x.tid).join()) nachfolgeAbgleichen();
 }
 
 function senden(tid, msg) {
@@ -1052,9 +1088,18 @@ export async function gastgeberWerden(stand, tisch) {
   state.tischbuch = null;
   state.beitritt = null;
   state.mode = 'host';
+  state.seatTypes = state.hostTypes; // Bots und Fristen richten sich nach den Plätzen am Tisch
+  amTischVergessen(); // Gast-Sitzung dieses Tabs: nach einem Neuladen nicht am eigenen Tisch anklopfen
+  state.gastTisch = null;
+  state.gastAngebot = null;
+  state.gastAusLink = false;
   state.meinTid = (await meinAusweis()).tid;
-  state.rules = game?.rules ?? stand.rules;
-  state.names = (game?.names ?? stand.names).slice(0, 4);
+  let rules = game?.rules ?? stand.rules;
+  try {
+    if (!game && validateRules(rules).length) rules = structuredClone(DEFAULT_RULES);
+  } catch { rules = structuredClone(DEFAULT_RULES); }
+  state.rules = rules;
+  state.names = game ? game.names.slice(0, 4) : [0, 1, 2, 3].map((i) => cleanName(stand.names[i]) || BOT_NAMEN[i]);
   state.leute.clear();
   state.substituted.clear();
   state.gehalten = {};
@@ -1071,10 +1116,12 @@ export async function gastgeberWerden(stand, tisch) {
   if (game) {
     // Auf dem Platz des alten Gastgebers spielt gleich ein Bot; die anderen kommen über den Link zurück
     // und bekommen bis dahin ihre Frist wie nach einem Abriss (ohne eigene Verlaufszeile).
+    const ersetzt = new Set(Array.isArray(stand.substituted) ? stand.substituted : []);
     for (let i = 0; i < 4; i++) {
       const p = personAufPlatz(i);
       if (!p || p.tid === state.meinTid) continue;
-      if (p.tid === stand.altTid || game.phase === 'fertig') state.substituted.add(i);
+      // Schon beim alten Gastgeber vertreten: gleich weiter mit Bot, ohne neue Frist.
+      if (p.tid === stand.altTid || game.phase === 'fertig' || ersetzt.has(i)) state.substituted.add(i);
       else state.gehalten[i] = Date.now() + HALTE_MS;
     }
     sitzeAbleiten();

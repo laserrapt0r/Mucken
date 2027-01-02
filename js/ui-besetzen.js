@@ -3,7 +3,7 @@
 import { DEFAULT_RULES, Game, checkView } from './engine.js';
 import { Guest, LINK_KEY, STUN_MUSTER, cleanChat, cleanName, codeFromInput, fromCode, nachsicht, reinerText, turnEintrag, ueberEigenesRelais, PROTOKOLL } from './net.js';
 import { TID_MUSTER, ausweisText, meinAusweis, unterschreiben } from './ausweis.js';
-import { TISCH_KEY, angebotAbholen, antwortSenden, klopfen, tischAusText, tischUebernehmen, tischVorschau, zufallHex } from './vermittlung.js';
+import { TISCH_KEY, angebotAbholen, antwortSenden, klopfen, tischAusText, tischSchliessen, tischUebernehmen, tischVorschau, zufallHex } from './vermittlung.js';
 import { ReserveSammler, reserveLesen } from './reserve.js';
 import { tr } from './i18n.js';
 import { Klang } from './klang.js';
@@ -569,7 +569,20 @@ async function beitreten(name) {
   if (!state.beitritt) gastVorbereiten();
   state.mode = 'guest';
   state.beitritt = lauf;
+  state.weggeschickt = false; // neuer, bewusster Versuch
   const aktiv = () => state.beitritt === lauf && state.gastTisch === tisch && state.mode === 'guest';
+  try {
+    await beitretenLauf(tisch, name, lauf, aktiv);
+  } finally {
+    // Abgebrochen, weil sich Link oder Modus geändert haben: den Versuch freigeben.
+    if (state.beitritt === lauf && !aktiv()) {
+      state.beitritt = null;
+      beitretenAnzeigen();
+    }
+  }
+}
+
+async function beitretenLauf(tisch, name, lauf, aktiv) {
   beitretenAnzeigen();
   wachHalten();
   const von = hostVon();
@@ -666,12 +679,20 @@ async function uebernahmeVersuchen(tisch, epoche, aktiv) {
   const bis = Date.now() + 4 * 60000;
   while (aktiv() && Date.now() < bis) {
     const geheim = zufallHex();
+    const reserveText = state.reserve?.fertig ?? null; // vor dem Warten sichern: Verlassen leert es
     let r;
     try {
       r = await tischUebernehmen(tisch.id, n.token, geheim, epoche);
     } catch (e) {
       if (e.code === 'frueh') {
         await pause(Math.min(20000, Math.max(2000, Number(e.daten?.warte) || 5000)));
+        // Ist der Gastgeber inzwischen wieder da (oder hat ein anderer übernommen), normal anklopfen.
+        try {
+          const v = await tischVorschau(tisch.id, tisch.schluessel);
+          if (!v.verwaist || v.epoche !== epoche) return false;
+        } catch {
+          return false;
+        }
         continue;
       }
       if (['epoche', 'token'].includes(e.code) || e.art === 'abgelaufen') {
@@ -683,9 +704,14 @@ async function uebernahmeVersuchen(tisch, epoche, aktiv) {
     }
     state.nachfolgeGast = null;
     const neu = { ...tisch, geheim, epoche: r.epoche, ice: r.ice };
+    if (!aktiv()) {
+      // Inzwischen bewusst gegangen: den übernommenen Tisch nicht verwaist stehen lassen.
+      tischSchliessen(neu);
+      return true;
+    }
     let stand = null;
     try {
-      stand = await reserveLesen(state.reserve.fertig, r.kiste);
+      stand = await reserveLesen(reserveText, r.kiste);
     } catch { /* unlesbar: dann ohne Partie weiter (siehe unten) */ }
     state.reserve = null;
     const not = await notStand();
@@ -711,13 +737,15 @@ async function notStand() {
 // Der bisherige Gastgeber wurde abgelöst: über denselben Link als Gast zurück an den Tisch.
 export async function alsGastZurueck(tisch, name) {
   leaveGame(false);
+  state.mode = 'local'; // bis das Anklopfen beginnt: kein Gastgeber mehr
   state.nachfolgeGast = null;
   state.reserve = null;
   $('gast-name').value = cleanName(name);
   showScreen('beitreten');
   await einladungUebernehmen(`#${TISCH_KEY}=${tisch.id}.${tisch.schluessel}`, { ausLink: true });
+  if (!state.gastAngebot?.dienst) return; // Fehler steht schon da (etwa Tisch aufgelöst)
   setText('guest-status', tr('Ein anderer führt jetzt den Tisch. Du kommst als Gast zurück auf deinen Platz …', 'Someone else runs the table now. You’re coming back as a guest to your seat …'));
-  if (state.gastAngebot?.dienst) beitreten(cleanName(name) || tr('Gast', 'Guest'));
+  beitreten(cleanName(name) || tr('Gast', 'Guest'));
 }
 
 // Beitreten endgültig gescheitert (Tisch aufgelöst, voll, andere Version).
@@ -785,6 +813,15 @@ function gastUhrStarten(frist, von, manuell) {
     // Mit Dienst: hängt die Verbindung, von vorn anklopfen.
     wiederAnklopfen(tr(`Die Verbindung zu ${von} kommt nicht zustande. Neuer Versuch …`, `The connection to ${von} isn’t coming through. Trying again …`));
   }, 1000);
+}
+
+// Tisch des Gastes zu: auch noch gepufferte Ansichten verwerfen, sonst zeichnen sie ihn wieder.
+function gastAnsichtWeg() {
+  clearTimeout(state.guestTimer);
+  state.guestTimer = null;
+  state.guestQueue = [];
+  state.guestView = null;
+  state.tableShown = false;
 }
 
 // Mit Tisch-Link von selbst erneut anklopfen (nach Abbruch, Hänger oder Gastgeberwechsel).
@@ -872,9 +909,8 @@ export function onGuestStatus(status) {
   if (state.weggeschickt) return;
   if (state.gastTisch) {
     // Mit Tisch-Link: von selbst wieder anklopfen; der Gastgeber erkennt das Gerät am Ausweis.
-    if (warVerbunden && state.guestView) {
-      state.guestView = null;
-      state.tableShown = false;
+    if (warVerbunden && (state.guestView || state.guestQueue?.length)) {
+      gastAnsichtWeg();
       showScreen('beitreten');
     }
     const ursache = !warVerbunden && state.guest?.angebotNurMdns && !stunServers('stun-gast').length ? ` ${mdnsUrsache(true)}` : '';
@@ -922,6 +958,7 @@ export function einladungAusSitzung() {
 // Erste Nachricht nach dem Verbinden: Ausweis (Unterschrift nur für diesen Gastgeber und Tisch).
 async function hallo() {
   const g = state.guest;
+  if (!g?.hostFp) return; // ohne Fingerabdruck wäre die Unterschrift an keinen Gastgeber gebunden
   try {
     const a = await meinAusweis();
     const sig = await unterschreiben(ausweisText(state.gastTisch?.id ?? '', g?.hostFp));
@@ -1009,8 +1046,7 @@ function weggeschickt(grund) {
   state.beitritt = null;
   state.guest?.close();
   state.guest = null;
-  state.guestView = null;
-  state.tableShown = false;
+  gastAnsichtWeg();
   state.mode = 'local';
   state.tischbuch = null;
   sitzungMerken(null);
@@ -1054,18 +1090,16 @@ export function onGuestMessage(msg) {
     gastStandZeigen();
     leuteAnzeigen();
     // Vom Platz in den Wartebereich zurück (kommt praktisch nicht vor): Tisch verlassen, warten.
-    if (tb.du.r === 'w' && state.tableShown) {
-      state.guestView = null;
-      state.tableShown = false;
+    if (tb.du.r === 'w' && (state.tableShown || state.guestQueue?.length)) {
+      gastAnsichtWeg();
       showScreen('beitreten');
       gastStandZeigen();
     }
   } else if (msg.type === 'wechsel') {
     // Der Gastgeber steht auf und übergibt: gleich wieder anklopfen (dann beim Nachfolger oder als dieser).
     if (state.gastTisch && !state.weggeschickt) {
-      if (state.guestView) {
-        state.guestView = null;
-        state.tableShown = false;
+      if (state.guestView || state.guestQueue?.length) {
+        gastAnsichtWeg();
         showScreen('beitreten');
       }
       wiederVersuche = 0;

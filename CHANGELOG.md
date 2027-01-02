@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.1 – 02.01.2027
+
+Fehlerprüfung des Gastgeberwechsels und des Tisch-Links:
+
+- Nach einem Gastgeberwechsel spielen die Bots wieder auf den richtigen Plätzen; vorher konnte die Partie am Platz des alten Gastgebers hängen bleiben.
+- Wer schon beim alten Gastgeber von einem Bot vertreten wurde, wird nach dem Wechsel gleich weiter vertreten, statt die Runde drei Minuten aufzuhalten.
+- Ein Nachfolger, der die Seite neu lädt, bleibt Nachfolger. Nach dem Wiederöffnen eines verfallenen Tisches werden die Nachfolger neu hinterlegt.
+- Wer den Tisch übernommen hat, klopft nach einem Neuladen nicht mehr als Gast am eigenen Tisch an.
+- Ist der Vermittlungsdienst kurz nicht erreichbar, versucht der Gastgeber das Hinterlegen der Nachfolger mit Pausen erneut, statt den Dienst mit Anfragen zu fluten.
+- Lädt ein Gast beim Anklopfen neu, klappt die Verbindung gleich beim ersten Angebot.
+- Kleinere Fehler beim Wiederanklopfen, Weggeschickt-Werden und Verlassen behoben (etwa ein Tisch, der nach dem Verlassen noch einmal gezeichnet wurde).
+- Vermittlungsdienst: Das Warten des Gastgebers zählt nicht mehr gegen die Grenze je Anschluss. So kann niemand im selben Netz den Tisch künstlich verwaisen lassen und übernehmen. Fremde ohne den Link-Schlüssel belegen keine Plätze und kein TURN-Kontingent mehr, ein einzelner Anschluss kann einen Tisch nicht mehr zusperren.
+
 ## 0.7.0 – 02.01.2027
 
 - **Gastgeberwechsel:** Fällt der Gastgeber aus oder steht er mitten in der Partie auf, führt ein Mitspieler (sonst ein Zuschauer) den Tisch weiter. Alle verbinden sich von selbst über denselben Link neu, die Partie läuft mit Stand und Karten weiter, auf dem Platz des bisherigen Gastgebers spielt ein Bot. Kommt er zurück, sitzt er als Gast wieder auf seinem Platz.

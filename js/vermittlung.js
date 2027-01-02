@@ -151,8 +151,9 @@ export async function angebotSenden(tisch, gast, code) {
   await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, angebot: await verschluesseln(tisch.schluessel, code) });
 }
 
-export async function gastAblehnen(tisch, gast) {
-  try { await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, abgelehnt: true }); } catch { /* verfällt ohnehin */ }
+// weg: unlesbares Klopfen (ohne Schlüssel aus dem Link), der Dienst entfernt es gleich.
+export async function gastAblehnen(tisch, gast, weg = false) {
+  try { await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, abgelehnt: true, ...(weg ? { weg: true } : {}) }); } catch { /* verfällt ohnehin */ }
 }
 
 // Nachfolger hinterlegen (nur Hashes der Token) samt der Kiste zum Reserve-Stand.
