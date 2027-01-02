@@ -94,7 +94,7 @@ export function ansageFuerBildschirmleser(view) {
 // Nur am Tisch, nicht in Eingabefeldern, nicht mit Strg/Alt/Meta und nicht bei offenem Dialog.
 export function tastenkuerzel(e) {
   if (state.screen !== 'tisch' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
-  if (e.target.closest?.('input, textarea, select, [contenteditable]') || $('name-dialog').open || !$('cover').hidden || !$('qr-ansicht').hidden) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]') || !$('cover').hidden || !$('qr-ansicht').hidden) return;
   const klick = (knopf) => {
     if (!knopf || knopf.disabled || knopf.closest('[hidden]')) return false;
     knopf.click();

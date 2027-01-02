@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
@@ -33,6 +33,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const NETZ_FRIST_MS = 4000;
+// Netzantwort, oder nach der Frist ein Fehler – aber nur, wenn ein gespeicherter Stand bereitliegt.
+function mitFrist(netz, req) {
+  return new Promise((resolve, reject) => {
+    let fertig = false;
+    const uhr = setTimeout(() => {
+      caches.match(req, { ignoreSearch: true }).then((hit) => {
+        if (hit && !fertig) { fertig = true; reject(new Error('frist')); }
+      });
+    }, NETZ_FRIST_MS);
+    netz.then((r) => { clearTimeout(uhr); if (!fertig) { fertig = true; resolve(r); } },
+      (e) => { clearTimeout(uhr); if (!fertig) { fertig = true; reject(e); } });
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   // Nur eigene GET-Anfragen; alles andere (es gibt nichts anderes) geht unverändert durch.
@@ -40,14 +55,19 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     // no-cache: beim Server nachfragen (ETag), damit nach einer Veröffentlichung kein Mischstand
     // aus HTTP-Zwischenspeicher und neuer Fassung entsteht.
-    fetch(req, { cache: 'no-cache' })
+    // Höchstens 4 Sekunden aufs Netz warten: Mit einem Balken Mobilfunk bliebe die Seite sonst lange weiß.
+    // Dann aus dem Zwischenspeicher; die Netzantwort wird trotzdem noch abgelegt, wenn sie kommt.
+    mitFrist(fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok && res.type === 'basic') {
           const kopie = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, kopie)).catch(() => {});
+          // Ohne Anfrageteil ablegen: Sonst wüchse der Speicher mit jedem Link, der „?…“ anhängt.
+          const u = new URL(req.url);
+          u.search = '';
+          caches.open(CACHE).then((c) => c.put(u.href, kopie)).catch(() => {});
         }
         return res;
-      })
+      }), req)
       .catch(() => caches.match(req, { ignoreSearch: true })
         .then((hit) => hit ?? (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))),
   );

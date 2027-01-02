@@ -173,7 +173,7 @@ export function validateRules(rules) {
   if (typeof rules.haenger !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
   const geld = rules.geld;
   if (!geld || !GELD_ARTEN.includes(geld.art) || !Number.isInteger(geld.cent) || geld.cent < 1 || geld.cent > MAX_CENT) {
-    errors.push(`Geld: Betrag zwischen 1 und ${MAX_CENT} Cent.`);
+    errors.push(tr(`Geld: Betrag zwischen 1 und ${MAX_CENT} Cent.`, `Money: amount between 1 and ${MAX_CENT} cents.`));
   } else if (geld.art === 'haenger' && !rules.haenger) {
     errors.push(tr('Geld pro Hänger geht nur, wenn mit Hänger gespielt wird.', 'Money per Hänger only works when playing with Hänger.'));
   }
@@ -337,6 +337,8 @@ export class Game {
   announce(seat, game = null, level = 0) {
     if (this.phase !== 'ansage') throw new Error(tr('Gerade ist keine Ansagerunde.', 'There is no bidding right now.'));
     if (seat !== this.turnSeat) throw new Error(tr('Nicht am Zug.', 'Not your turn.'));
+    if (![0, 1, 2].includes(level)) throw new Error(tr('Ungültige Stufe.', 'Invalid level.'));
+    if (game === null) level = 0; // „weiter“ hat keine Stufe (sonst landete Beliebiges im Verlauf)
     if (game !== null) {
       const r = this.rules;
       if (!GAMES.includes(game) || !r.games[game].enabled) throw new Error(tr('Spiel nicht aktiv.', 'Game not switched on.'));
@@ -677,6 +679,22 @@ export class Game {
     const ids = karten.map(cardId);
     if (ids.length !== 24 || new Set(ids).size !== 24 || !karten.every((c) => SUITS.includes(c?.s) && RANKS.includes(c?.r))) {
       throw new Error(tr('Spielstand: Karten passen nicht.', 'Saved game: cards do not add up.'));
+    }
+    // Innerer Zusammenhang: Sitze, Fragerunde, Augen aus den Stichen, vorgeworfene Karte des Spielers am Zug.
+    const sitzOk = (x) => Number.isInteger(x) && x >= 0 && x < 4;
+    const f = g.kontra?.frage;
+    if (!g.kontra || !Number.isInteger(g.kontra.stufe) || g.kontra.stufe < 0 || g.kontra.stufe > 4
+      || (f && (!Array.isArray(f.queue) || !f.queue.length || !f.queue.every(sitzOk)))) {
+      throw new Error(tr('Spielstand: Kontra passt nicht.', 'Saved game: Kontra does not fit.'));
+    }
+    if (!Array.isArray(g.stiche) || !g.stiche.every((t) => sitzOk(t?.winner))) throw new Error(tr('Spielstand: Stiche passen nicht.', 'Saved game: tricks do not fit.'));
+    const augen = [0, 0];
+    for (const t of g.stiche) augen[teamOf(t.winner)] += cardPoints(t.plays.map((p) => p.card));
+    if (g.phase !== 'fertig' && (augen[0] !== g.points?.[0] || augen[1] !== g.points?.[1])) {
+      throw new Error(tr('Spielstand: Augen passen nicht.', 'Saved game: points do not add up.'));
+    }
+    if (g.turnSeat !== null && g.turnSeat !== undefined && (!sitzOk(g.turnSeat) || (g.phase === 'spiel' && !f && g.vor?.[g.turnSeat]))) {
+      throw new Error(tr('Spielstand: Zug passt nicht.', 'Saved game: turn does not fit.'));
     }
     for (const seat of [0, 1, 2, 3]) checkView(JSON.parse(JSON.stringify(g.view(seat))));
     return g;

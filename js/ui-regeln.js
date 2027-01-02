@@ -5,6 +5,14 @@ import { tr } from './i18n.js';
 import { $, KONTRA_BIS_TEXT, STORE_KEY, el, euro, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode } from './ui-besetzen.js';
 
+// Ohne Geld zählt der Betrag nicht: ein leeres oder ungültiges (gesperrtes) Feld macht die Regeln nicht ungültig.
+function geldLesen() {
+  const art = $('geld-art').value;
+  const cent = Number($('geld-cent').value);
+  const ok = Number.isInteger(cent) && cent >= 1 && cent <= 10000;
+  return { art, cent: art === 'aus' && !ok ? DEFAULT_RULES.geld.cent : cent };
+}
+
 // ---------- Hausregeln ----------
 
 export const VORLAGEN = {
@@ -86,7 +94,7 @@ export function readRulesForm() {
     erhoehen: $('erhoehen').value,
     bobbl: Number($('bobbl').value),
     haenger: $('haenger-on').checked,
-    geld: { art: $('geld-art').value, cent: Number($('geld-cent').value) },
+    geld: geldLesen(),
     allPass: $('allpass').value,
     pflicht: {
       spiel: $('pflicht').value,

@@ -154,7 +154,7 @@ function deckelGastgeber(i, box, deckel) {
   } else if (!p) box.append(el('span', 'deckel-status ok', tr('Bot spielt', 'bot plays')));
   const text = selbst ? tr('Umsetzen …', 'Move …') : p ? tr('Ändern …', 'Change …') : tr('Jemand setzen …', 'Seat someone …');
   const b = button('kreide-knopf einladen-knopf', text, () => (p ? menuPerson(p.tid) : menuPlatz(i)));
-  b.setAttribute('aria-label', p ? tr(`${p.name}: umsetzen, zuschauen lassen oder wegschicken`, `${p.name}: move, let watch or send away`) : tr(`Platz ${i + 1}: jemanden aus dem Wartebereich setzen`, `Seat ${i + 1}: seat someone from the waiting area`));
+  b.setAttribute('aria-label', p ? tr(`${p.name}: umsetzen, zuschauen lassen, wegschicken oder sperren`, `${p.name}: move, let watch, send away or block`) : tr(`Platz ${i + 1}: jemanden aus dem Wartebereich setzen`, `Seat ${i + 1}: seat someone from the waiting area`));
   box.append(b);
 }
 
@@ -614,6 +614,7 @@ async function beitretenLauf(tisch, name, lauf, aktiv) {
       ? tr(`${von} ist gerade nicht erreichbar. Ich versuche es weiter …`, `${von} can’t be reached right now. Still trying …`)
       : tr(`Klopfe bei ${von} an …`, `Knocking at ${von}’s table …`));
     let code = null;
+    let ice = k.ice;
     for (let runde = 0; aktiv() && runde < 4 && code === null; runde++) {
       let r;
       try {
@@ -625,12 +626,21 @@ async function beitretenLauf(tisch, name, lauf, aktiv) {
         continue;
       }
       if (!aktiv()) return;
-      if (r.abgelehnt && r.gesperrt) {
+      if (r.abgelehnt && r.grund === 'gesperrt') {
         sitzungMerken(null); // nach einem Neuladen nicht wieder von selbst anklopfen
+        state.nachfolgeGast = null;
+        state.reserve = null;
         return beitrittEnde(tr(`${von} hat dich von diesem Tisch ausgeschlossen.`, `${von} has blocked you from this table.`));
       }
+      if (r.abgelehnt && r.grund === 'selbst') {
+        sitzungMerken(null);
+        return beitrittEnde(tr('Das ist dein eigener Tisch – der Link ist für die anderen.', 'This is your own table – the link is for the others.'));
+      }
       if (r.abgelehnt) return beitrittEnde(tr(`${von} kann gerade niemanden mehr aufnehmen (Tisch voll).`, `${von} can’t take anyone else right now (table full).`));
-      if (r.code) code = r.code;
+      if (r.code) {
+        code = r.code;
+        if (r.ice?.length) ice = r.ice;
+      }
       else if (r.verwaist) {
         if (await uebernahmeVersuchen(tisch, k.epoche, aktiv)) return;
         if (!aktiv()) return;
@@ -644,7 +654,7 @@ async function beitretenLauf(tisch, name, lauf, aktiv) {
     const guest = neuerGast();
     let antwort;
     try {
-      antwort = await guest.answer(code, name, k.ice);
+      antwort = await guest.answer(code, name, ice);
     } catch (e) {
       if (state.guest === guest) { guest.close(); state.guest = null; }
       if (!aktiv()) return;
@@ -681,8 +691,9 @@ async function uebernahmeVersuchen(tisch, epoche, aktiv) {
   // Der Dienst sagt „zu früh“, solange der alte Gastgeber noch als wartend gilt oder ein Nachfolger mit
   // höherem Rang noch dran ist; dann geduldig weiter versuchen (höchstens ein paar Minuten).
   const bis = Date.now() + 4 * 60000;
+  // Ein Geheimnis für alle Versuche: Ging eine Antwort verloren, liefert der Dienst dieselbe noch einmal.
+  const geheim = zufallHex();
   while (aktiv() && Date.now() < bis) {
-    const geheim = zufallHex();
     const reserveText = state.reserve?.fertig ?? null; // vor dem Warten sichern: Verlassen leert es
     let r;
     try {
@@ -701,6 +712,7 @@ async function uebernahmeVersuchen(tisch, epoche, aktiv) {
       }
       if (['epoche', 'token'].includes(e.code) || e.art === 'abgelaufen') {
         state.nachfolgeGast = null; // jemand anderes war schneller oder der Tisch ist zu
+        state.reserve = null; // gehört zum alten Gastgeber und seinem Schlüssel
         return false;
       }
       await pause(3000);
@@ -719,6 +731,11 @@ async function uebernahmeVersuchen(tisch, epoche, aktiv) {
     } catch { /* unlesbar: dann ohne Partie weiter (siehe unten) */ }
     state.reserve = null;
     const not = await notStand();
+    if (!aktiv()) {
+      tischSchliessen(neu);
+      return true;
+    }
+    nachsicht(!stand?.game); // als Gastgeber Abbrüche wieder schnell bemerken
     try {
       await gastgeberWerden(stand ?? not, neu);
     } catch {
@@ -1050,6 +1067,8 @@ function weggeschickt(grund) {
   const von = hostVon();
   state.weggeschickt = true;
   state.beitritt = null;
+  state.nachfolgeGast = null;
+  state.reserve = null;
   state.guest?.close();
   state.guest = null;
   gastAnsichtWeg();
@@ -1060,6 +1079,7 @@ function weggeschickt(grund) {
   setText('guest-status', '');
   setText('guest-uhr', '');
   setText('guest-error', grund === 'voll' ? tr('Der Tisch ist voll.', 'The table is full.')
+    : grund === 'doppelt' ? tr('Dieser Tisch ist in einem anderen Tab oder Fenster geöffnet. Dort geht es weiter.', 'This table is open in another tab or window. Carry on there.')
     : grund === 'gesperrt' ? tr(`${von} hat dich von diesem Tisch ausgeschlossen.`, `${von} has blocked you from this table.`)
     : grund === 'selbst' ? tr('Das ist dein eigener Tisch – der Link ist für die anderen.', 'This is your own table – the link is for the others.')
       : grund === 'ausweis' ? tr('Dein Gerät konnte sich nicht ausweisen. Bitte die Seite neu laden und den Link noch einmal öffnen.', 'Your device could not identify itself. Please reload the page and open the link again.')
@@ -1114,6 +1134,7 @@ export function onGuestMessage(msg) {
     }
   } else if (msg.type === 'nachfolge') {
     // Dieses Gerät soll bei einem Ausfall den Tisch übernehmen (Rang 0–2) – oder nicht mehr.
+    state.reserve = null; // neues Zeichen (oder keins): ein alter Stand passt nicht mehr dazu
     if (msg.token === null) state.nachfolgeGast = null;
     else if (typeof msg.token === 'string' && /^[0-9a-f]{32}$/.test(msg.token) && [0, 1, 2].includes(msg.rang) && state.gastTisch) {
       state.nachfolgeGast = { tischId: state.gastTisch.id, token: msg.token, rang: msg.rang };

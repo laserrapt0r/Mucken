@@ -21,7 +21,8 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
   die Epoche) bleibt noch einen Tag als Grabstein, damit niemand anderes die Kennung aus einem verschickten Link übernehmen kann. Beim
   Verlassen des Tisches löscht der Gastgeber den Tisch selbst. Ein Anklopfen ohne Fortgang verfällt
   nach 2 Minuten.
-- Gespeichert sind vom Gastgeber nur **Hashes** (Geheimnis, Nachfolge-Zeichen), kein Klartext. Dazu kommt
+- Vom Gastgeber eines Tisches sind nur **Hashes** gespeichert (Geheimnis, Nachfolge-Zeichen), kein Klartext
+  (die ältere Einzel-Einladung unter `/v1/e` hält ihr Geheimnis dagegen im Klartext). Dazu kommt
   für den Gastgeberwechsel die „Kiste“: ein Schlüssel zu einem Spielstand, den der Dienst selbst nie bekommt
   (der läuft direkt zwischen den Geräten).
 - Auch den Namen des Gastgebers für die Vorschau und den Namen, mit dem ein Gast anklopft, bekommt er nur
@@ -37,9 +38,12 @@ ausgehenden Verkehrs. Eine Mucken-Partie braucht über TURN grob 1–5 MB. Ein e
 daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur an einem offenen Tisch aus:
 
 - **Gastgeber:** höchstens einmal je Stunde (zum Auffrischen) je Tisch.
-- **Gast:** beim Anklopfen, höchstens dreimal je Gast-Zeichen.
-- **Je Tisch:** höchstens 250 Zugangsdaten am Tag, 2000 Klopfer in der Stunde und davon 120 je
-  Anschluss. Wer an seiner eigenen TURN-Grenze ist, verbraucht beim Anklopfen nichts vom Kontingent des Tisches.
+- **Gast:** erst, wenn der Gastgeber ihm ein Angebot gemacht hat (beim Abholen), höchstens dreimal je
+  Gast-Zeichen. Wer nur anklopft – auch ein Gesperrter –, bekommt nichts.
+- **Je Tisch:** höchstens 250 Zugangsdaten am Tag. Anklopfen: 2000 neue Klopfer in der Stunde, davon 120 und
+  gleichzeitig 10 offene je Anschluss; wer schon einen laufenden Beitritt hat, klopft frei weiter. Eine Ablehnung
+  belegt ihren Platz nur noch 15 Sekunden. Wer den Link hat und viele Anschlüsse nutzt, kann einen Tisch trotzdem
+  eine Weile verstopfen – dann hilft „Neuer Link“.
 - **Pro IP-Adresse (IPv6: je /48):** höchstens 20 Abrufe je Stunde und 60 je Tag. Ein einzelner
   Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
@@ -103,13 +107,13 @@ verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
 |---|---|---|
 | `PUT /v1/t/:id` | `{ geheim, info?, turn? }` → `{ epoche, iceServers? }` | Gastgeber öffnet den Tisch, erneuert ihn oder holt TURN. Fremdes Geheimnis an einem lebenden Tisch: 409 `belegt` bzw. `abgeloest` |
 | `GET /v1/t/:id` | → `{ info, epoche, verwaist }` | Vorschau für den Gast |
-| `POST /v1/t/:id/klopfen` | `{ anfrage, gast? }` → `{ gast, epoche, verwaist, iceServers? }` | Gast klopft an (mit Name und Ausweis-Kennung in `anfrage`, verschlüsselt) |
+| `POST /v1/t/:id/klopfen` | `{ anfrage, gast? }` → `{ gast, epoche, verwaist }` | Gast klopft an (mit Name und Ausweis-Kennung in `anfrage`, verschlüsselt) |
 | `POST /v1/t/:id/warten` | `{ geheim }` → `{ ereignisse }` | Gastgeber wartet bis 20 s auf Klopfer und Antworten; zugleich sein Lebenszeichen |
-| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt, grund?, weg? }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll, oder `grund: 'gesperrt'`); `weg` entfernt ein unlesbares Klopfen sofort |
-| `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot } \| { abgelehnt } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot; 409 `ersetzt`, wenn er neu geklopft hat |
+| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt, grund?, weg? }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll, oder `grund: 'gesperrt'` bzw. `'selbst'`); `weg` entfernt ein unlesbares Klopfen sofort |
+| `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot, iceServers? } \| { abgelehnt, grund? } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot (mit TURN); 409 `ersetzt`, wenn er neu geklopft hat |
 | `POST /v1/t/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur einmal je Angebot |
 | `POST /v1/t/:id/nachfolge` | `{ geheim, liste, kiste? }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen und den Schlüssel („Kiste“) zum verschlüsselten Spielstand, den die Nachfolger vorab bekommen |
-| `POST /v1/t/:id/uebernehmen` | `{ token, geheimNeu, epoche }` → `{ epoche, kiste, iceServers? }` | Nachfolger übernimmt einen verwaisten Tisch, in der hinterlegten Reihenfolge gestaffelt; nur er bekommt die Kiste, und nur einmal |
+| `POST /v1/t/:id/uebernehmen` | `{ token, geheimNeu, epoche }` → `{ epoche, kiste, iceServers? }` | Nachfolger übernimmt einen verwaisten Tisch, in der hinterlegten Reihenfolge gestaffelt; nur er bekommt die Kiste. Ging die Antwort verloren, liefert dieselbe Anfrage (gleiches Zeichen, gleiches neues Geheimnis) 10 Minuten lang dieselbe Antwort |
 | `POST /v1/t/:id/uebergeben` | `{ geheim }` | Gastgeber geht absichtlich: der Tisch gilt sofort als verwaist, die Staffel der Nachfolger gilt weiter |
 | `DELETE /v1/t/:id` | `{ geheim }` | Gastgeber schließt den Tisch |
 
@@ -119,7 +123,9 @@ Einzel-Einladung unter `/v1/e/:id` bleibt für Seiten älterer Versionen erhalte
 
 Obergrenzen je IP-Adresse und Stunde: 120 Tische bzw. Einladungen, 600 Lese- bzw. Klopf-Anfragen, 2000
 Abhol-Anfragen, 20 TURN-Abrufe. Das Warten des Gastgebers am Tisch zählt nicht mit: Es ist sein
-Lebenszeichen, und wer im selben Netz die Grenze ausschöpft, soll den Tisch nicht verwaisen lassen können. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
+Lebenszeichen, und wer im selben Netz die Grenze ausschöpft, soll den Tisch nicht verwaisen lassen können.
+Warte-Anfragen ohne gültig geformtes Geheimnis weist der Worker sofort ab; solche mit falschem Geheimnis
+erreichen den Tisch und kosten dort eine Anfrage (ohne Grenze – ein bewusster Kompromiss). Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
 Geheimnis, sonst mit dem TURN-Token).
 
 ## Lokal testen

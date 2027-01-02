@@ -76,6 +76,32 @@ async function jsonLesen(request) {
   return obj;
 }
 
+class AnfrageFehler extends Error {}
+
+// Rumpf stückweise lesen und beim Überschreiten der Grenze abbrechen (auch ohne content-length).
+async function rumpfLesen(request) {
+  if (!request.body) return '';
+  const leser = request.body.getReader();
+  const teile = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await leser.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > MAX_RUMPF * 4) { // UTF-8: großzügig, die Zeichenzahl prüft jsonLesen
+      leser.cancel().catch(() => {});
+      return false;
+    }
+    teile.push(value);
+  }
+  const text = new TextDecoder().decode(teile.length === 1 ? teile[0] : new Uint8Array(await new Blob(teile).arrayBuffer()));
+  return text.length > MAX_RUMPF ? false : text;
+}
+
+function geheimAus(rumpf) {
+  try { return String(JSON.parse(rumpf || '{}')?.geheim ?? ''); } catch { throw new AnfrageFehler(); }
+}
+
 const nutzlastOk = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_NUTZLAST && NUTZLAST_MUSTER.test(s);
 
 // IPv6-Heimanschlüsse bekommen meist ein /56, Firmen ein /48: je /48 zählen, sonst hätte ein
@@ -107,10 +133,6 @@ async function zaehlen(env, name, grenze, fensterMs, pruefen = false) {
 const grenzeErreicht = async (env, request, art, pruefen) => zaehlen(env, await ipSchluessel(env, request, art), GRENZE[art], 3600000, pruefen);
 const turnAnschlussVoll = async (env, request, pruefen) => zaehlen(env, await ipSchluessel(env, request, 'turn-tag'), TURN_JE_ANSCHLUSS_TAG, 86400000, pruefen);
 const turnTagVoll = (env, pruefen) => zaehlen(env, 'turn-tag', Number(env.TURN_PRO_TAG) || TURN_PRO_TAG_VORGABE, 86400000, pruefen);
-// Bekäme diese Anfrage TURN? (ohne zu zählen). Für das Anklopfen, das jeder mit der Tischkennung
-// auslösen kann: Sonst verbräuchte ein Fremder das Tageskontingent des Tisches, obwohl er selbst
-// an seiner IP-Grenze längst nichts mehr bekäme.
-const turnMoeglich = async (env, request) => !!(env.TURN_KEY_ID && env.TURN_API_TOKEN) && !(await grenzeErreicht(env, request, 'turn', true)) && !(await turnAnschlussVoll(env, request, true)) && !(await turnTagVoll(env, true)) && !(await turnMonatVoll(env));
 
 // TURN-Verbrauch (ausgehende Bytes) seit Monatsanfang über die GraphQL-Analytics-API. Ohne
 // Statistik-Zugang oder bei einem Fehler gilt die Grenze als erreicht: lieber kein TURN als eine Rechnung.
@@ -127,7 +149,14 @@ async function turnBytesImMonat(env) {
   const jetzt = new Date();
   const monat = `${jetzt.getUTCFullYear()}-${String(jetzt.getUTCMonth() + 1).padStart(2, '0')}`;
   // Im Speicher des Isolats merken: caches.default wirkt auf workers.dev-Adressen nicht.
-  if (verbrauchMemo.monat === monat && Date.now() - verbrauchMemo.zeit < STATISTIK_CACHE_S * 1000) return verbrauchMemo.bytes;
+  const frist = verbrauchMemo.bytes === null ? 60 * 1000 : STATISTIK_CACHE_S * 1000; // Fehlschläge nur kurz
+  if (verbrauchMemo.monat === monat && Date.now() - verbrauchMemo.zeit < frist) return verbrauchMemo.bytes;
+  const bytes = await verbrauchAbfragen(env, monat, jetzt);
+  verbrauchMemo = { monat, zeit: Date.now(), bytes };
+  return bytes;
+}
+
+async function verbrauchAbfragen(env, monat, jetzt) {
   const query = `query($konto: String!, $ab: Time!, $bis: Time!) { viewer { accounts(filter: { accountTag: $konto }) {
     callsTurnUsageAdaptiveGroups(limit: 1, filter: { datetimeMinute_geq: $ab, datetimeMinute_lt: $bis }) { sum { egressBytes } } } } }`;
   try {
@@ -143,7 +172,6 @@ async function turnBytesImMonat(env) {
     if (!Array.isArray(gruppen)) return null;
     const bytes = Number(gruppen[0]?.sum?.egressBytes ?? 0);
     if (!Number.isFinite(bytes)) return null;
-    verbrauchMemo = { monat, zeit: Date.now(), bytes };
     return bytes;
   } catch {
     return null;
@@ -192,33 +220,39 @@ export default {
       // „verwaisen“ lassen und übernehmen. Ohne gültiges Geheimnis antwortet der Tisch sofort ab.
       const lebenszeichen = tisch && pfad === 'warten';
       if (!lebenszeichen && (await grenzeErreicht(env, request, art))) return antwort(429, { fehler: 'grenze' }, herkunft);
-      const rumpf = request.method === 'GET' ? null : await request.text();
-      if (rumpf !== null && rumpf.length > MAX_RUMPF) return antwort(413, { fehler: 'gross' }, herkunft);
+      const rumpf = request.method === 'GET' ? null : await rumpfLesen(request);
+      if (rumpf === false) return antwort(413, { fehler: 'gross' }, herkunft);
+      if (rumpf) {
+        try { JSON.parse(rumpf); } catch { return antwort(400, { fehler: 'anfrage' }, herkunft); }
+      }
+      // Lebenszeichen ohne gültig geformtes Geheimnis: sofort ab, ohne den Tisch zu wecken.
+      if (lebenszeichen && !GEHEIM_MUSTER.test(geheimAus(rumpf))) return antwort(403, { fehler: 'geheim' }, herkunft);
       const ns = tisch ? env.TISCH : env.EINLADUNG;
       const stub = ns.get(ns.idFromName(m[2]));
       const kopf = tisch ? { 'x-verwaist-s': String(env.VERWAIST_S ?? ''), 'x-staffel-s': String(env.STAFFEL_S ?? '') } : {};
-      if (tisch && pfad === 'klopfen') {
-        kopf['x-turn-ok'] = (await turnMoeglich(env, request)) ? '1' : '0';
-        kopf['x-quelle'] = await ipSchluessel(env, request, 'quelle');
-      }
+      if (tisch && pfad === 'klopfen') kopf['x-quelle'] = await ipSchluessel(env, request, 'quelle');
       const r = await stub.fetch(new Request(`https://intern/${pfad || (tisch ? 't' : 'e')}`, { method: request.method, body: rumpf, headers: kopf }));
       if (r.status === 204) return antwort(204, null, herkunft);
       const daten = await r.json();
-      // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen).
-      if (r.status === 200 && daten.turn) {
-        delete daten.turn;
-        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env)) && !(await turnMonatVoll(env))) {
-          const server = await turnDaten(env);
-          if (server) {
-            daten.iceServers = server;
-            daten.turnBis = Date.now() + TURN_GUELTIG_S * 1000;
+      // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen). Ein Fehler dabei
+      // darf die Antwort nicht verderben: Der Tisch hat seinen Teil (etwa eine Übernahme) schon festgeschrieben.
+      const turn = r.status === 200 && daten.turn === true;
+      delete daten.turn;
+      if (turn) {
+        try {
+          if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env)) && !(await turnMonatVoll(env))) {
+            const server = await turnDaten(env);
+            if (server) {
+              daten.iceServers = server;
+              daten.turnBis = Date.now() + TURN_GUELTIG_S * 1000;
+            }
           }
-        }
+        } catch { /* dann ohne TURN */ }
       }
       return antwort(r.status, daten, herkunft);
-    } catch {
-      // Kaputte Anfrage (JSON) oder ein Fehler im Dienst: für die Seite beides „abgelehnt“.
-      return antwort(400, { fehler: 'anfrage' }, herkunft);
+    } catch (e) {
+      // Kaputte Anfrage (JSON) → 400; ein Fehler im Dienst selbst → 503 (die Seite versucht es erneut).
+      return e instanceof AnfrageFehler ? antwort(400, { fehler: 'anfrage' }, herkunft) : antwort(503, { fehler: 'dienst' }, herkunft);
     }
   },
 };
@@ -368,13 +402,13 @@ export class Zaehler {
 //
 //   PUT    /v1/t/:id              { geheim, info?, turn? }          Tisch öffnen oder auffrischen
 //   GET    /v1/t/:id                                                → { info, epoche, verwaist }
-//   POST   /v1/t/:id/klopfen      { gast?, anfrage }                → { gast, epoche, verwaist, iceServers? }
+//   POST   /v1/t/:id/klopfen      { gast?, anfrage }                → { gast, epoche, verwaist }
 //   POST   /v1/t/:id/warten       { geheim }                        → { epoche, ereignisse: [...] } (bis 20 s)
-//   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt, grund?, weg? }   grund: 'gesperrt'; weg: unlesbares Klopfen gleich entfernen
-//   POST   /v1/t/:id/abholen      { gast }                          → { angebot } | { abgelehnt, grund? } | { warte } (bis 20 s)
+//   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt, grund?, weg? }   grund: 'gesperrt' | 'selbst'; weg: unlesbares Klopfen gleich entfernen
+//   POST   /v1/t/:id/abholen      { gast }                          → { angebot, iceServers? } | { abgelehnt, grund? } | { warte } (bis 20 s)
 //   POST   /v1/t/:id/antwort      { gast, antwort }
 //   POST   /v1/t/:id/nachfolge    { geheim, liste: [sha256(token)…], kiste? }
-//   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, kiste, iceServers? }
+//   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, kiste, iceServers? } (mit denselben Daten wiederholbar)
 //   POST   /v1/t/:id/uebergeben   { geheim }                        Gastgeber geht, Nachfolger darf sofort
 //   DELETE /v1/t/:id              { geheim }                        Tisch auflösen
 
@@ -382,11 +416,14 @@ const TISCH_LEBEN_MS = 30 * 60 * 1000; // so lange lebt ein Tisch ohne Lebenszei
 const GAST_MS = 120 * 1000; // so lange darf ein Klopfen bis zur Antwort dauern
 const MAX_OFFEN = 30; // gleichzeitig laufende Beitritte je Tisch
 const KLOPFEN_PRO_STUNDE = 2000;
-const KLOPFEN_JE_QUELLE = 120; // je Anschluss und Stunde: Ein Einzelner soll den Tisch nicht zusperren können
+const KLOPFEN_JE_QUELLE = 120; // je Anschluss und Stunde
+const OFFEN_JE_QUELLE = 10; // gleichzeitig laufende Beitritte je Anschluss (ein Spieleabend im selben WLAN hat Platz)
+const ABGELEHNT_MS = 15 * 1000; // so lange bleibt eine Ablehnung zum Abholen liegen
 const TURN_JE_TISCH_TAG = 250;
 const TURN_JE_GAST = 3;
 const MAX_INFO = 2000; // Zeichen für verschlüsselten Namen bzw. Tischinfo
 const MAX_NACHFOLGE = 3;
+const UEBERNAHME_WDH_MS = 10 * 60 * 1000; // so lange lässt sich eine Übernahme mit denselben Daten wiederholen
 const VERWAIST_S = 45; // ohne Herzschlag so lange, bis der erste Nachfolger übernehmen darf
 const STAFFEL_S = 10; // Abstand zwischen den Rängen der Nachfolger
 const AUFRAEUMEN_MS = 5 * 60 * 1000;
@@ -433,6 +470,7 @@ export class Tisch {
     }
     if (alt.length) await this.state.storage.delete(alt.map((g) => `g:${g}`));
     t.queue = t.queue.filter((q) => t.gaeste[q.g] !== undefined);
+    for (const g of Object.keys(t.herkunft ?? {})) if (t.gaeste[g] === undefined) delete t.herkunft[g];
   }
 
   turnFrei(t, jetzt) {
@@ -512,21 +550,26 @@ export class Tisch {
       t.klopfen.q ??= {};
       const quelle = String(request.headers.get('x-quelle') ?? '').slice(0, 32);
       const bekannt = gast && t.gaeste[gast] !== undefined;
-      if (t.klopfen.n >= KLOPFEN_PRO_STUNDE || (t.klopfen.q[quelle] ?? 0) >= KLOPFEN_JE_QUELLE || (!bekannt && Object.keys(t.gaeste).length >= MAX_OFFEN)) return json(429, { fehler: 'voll' });
-      t.klopfen.n++;
-      t.klopfen.q[quelle] = (t.klopfen.q[quelle] ?? 0) + 1;
+      t.herkunft ??= {};
+      const offenHier = Object.keys(t.gaeste).filter((g) => t.herkunft[g] === quelle).length;
+      // Wer schon einen laufenden Beitritt hat, darf immer weiter anklopfen (zählt nicht mit).
+      if (!bekannt && (t.klopfen.n >= KLOPFEN_PRO_STUNDE || (t.klopfen.q[quelle] ?? 0) >= KLOPFEN_JE_QUELLE
+        || offenHier >= OFFEN_JE_QUELLE || Object.keys(t.gaeste).length >= MAX_OFFEN)) return json(429, { fehler: 'voll' });
+      if (!bekannt) {
+        t.klopfen.n++;
+        t.klopfen.q[quelle] = (t.klopfen.q[quelle] ?? 0) + 1;
+      }
       const id = bekannt ? gast : zufallHex();
       const alt = bekannt ? await speicher.get(`g:${id}`) : null;
       const e = { anfrage: body.anfrage, angebot: null, abgelehnt: false, antwort: null, turnN: alt?.turnN ?? 0 };
-      const turn = request.headers.get('x-turn-ok') === '1' && e.turnN < TURN_JE_GAST && this.turnFrei(t, jetzt);
-      if (turn) e.turnN++;
       t.gaeste[id] = jetzt;
+      t.herkunft[id] = quelle;
       t.queue = t.queue.filter((q) => q.g !== id);
       t.queue.push({ a: 'k', g: id });
       await speicher.put({ t, [`g:${id}`]: e });
       this.wecken(id, 'neu'); // ein altes Abholen desselben Gastes gilt nicht mehr
       for (const w of this.hostWarten) w('neu');
-      return json(200, { gast: id, epoche: t.epoche, verwaist, turn });
+      return json(200, { gast: id, epoche: t.epoche, verwaist });
     }
     if (art === 'warten' && request.method === 'POST') {
       // Ein neues Warten löst ein noch offenes ab (etwa nach einem Netzwechsel des Gastgebers):
@@ -534,6 +577,7 @@ export class Tisch {
       if (gastgeber) for (const w of this.hostWarten) w('ersetzt');
       for (let gewartet = false; ;) {
         if (!gastgeber) return nichtGastgeber(t, lebt);
+        delete t.letzte; // der neue Gastgeber hat seine Antwort bekommen
         t.herzschlag = jetzt;
         t.zeit = jetzt;
         await this.aufraeumen(t, jetzt);
@@ -580,8 +624,10 @@ export class Tisch {
         return json(200, { ok: true });
       }
       if (e.antwort) return json(409, { fehler: 'vergeben' });
-      if (body.abgelehnt === true) e.abgelehnt = body.grund === 'gesperrt' ? 'gesperrt' : true;
-      else e.angebot = body.angebot;
+      if (body.abgelehnt === true) {
+        e.abgelehnt = ['gesperrt', 'selbst'].includes(body.grund) ? body.grund : true;
+        t.gaeste[gast] = Math.min(t.gaeste[gast], jetzt - GAST_MS + ABGELEHNT_MS); // belegt keinen Platz mehr lange
+      } else e.angebot = body.angebot;
       t.herzschlag = jetzt;
       await speicher.put({ t, [`g:${gast}`]: e });
       this.wecken(gast, 'angebot');
@@ -597,9 +643,17 @@ export class Tisch {
           delete t.gaeste[gast];
           await speicher.delete(`g:${gast}`);
           await speicher.put('t', t);
-          return json(200, { abgelehnt: true, ...(e.abgelehnt === 'gesperrt' ? { grund: 'gesperrt' } : {}) });
+          return json(200, { abgelehnt: true, ...(typeof e.abgelehnt === 'string' ? { grund: e.abgelehnt } : {}) });
         }
-        if (e.angebot) return json(200, { angebot: e.angebot, epoche: t.epoche });
+        if (e.angebot) {
+          // TURN erst, wenn der Gastgeber ein Angebot gemacht hat (nicht schon fürs bloße Anklopfen).
+          const turn = e.turnN < TURN_JE_GAST && this.turnFrei(t, jetzt);
+          if (turn) {
+            e.turnN++;
+            await speicher.put({ t, [`g:${gast}`]: e });
+          }
+          return json(200, { angebot: e.angebot, epoche: t.epoche, turn });
+        }
         if (gewartet) return json(200, { warte: true, verwaist });
         if (!this.gastWarten.has(gast)) this.gastWarten.set(gast, new Set());
         const menge = this.gastWarten.get(gast);
@@ -637,6 +691,11 @@ export class Tisch {
     if (art === 'uebernehmen' && request.method === 'POST') {
       if (!lebt) return json(404, { fehler: 'abgelaufen' });
       if (!tokenH || !neuH || !Number.isInteger(body.epoche)) return json(400, { fehler: 'daten' });
+      // Dieselbe Übernahme noch einmal (die Antwort ging verloren): dieselbe Antwort, sonst wäre der Tisch herrenlos.
+      const l = t.letzte;
+      if (l && l.tokenH === tokenH && l.neuH === neuH && t.geheimH === neuH && jetzt - l.zeit < UEBERNAHME_WDH_MS) {
+        return json(200, { ok: true, epoche: t.epoche, turn: false, kiste: l.kiste });
+      }
       if (body.epoche !== t.epoche) return json(409, { fehler: 'epoche', epoche: t.epoche });
       const rang = t.nachfolge.indexOf(tokenH);
       if (rang < 0) return json(403, { fehler: 'token' });
@@ -645,7 +704,7 @@ export class Tisch {
       await speicher.delete(Object.keys(t.gaeste).map((g) => `g:${g}`));
       t.alt = [...(t.alt ?? []), t.geheimH].slice(-5);
       const kiste = t.kiste ?? null;
-      Object.assign(t, { geheimH: neuH, epoche: t.epoche + 1, herzschlag: jetzt, zeit: jetzt, nachfolge: [], queue: [], gaeste: {}, hostTurnZeit: 0, kiste: null });
+      Object.assign(t, { geheimH: neuH, epoche: t.epoche + 1, herzschlag: jetzt, zeit: jetzt, nachfolge: [], queue: [], gaeste: {}, herkunft: {}, hostTurnZeit: 0, kiste: null, letzte: { tokenH, neuH, kiste, zeit: jetzt } });
       const turn = this.turnFrei(t, jetzt);
       if (turn) t.hostTurnZeit = jetzt;
       await speicher.put('t', t);

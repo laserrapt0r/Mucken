@@ -6,7 +6,7 @@ import { tr } from './i18n.js';
 import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode, substituteDisconnected } from './ui-besetzen.js';
-import { leuteAnzeigen, leuteSichern, leuteWiederherstellen, sichtenSenden, sitzeAbleiten } from './ui-leute.js';
+import { botNamenNachRunde, leuteAnzeigen, leuteSichern, leuteWiederherstellen, sichtenSenden, sitzeAbleiten } from './ui-leute.js';
 import { meinAusweis } from './ausweis.js';
 import { botSprueche } from './ui-gespraech.js';
 import { renderTable, resetAni, setStatus, startGeben, stichAlsGesehen } from './ui-tisch.js';
@@ -182,6 +182,7 @@ export function sendAction(action) {
 export function nextRound() {
   if (!state.game || state.game.phase !== 'fertig') return;
   substituteDisconnected();
+  if (state.mode === 'host') botNamenNachRunde();
   state.game.nextRound();
   state.revealed = null;
   resetAni();

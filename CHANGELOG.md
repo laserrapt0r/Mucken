@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.3 – 02.01.2027
+
+Fehlerprüfung quer durchs Spiel (Regeln, Oberfläche, Netzspiel, Sicherheit, Speichern):
+
+- **Gastgeberwechsel:** Ging die Antwort des Vermittlungsdienstes bei einer Übernahme verloren, war der Tisch bisher herrenlos. Jetzt lässt sich die Übernahme wiederholen. Wer gesperrt oder weggeschickt wurde, kann nicht mehr übernehmen. Nach einem Wechsel bemerkt der neue Gastgeber Abbrüche wieder nach 15 statt 45 Sekunden.
+- Verliert der Gastgeber nur sein Internet und wird abgelöst, schickt er seine noch verbundenen Gäste zum neuen Gastgeber, statt eine zweite Partie weiterzuführen. Nach dem Aufstehen mit Übergabe bietet die Startseite kein „Partie fortsetzen“ mehr für diese Partie an.
+- Zwei Tabs desselben Geräts werfen sich nicht mehr gegenseitig hinaus: Der ältere Tab sagt „in einem anderen Tab geöffnet“.
+- Den eigenen Tisch-Link im zweiten Tab zu öffnen meldet jetzt „Das ist dein eigener Tisch“ statt „Tisch voll“.
+- Sperren vor dem ersten Austeilen lässt sich auf der Seite „Tisch besetzen“ wieder aufheben. Wer mitten in der Runde gesperrt wird, behält bis zum Rundenende seinen Namen im Verlauf, dort steht „Ein Bot übernimmt“.
+- **Sicherheit:** Eine präparierte „weiter“-Ansage eines Gastes konnte die Anzeige bei allen stören. TURN-Zugangsdaten gibt es erst, wenn der Gastgeber ein Angebot gemacht hat (nicht schon fürs Anklopfen). Der Vermittlungsdienst begrenzt offene Beitritte je Anschluss, weist kaputte Anfragen früher ab und meldet eigene Fehler als solche. Gespeicherte Spielstände werden gründlicher geprüft.
+- **Handy:** Die Menüs „Spruch“ und „Anzeige“ bleiben ganz im Bild. Im Querformat bleibt „Abbrechen“ in Auswahlfragen sichtbar. Die Einladung von Hand scrollt ins Bild.
+- Tastenkürzel wirken nicht mehr hinter offenen Dialogen. Der Bildschirm bleibt nach dem Verlassen einer Partie nicht mehr dauerhaft an.
+- Bei sehr schlechtem Netz startet die Seite nach höchstens vier Sekunden aus dem Zwischenspeicher.
+- „Um Geld: nein“ mit leerem Betrag macht die Hausregeln nicht mehr ungültig; das „Tipp“-Schild heißt auf Englisch „Tip“; kleinere Textkorrekturen.
+
 ## 0.7.2 – 02.01.2027
 
 - **Sperren:** Über „Leute“ kann der Gastgeber jemanden sperren, der Unfug treibt. Das Gerät fliegt sofort raus (mitten in der Runde übernimmt ein Bot den Platz) und kommt über den Link nicht wieder an diesen Tisch. Unter „Leute → Gesperrt“ lässt sich die Sperre jederzeit aufheben. Sie gilt für diesen Tisch, auch nach einem neuen Link, einem Gastgeberwechsel oder „Partie fortsetzen“. Mit einem anderen Browser oder einem privaten Fenster lässt sie sich umgehen – dann landet man aber wieder im Wartebereich.

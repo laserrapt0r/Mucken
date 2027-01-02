@@ -220,21 +220,33 @@ export function einladungAusAdresse() {
 // Bildschirm wach halten, solange eine Partie läuft oder ein Gast verbunden ist:
 // Ein gesperrtes Handy legt die Seite schlafen und die Verbindung bricht ab.
 let wachSperre = null;
+let wachAnfrage = null; // laufende Anfrage: nie zwei gleichzeitig (sonst bliebe eine Sperre liegen)
+const wachNoetig = () => document.visibilityState === 'visible'
+  && (partyVisible() || (state.mode === 'guest' && (!!state.guest || !!state.beitritt)) || (state.host?.size ?? 0) > 0 || !!state.tisch?.offen);
 export async function wachHalten() {
-  const noetig = document.visibilityState === 'visible'
-    && (partyVisible() || (state.mode === 'guest' && (!!state.guest || !!state.beitritt)) || (state.host?.size ?? 0) > 0 || !!state.tisch?.offen);
-  if (!noetig) {
+  if (!wachNoetig()) {
     const s = wachSperre;
     wachSperre = null;
     try { await s?.release(); } catch { /* schon frei */ }
     return;
   }
-  if (wachSperre && !wachSperre.released) return;
+  if ((wachSperre && !wachSperre.released) || wachAnfrage) return;
+  let neu = null;
   try {
-    wachSperre = await navigator.wakeLock?.request('screen') ?? null;
+    wachAnfrage = navigator.wakeLock?.request('screen') ?? null;
+    neu = await wachAnfrage;
   } catch {
-    wachSperre = null; // nicht unterstützt oder abgelehnt (z. B. Energiesparmodus)
+    neu = null; // nicht unterstützt oder abgelehnt (z. B. Energiesparmodus)
+  } finally {
+    wachAnfrage = null;
   }
+  if (!neu) return;
+  // Inzwischen nicht mehr nötig (Partie verlassen, während die Anfrage lief): gleich wieder freigeben.
+  if (!wachNoetig() || (wachSperre && !wachSperre.released)) {
+    try { await neu.release(); } catch { /* schon frei */ }
+    return;
+  }
+  wachSperre = neu;
 }
 
 // Nach einem Sprachwechsel: alles, was die Skripte mit Text aufgebaut haben, neu aufbauen.
@@ -497,6 +509,20 @@ export function init() {
       chatAnzeigen();
     }
   });
+  // Aufklappmenüs der Werkzeugleiste ganz im Bild halten (auf dem Handy bricht die Leiste je nach
+  // Knöpfen und Sprache anders um, das Menü hängt am Knopf und ragte sonst seitlich hinaus).
+  for (const d of document.querySelectorAll('.werkzeug details.anzeige')) {
+    d.addEventListener('toggle', () => {
+      const inhalt = d.querySelector('.anzeige-inhalt');
+      inhalt.style.translate = '';
+      if (!d.open) return;
+      const r = inhalt.getBoundingClientRect();
+      const rand = 8;
+      const rechts = document.documentElement.clientWidth - rand;
+      const dx = r.left < rand ? rand - r.left : r.right > rechts ? Math.max(rand - r.left, rechts - r.right) : 0;
+      if (dx) inhalt.style.translate = `${Math.round(dx)}px 0`;
+    });
+  }
   $('opt-laut').addEventListener('input', () => Klang.setVolume(Number($('opt-laut').value) / 100));
   $('opt-laut').addEventListener('change', () => {
     state.opt.laut = Number($('opt-laut').value);
