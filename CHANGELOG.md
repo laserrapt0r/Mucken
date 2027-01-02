@@ -2,6 +2,20 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.7 – 02.01.2027
+
+Noch eine Fehlerprüfung quer durchs Spiel:
+
+- **Gastgeberwechsel:** Von Hand eingeladene Gäste kennen keinen Tisch-Link und werden daher nicht mehr als Nachfolger vorgemerkt (sie konnten nie übernehmen, im schlimmsten Fall blieb der Tisch herrenlos). Sobald der Tisch beim Dienst offen ist, bekommen alle Verbundenen den Link nachgereicht, auch wer noch über einen alten Link ankommt.
+- Erreicht der Gastgeber den Vermittlungsdienst länger nicht, hält er die Partie an, bis der Dienst wieder antwortet. Sonst konnte ein Nachfolger übernehmen, während beim alten Gastgeber weitergespielt wurde.
+- Nach einem Wechsel nennen die Hinweise beim Gast den neuen Gastgeber statt des alten. Bot-Namen für frei gewordene Plätze gehen beim Wechsel nicht mehr verloren.
+- **Wartebereich und Leute:** Wer aus dem Wartebereich neu lädt, lässt sich trotzdem sperren. Mitten in der Runde kann der Gastgeber Wartende zuschauen lassen. Schaut der Gastgeber selbst zu, hat auch der Platz unten den Knopf „Bot“, wenn jemand weg ist. Zuschauer ohne Verbindung verschwinden beim Rundenwechsel aus der Liste. Die Meldung zu einer abgerissenen Verbindung passt jetzt auch zur Einladung von Hand. „Platz Platz 3“ heißt wieder „Platz 3“.
+- **Zuschauer:** Der Spielstand sagt bei Zuschauern nicht mehr „wir“, und der Klang nach einer Runde ist neutral.
+- **Übungsrunde:** Die Tipps gelten nur noch für die Übungsrunde und schalten „Tipps für Einsteiger“ nicht dauerhaft ein. Sitzen andere Menschen am Tisch, zeigt der Gastgeber keine Tipps.
+- **Texte:** „1 Punkt“ statt „1 Punkte“, „Pflichtspiel nach Wahl“, „spielen Bots“, „Am höchsdn“ und weitere kleine Sprachfehler. Bots rufen „Da geb ich Kontra!“ nur noch beim ersten Kontra und freuen sich über Schneider nur, wenn wirklich Schneider gespielt wurde.
+- **Kleine Bildschirme:** Auf Handys bis 560×700 ist die Spielstand-Tafel kompakter. Der QR-Code, lange Menüs und Abfragen passen auch bei wenig Höhe und lassen sich rollen. Fliegende Karten erscheinen nicht mehr über dem Sichtschutz.
+- **Laden:** Hängt das Netz nach dem Seitenaufruf, wartet die Seite höchstens zehn Sekunden je Datei und nimmt dann den gespeicherten Stand. Ein beschädigter Geräte-Ausweis wird ersetzt statt bei jedem Start neu erzeugt.
+
 ## 0.7.6 – 02.01.2027
 
 - **Teilen:** „Teilen …“ gibt es jetzt auch in der Liste „Leute“, also mitten in der Partie. Auf dem Handy öffnet es das Teilen-Menü (etwa WhatsApp) mit einem kurzen Einladungstext samt Tisch-Link: „Anna lädt dich zum Mucken ein! Einfach den Link öffnen und deinen Namen eingeben:“. Der Link steht im Text selbst, damit ihn auch Apps mitnehmen, die sonst nur Text oder nur Link übernehmen.

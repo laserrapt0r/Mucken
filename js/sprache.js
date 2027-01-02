@@ -29,7 +29,7 @@ export const sag = {
     `Thrown in and redealt${faktor > 1 ? ` – this game counts ${faktor} times` : ''}.`,
     `Chucked in an’ dealt again${faktor > 1 ? ` – this ’un counts ${faktor} times` : ''}.`,
   ),
-  hoechste: (spiel, name) => t(`Höchste Ansage: ${spiel} (${name}).`, `Am höchsdn: ${spiel} vom ${name}.`,
+  hoechste: (spiel, name) => t(`Höchste Ansage: ${spiel} (${name}).`, `Am höchsdn: ${spiel} vo ${name}.`,
     `Highest bid: ${spiel} (${name}).`, `Top bid: ${spiel} from ${name}.`),
   // Kontra
   gibstKontra: (name, spiel) => t(`${name} spielt ${spiel}. Gibst du Kontra?`, `${name} spielt an ${spiel}. Gibst Kontra?`,
@@ -53,7 +53,7 @@ export const sag = {
   duSpielstAus: () => t('Du spielst aus.', 'Etz spielst du raus.', 'Your lead.', 'Thy lead, then.'),
   duBistDran: () => t('Du bist dran.', 'Etz bist du dra!', 'Your turn.', 'Thy turn!'),
   nameIstDran: (name) => t(`${name} ist dran.`, `${name} is dra.`, `${name}’s turn.`, `${name}’s up.`),
-  mussRaus: () => t('spielt als Erstes aus', 'muss als erstes raus', 'leads first', 'leads off'),
+  mussRaus: () => t('spielt als Erstes aus', 'muss als Erstes raus', 'leads first', 'leads off'),
   mussRausKurz: () => t('beginnt', 'raus!', 'leads', 'off!'),
   nameSpieltAus: (name) => t(`${name} spielt aus.`, `${name} spielt raus.`, `${name} leads.`, `${name} leads off.`),
   // Ergebnis

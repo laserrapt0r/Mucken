@@ -147,6 +147,12 @@ export function fuelleSpruchMenue() {
 
 // Bots reden gelegentlich: bei eigenem Kontra und am Rundenende. Zufall reicht hier,
 // es ist nur Beiwerk.
+// Wirklich Schneider gespielt? res.erreicht zählt auch die angesagte Stufe mit, die reicht hier nicht.
+function schneiderGemacht(res) {
+  const v = 1 - res.winner;
+  return res.tricks?.[v] === 0 || res.points[v] < 30 || (res.points[v] === 30 && !res.pflicht);
+}
+
 export function botSprueche(g) {
   if (!g) return;
   const vorher = state.spruchStand;
@@ -154,7 +160,8 @@ export function botSprueche(g) {
   state.spruchStand = jetzt;
   if (!vorher || vorher.partie !== g) return;
   const istBot = (s) => state.seatTypes[s] === 'bot';
-  if (jetzt.stufe > vorher.stufe) {
+  // „Da geb ich Kontra!“ passt nur zum ersten Kontra, nicht zu den Erwiderungen darauf.
+  if (jetzt.stufe > vorher.stufe && jetzt.stufe === 1) {
     const wer = g.kontra.wer[g.kontra.wer.length - 1];
     if (istBot(wer) && Math.random() < 0.6) botSagt(wer, 'kontra', 400);
   }
@@ -166,7 +173,7 @@ export function botSprueche(g) {
     const gewonnen = wer % 2 === res.winner;
     let id = null;
     if (!gewonnen && res.bobblEnded && Math.random() < 0.6) id = 'zahlen';
-    else if (gewonnen && res.erreicht > 0 && Math.random() < 0.6) id = 'schneider';
+    else if (gewonnen && schneiderGemacht(res) && Math.random() < 0.6) id = 'schneider';
     else if (Math.random() < 0.35) {
       const wahl = gewonnen ? ['gut', 'glueck', 'prost'] : ['mist', 'besser'];
       id = wahl[Math.floor(Math.random() * wahl.length)];

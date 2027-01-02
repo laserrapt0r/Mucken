@@ -226,8 +226,8 @@ export function startHostGame() {
   const wartend = sortierteLeute().filter((p) => p.rolle === 'warten' && p.da).map((p) => p.name);
   const bots = [0, 1, 2, 3].filter((i) => state.seatTypes[i] === 'bot').map((i) => state.names[i]);
   if (wartend.length && bots.length && !window.confirm(tr(
-    `${wartend.join(', ')} ${wartend.length > 1 ? 'warten' : 'wartet'} noch im Wartebereich, auf ${bots.length > 1 ? 'den Plätzen' : 'dem Platz'} von ${bots.join(', ')} spielt ein Bot. Trotzdem austeilen? (Zum Setzen den Namen antippen.)`,
-    `${wartend.join(', ')} ${wartend.length > 1 ? 'are' : 'is'} still in the waiting area; a bot plays ${bots.join(', ')}’s seat${bots.length > 1 ? 's' : ''}. Deal anyway? (Tap the name to seat them.)`))) return;
+    `${wartend.join(', ')} ${wartend.length > 1 ? 'warten' : 'wartet'} noch im Wartebereich, auf ${bots.length > 1 ? 'den Plätzen' : 'dem Platz'} von ${bots.join(', ')} ${bots.length > 1 ? 'spielen Bots' : 'spielt ein Bot'}. Trotzdem austeilen? (Zum Setzen den Namen antippen.)`,
+    `${wartend.join(', ')} ${wartend.length > 1 ? 'are' : 'is'} still in the waiting area; ${bots.length > 1 ? `bots play the seats of ${bots.join(', ')}` : `a bot plays ${bots[0]}’s seat`}. Deal anyway? (Tap the name to seat them.)`))) return;
   lobbyMeldung('');
   state.guest?.close(); // eine alte Gastverbindung darf nicht weiterlaufen
   state.guest = null;
@@ -436,7 +436,7 @@ function gastUhrStoppen() {
   setText('guest-uhr', '');
 }
 
-const hostVon = () => state.gastAngebot?.host || state.guest?.hostName || tr('dem Gastgeber', 'the host');
+const hostVon = () => state.guest?.hostName || state.gastAngebot?.host || tr('dem Gastgeber', 'the host');
 
 // Vorschau der Einladung und Beschriftung des Hauptknopfs (auch nach einem Sprachwechsel).
 export function beitretenAnzeigen() {

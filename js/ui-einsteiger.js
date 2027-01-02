@@ -1,8 +1,9 @@
 // Für Einsteiger: Namensdialog, Schnellstart, Tipps und Begriffe zum Antippen. Alle Texte über textContent (kein innerHTML).
 import { botAnnounce, botDouble, botPflicht, botPlay } from './bot.js';
 import { cleanName } from './net.js';
-import { $, NAME_KEY, OPT_KEY, button, el, state, storeGet, storeSet } from './ui-basis.js';
+import { $, NAME_KEY, button, el, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode, startLocalGame } from './ui-besetzen.js';
+import { refresh } from './ui-spiellauf.js';
 import { confirmLeave, leaveGame } from './app.js';
 import { tr } from './i18n.js';
 
@@ -46,7 +47,9 @@ export function schnellLosspielen() {
 
 export function berechneTipp(view) {
   const g = state.game;
-  if (!state.opt.tipps || state.mode === 'guest' || !g || view.seat === null || state.seatTypes[view.seat] === 'bot') return null;
+  if (!(state.opt.tipps || state.uebung) || state.mode === 'guest' || !g || view.seat === null || state.seatTypes[view.seat] === 'bot') return null;
+  // Gegen andere Menschen am Netz keine Bot-Empfehlungen: Die Gäste bekommen ja auch keine.
+  if (state.mode === 'host' && state.hostTypes.some((t) => t === 'remote')) return null;
   const seat = view.seat;
   try {
     if (g.phase === 'ansage' && g.turnSeat === seat) {
@@ -68,10 +71,11 @@ export function berechneTipp(view) {
 export function uebungsrunde() {
   if (!confirmLeave()) return;
   frageName(() => {
-    state.opt.tipps = true;
-    $('opt-tipps').checked = true;
-    storeSet(OPT_KEY, state.opt);
+    // Tipps nur für diese Runde: Die Einstellung „Tipps für Einsteiger“ bleibt, wie sie war.
     schnellLosspielen();
+    state.uebung = true;
+    $('opt-tipps').checked = true; // abschalten geht wie gewohnt unter „Anzeige“
+    refresh();
   });
 }
 

@@ -874,7 +874,7 @@ function ergebnisText(res, name) {
   if (res.einwurfMult > 1) parts.push(String(res.einwurfMult));
   if (res.kontraStufe) parts.push(String(2 ** res.kontraStufe));
   const rechnung = parts.length > 1 ? `${parts.join(' × ')} = ` : '';
-  s += tr(`${who(res.winner)} erhalten ${rechnung}${res.value} Punkte.`, `${who(res.winner)} get ${rechnung}${res.value} points.`);
+  s += tr(`${who(res.winner)} erhalten ${rechnung}${res.value} ${res.value === 1 ? 'Punkt' : 'Punkte'}.`, `${who(res.winner)} get ${rechnung}${res.value} ${res.value === 1 ? 'point' : 'points'}.`);
   if (res.haengerEnded) s += tr(' Bobbl und Hänger entschieden.', ' Bobbl and Hänger decided.');
   else if (res.bobblEnded) s += res.inHaenger ? tr(' Bobbl entschieden – es geht in den Hänger.', ' Bobbl decided – on to the Hänger.') : tr(' Bobbl entschieden.', ' Bobbl decided.');
   return s;

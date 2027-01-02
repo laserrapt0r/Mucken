@@ -19,6 +19,7 @@ import { leaveGame } from './app.js';
 // Wendet eine Aktion für einen Sitz an. Gibt eine Fehlermeldung zurück oder null.
 export function apply(seat, action) {
   if (!state.game) return tr('Kein Spiel aktiv.', 'No game running.');
+  if (state.mode === 'host' && state.dienstPause) return tr('Partie angehalten: Der Vermittlungsdienst ist gerade nicht erreichbar. Sonst übernähme ein Nachfolger und es liefen zwei Partien nebeneinander.', 'Game paused: the relay service can’t be reached right now. Otherwise a successor would take over and two games would run side by side.');
   const vorher = state.game.phase;
   try {
     if (action?.type === 'ansage') {
@@ -100,6 +101,7 @@ export function scheduleBot() {
   if (!g || g.phase === 'fertig' || g.turnSeat === null) return;
   const seat = g.turnSeat;
   if (state.seatTypes[seat] !== 'bot') return;
+  if (state.mode === 'host' && state.dienstPause) return; // geht weiter, sobald der Dienst antwortet
   if (state.geben) return; // nach dem Austeilen geht es weiter (startGeben ruft scheduleBot)
   let delay = BOT_DELAY.karte;
   if (g.phase === 'ansage') delay = BOT_DELAY.ansage;
@@ -181,6 +183,7 @@ export function sendAction(action) {
 
 export function nextRound() {
   if (!state.game || state.game.phase !== 'fertig') return;
+  if (state.mode === 'host' && state.dienstPause) return setStatus(tr('Partie angehalten: Der Vermittlungsdienst ist gerade nicht erreichbar. Sonst übernähme ein Nachfolger und es liefen zwei Partien nebeneinander.', 'Game paused: the relay service can’t be reached right now. Otherwise a successor would take over and two games would run side by side.'));
   substituteDisconnected();
   if (state.mode === 'host') botNamenNachRunde();
   state.game.nextRound();

@@ -58,6 +58,10 @@ export function platzWort(i, basis = state.meinPlatz) {
   return [tr('unten', 'bottom'), tr('links', 'left'), tr('gegenüber', 'opposite'), tr('rechts', 'right')][(i - basis + 4) % 4];
 }
 
+// „Platz links“ bzw. beim Zuschauen „Platz 2“ (ohne doppeltes „Platz“).
+const platzTitel = (i) => (state.meinPlatz === null || state.meinPlatz === undefined ? platzWort(i) : tr(`Platz ${platzWort(i)}`, `Seat ${platzWort(i)}`));
+const grossAnfang = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
 // Rolle eines Platzes aus Sicht des Gastgebers.
 export function platzRolle(i) {
   const m = state.meinPlatz;
@@ -155,6 +159,8 @@ export async function tischAufmachen(alt = null) {
     tisch.epoche = r.epoche;
     tisch.offen = true;
     tischLauschen(tisch);
+    for (const p of state.leute.values()) if (p.tischId !== tisch.id) linkSenden(p, tisch);
+    if (state.mode === 'host') aenderung(); // Nachfolger für diesen Tisch hinterlegen
   } catch (e) {
     if (state.tisch !== tisch) return;
     state.tisch = null;
@@ -194,15 +200,20 @@ export async function neuerTischLink() {
   alt?.ab?.abort();
   if (alt) tischSchliessen(alt);
   await tischAufmachen();
-  const t = state.tisch;
-  if (!t?.offen) return;
-  for (const p of state.leute.values()) if (p.vid && p.da) state.host?.send(p.vid, { type: 'link', id: t.id, schluessel: t.schluessel });
-  aenderung(); // Nachfolger für den neuen Tisch hinterlegen
+}
+
+// Den gültigen Tisch-Link an Verbundene schicken. Nur wer ihn kennt, kann Nachfolger werden
+// (die Übernahme läuft über diesen Tisch beim Dienst).
+function linkSenden(p, t) {
+  if (!p.vid || !p.da || p.tid === state.meinTid || !state.host?.isOpen(p.vid)) return;
+  state.host.send(p.vid, { type: 'link', id: t.id, schluessel: t.schluessel });
+  p.tischId = t.id;
 }
 
 // Tisch beim Dienst schließen und alles Netz des Gastgebers abbauen (Verlassen, Moduswechsel).
 export function gastgeberBeenden() {
   const t = state.tisch;
+  state.dienstPause = false;
   const uebergabe = uebergabeVorbereiten(t);
   state.tisch = null;
   state.tischAlt = null;
@@ -219,7 +230,6 @@ export function gastgeberBeenden() {
   state.handEinladung = null;
   warteschlange.length = 0;
   state.gesperrt.clear(); // Sperren gelten für diesen Tisch
-  botNameFaellig.clear();
   const meiner = ich();
   const vorher = state.sitz.slice();
   const meinName_ = meinName();
@@ -234,15 +244,33 @@ export function gastgeberBeenden() {
   sitzeAbleiten();
 }
 
+// Erreicht der Gastgeber den Dienst zu lange nicht, könnte ein Nachfolger den Tisch übernehmen (nach
+// 45 s ohne Lebenszeichen), während hier über direkte Verbindungen weitergespielt wird. Deshalb hält
+// er die Partie vorher an, bis das Warten wieder klappt.
+const DIENST_PAUSE_MS = 38 * 1000;
+function dienstPauseSetzen(an) {
+  if (state.dienstPause === an) return;
+  state.dienstPause = an;
+  if (state.game) refresh();
+}
+
 // Lauscht während der ganzen Partie auf Klopfer und Antworten (das ist auch das Lebenszeichen).
 async function tischLauschen(tisch) {
   const ab = new AbortController();
   tisch.ab = ab;
   let fehl = 0;
+  tisch.leben = Date.now();
+  const pruefer = setInterval(() => {
+    if (state.tisch !== tisch || ab.signal.aborted) return void clearInterval(pruefer);
+    dienstPauseSetzen(!!tisch.nachfolger?.length && Date.now() - tisch.leben > DIENST_PAUSE_MS);
+  }, 2000);
   while (state.tisch === tisch && !ab.signal.aborted) {
     try {
+      const start = Date.now();
       const { ereignisse } = await tischWarten(tisch, ab.signal);
       fehl = 0;
+      tisch.leben = start; // der Dienst hat dieses Lebenszeichen spätestens jetzt verbucht
+      dienstPauseSetzen(false);
       for (const e of ereignisse) {
         if (e.art === 'klopfen') angebotFuer(tisch, e.gast, e.anfrage);
         else antwortVon(e.gast, e.code);
@@ -282,6 +310,7 @@ function abgeloest(tisch) {
   if (state.tisch !== tisch) return;
   state.tisch = null; // nicht löschen: Der Tisch gehört jetzt dem Nachfolger
   state.tischFehler = null;
+  state.dienstPause = false;
   storeSet(PARTIE_KEY, null); // die Partie läuft beim Nachfolger weiter
   // Bis zum Wechsel in die Gastrolle nichts mehr speichern: Sonst schrieben Abmeldungen der Gäste oder
   // Bot-Züge die alte Partie zurück, und die Startseite böte sie wieder zum Fortsetzen an.
@@ -515,7 +544,9 @@ export function onHostStatus(vid, status) {
     if (s >= 0 && state.hostTypes[s] === 'remote') platzHalten(s);
   }
   if (p.rolle === 'platz' && state.screen === 'besetzen' && !state.game) {
-    lobbyMeldung(tr(`Die Verbindung zu ${p.name} ist abgerissen. Über den Link kommt ${p.name} wieder auf denselben Platz.`, `The connection to ${p.name} dropped. If ${p.name} comes back via the link, they get their seat back.`));
+    lobbyMeldung(p.tischId && p.tischId === state.tisch?.id
+      ? tr(`Die Verbindung zu ${p.name} ist abgerissen. Über den Link kommt ${p.name} wieder auf denselben Platz.`, `The connection to ${p.name} dropped. If ${p.name} comes back via the link, they get their seat back.`)
+      : tr(`Die Verbindung zu ${p.name} ist abgerissen. Mit einer neuen Einladung kommt ${p.name} wieder auf denselben Platz.`, `The connection to ${p.name} dropped. With a new invitation, ${p.name} gets their seat back.`));
   }
   aenderung();
 }
@@ -531,7 +562,7 @@ async function halloPruefen(vid, msg) {
   if (!tid || (typeof msg.tid === 'string' && msg.tid !== tid)) return wegschicken(vid, 'ausweis');
   if (tid === state.meinTid) return wegschicken(vid, 'selbst');
   if (state.gesperrt.has(tid)) return wegschicken(vid, 'gesperrt'); // auch mit falscher Kennung beim Anklopfen
-  ankommen(vid, tid, msg.pub, cleanName(msg.name) || n.name || tr('Gast', 'Guest'));
+  ankommen(vid, tid, msg.pub, cleanName(msg.name) || n.name || tr('Gast', 'Guest'), n.tischId);
 }
 
 function wegschicken(vid, grund) {
@@ -539,7 +570,7 @@ function wegschicken(vid, grund) {
   setTimeout(() => state.host?.schliessen(vid), 400); // die Nachricht noch ankommen lassen
 }
 
-function ankommen(vid, tid, pub, name) {
+function ankommen(vid, tid, pub, name, tischId) {
   let p = state.leute.get(tid);
   const neu = !p;
   if (neu) {
@@ -565,7 +596,10 @@ function ankommen(vid, tid, pub, name) {
   p.vid = vid;
   p.da = true;
   p.pub = pub;
+  p.tischId = tischId;
   state.vidTid.set(vid, tid);
+  // Über einen alten Link gekommen (oder von Hand eingeladen): den gültigen Link nachreichen.
+  if (state.tisch?.offen && tischId !== state.tisch.id) linkSenden(p, state.tisch);
   // Ein Nachfolger, der neu geladen hat, kennt sein Zeichen nicht mehr: erneut schicken, samt Stand.
   const rang = (state.tisch?.nachfolger ?? []).findIndex((x) => x.tid === tid);
   if (rang >= 0) {
@@ -731,12 +765,14 @@ export function frage(titel, text, optionen) {
 // Bot-Platz an jemanden ohne Platz vergeben.
 function setzenErlaubt(von, ziel) {
   if (!state.game || state.game.phase === 'fertig') return true;
-  return von === null && typeof ziel === 'number' && state.hostTypes[ziel] === 'bot';
+  // Mitten in der Runde: einen Bot-Platz vergeben oder aus dem Wartebereich zuschauen lassen.
+  return von === null && (ziel === 'zuschauer' || (typeof ziel === 'number' && state.hostTypes[ziel] === 'bot'));
 }
 
 export async function setzen(tid, ziel) {
   const p = state.leute.get(tid);
-  if (!p || state.mode !== 'host') return;
+  if (state.mode !== 'host') return;
+  if (!p) return leuteHinweis(tr('Die Person ist inzwischen gegangen.', 'That person has left in the meantime.'));
   const von = p.rolle === 'platz' ? state.sitz.indexOf(tid) : null;
   if (ziel === von || (ziel === 'zuschauer' && p.rolle === 'zuschauer')) return;
   if (!setzenErlaubt(von, ziel)) {
@@ -793,9 +829,19 @@ export async function setzen(tid, ziel) {
 }
 
 // sperren: kommt an diesem Tisch nicht wieder herein (auch mitten in der Runde; dann spielt ein Bot weiter).
-export function wegschickenPerson(tid, sperren = false) {
+export function wegschickenPerson(tid, sperren = false, nameFallback = '') {
   const p = state.leute.get(tid);
-  if (!p || tid === state.meinTid) return;
+  if (tid === state.meinTid) return;
+  if (!p) {
+    // Inzwischen gegangen (etwa beim Neuladen aus dem Wartebereich): die Sperre trotzdem eintragen.
+    if (!sperren) return;
+    state.gesperrt.delete(tid);
+    state.gesperrt.set(tid, nameFallback || '?');
+    while (state.gesperrt.size > MAX_GESPERRT) state.gesperrt.delete(state.gesperrt.keys().next().value);
+    lobbyMeldung(tr(`${nameFallback} ist an diesem Tisch gesperrt.`, `${nameFallback} is blocked at this table.`));
+    aenderung();
+    return;
+  }
   const von = p.rolle === 'platz' ? state.sitz.indexOf(tid) : null;
   if (sperren) {
     state.gesperrt.delete(tid);
@@ -811,14 +857,13 @@ export function wegschickenPerson(tid, sperren = false) {
     wegschicken(p.vid, sperren ? 'gesperrt' : 'weg');
   }
   state.leute.delete(tid);
-  if (sperren && von !== null && state.game && state.game.phase !== 'fertig') state.game.log({ k: 'bot', seat: von });
+  if (von !== null && state.game && state.game.phase !== 'fertig') state.game.log({ k: 'bot', seat: von });
   if (sperren) lobbyMeldung(tr(`${p.name} ist an diesem Tisch gesperrt. Aufheben über „Gesperrt“ (auch in der Liste „Leute“).`, `${p.name} is blocked at this table. Undo via ‘Blocked’ (also in the ‘People’ list).`));
   if (von !== null) {
     state.sitz[von] = null;
     // Mitten in der Runde behält der Platz den Namen (sonst stünde im Verlauf plötzlich der Bot),
     // den Bot-Namen bekommt er zur nächsten Runde.
-    if (state.game && state.game.phase !== 'fertig') botNameFaellig.add(von);
-    else {
+    if (!state.game || state.game.phase === 'fertig') {
       state.names[von] = botName(von);
       if (state.game) state.game.names = state.names.slice();
     }
@@ -826,12 +871,26 @@ export function wegschickenPerson(tid, sperren = false) {
   aenderung();
 }
 
-const botNameFaellig = new Set();
-// Vor der nächsten Runde: Plätze von mitten in der Runde Gesperrten bekommen ihren Bot-Namen.
+// Vor der nächsten Runde: Plätze, von denen mitten in der Runde jemand gegangen ist, bekommen ihren
+// Bot-Namen (aus der Sitzordnung abgeleitet, damit es auch nach einem Gastgeberwechsel stimmt), und
+// Zuschauer ohne Verbindung verlassen die Liste.
+const istBotName = (n) => BOT_NAMEN.includes(n) || /^Bot [1-4]$/.test(n);
 export function botNamenNachRunde() {
-  for (const i of botNameFaellig) if (!state.sitz[i]) state.names[i] = botName(i);
-  if (botNameFaellig.size && state.game) state.game.names = state.names.slice();
-  botNameFaellig.clear();
+  let geaendert = false;
+  for (let i = 0; i < 4; i++) {
+    if (state.sitz[i] || istBotName(state.names[i])) continue;
+    state.names[i] = botName(i);
+    geaendert = true;
+  }
+  if (geaendert && state.game) state.game.names = state.names.slice();
+  let weg = false;
+  for (const [tid, p] of state.leute) {
+    if (p.rolle === 'zuschauer' && !p.da && tid !== state.meinTid) {
+      state.leute.delete(tid);
+      weg = true;
+    }
+  }
+  if (geaendert || weg) aenderung();
 }
 
 // ---------- Menüs ----------
@@ -845,7 +904,7 @@ export async function menuPerson(tid) {
     if (i === von) continue;
     const q = personAufPlatz(i);
     const wer = q ? (von !== null ? tr(` – tauscht mit ${q.name}`, ` – swaps with ${q.name}`) : tr(` – ${q.name} schaut dann zu`, ` – ${q.name} then watches`)) : tr(` (statt Bot ${state.names[i]})`, ` (instead of bot ${state.names[i]})`);
-    if (setzenErlaubt(von, i)) optionen.push({ wert: i, text: `${tr('Platz', 'Seat')} ${platzWort(i)}${wer}` });
+    if (setzenErlaubt(von, i)) optionen.push({ wert: i, text: `${grossAnfang(platzTitel(i))}${wer}` });
   }
   if (p.rolle !== 'zuschauer' && setzenErlaubt(von, 'zuschauer')) optionen.push({ wert: 'zuschauer', text: von !== null ? tr('Zuschauen (ein Bot übernimmt den Platz)', 'Watch (a bot takes the seat)') : tr('Zuschauen lassen', 'Let them watch') });
   if (tid !== state.meinTid) {
@@ -853,7 +912,7 @@ export async function menuPerson(tid) {
     optionen.push({ wert: 'sperren', text: tr('Sperren (kommt nicht wieder herein)', 'Block (can’t come back in)'), leise: true });
   }
   const stand = p.rolle === 'platz' ? platzWort(von) : p.rolle === 'zuschauer' ? tr('schaut zu', 'watching') : tr('im Wartebereich', 'in the waiting area');
-  const titel = tid === state.meinTid ? tr(`Du (${stand})`, `You (${stand})`) : `${p.name} (${stand}${p.da ? '' : tr(', gerade weg', ', currently away')})`;
+  const titel = tid === state.meinTid ? tr(`Du (${p.rolle === 'zuschauer' ? 'schaust zu' : stand})`, `You (${stand})`) : `${p.name} (${stand}${p.da ? '' : tr(', gerade weg', ', currently away')})`;
   const hinweis = state.game && state.game.phase !== 'fertig' ? tr('Umsetzen geht nach der Runde; einen Bot-Platz kannst du jetzt schon vergeben.', 'Seats change after the round; a bot seat can be given away now.') : '';
   const w = await frage(titel, hinweis, optionen);
   if (w === null) return;
@@ -863,7 +922,7 @@ export async function menuPerson(tid) {
       tr('Das Gerät fliegt raus und kommt über den Link nicht wieder an diesen Tisch. Spielt es gerade mit, übernimmt ein Bot den Platz. Aufheben geht jederzeit unter „Leute“. Mit einem anderen Browser landet die Person wieder im Wartebereich – hilft das nicht, gibt es unter „Tisch besetzen“ einen neuen Link.',
         'The device is removed and can’t get back to this table via the link. If it is playing right now, a bot takes the seat. You can undo this any time under ‘People’. With another browser the person lands in the waiting area again – if that keeps happening, create a new link under ‘Seat the table’.'),
       [{ wert: 'ja', text: tr('Sperren', 'Block'), haupt: true }]);
-    if (sicher === 'ja') wegschickenPerson(tid, true);
+    if (sicher === 'ja') wegschickenPerson(tid, true, p.name);
   } else setzen(tid, w);
 }
 
@@ -873,10 +932,10 @@ export async function menuPlatz(i) {
   if (q) return menuPerson(q.tid);
   const kandidaten = sortierteLeute().filter((p) => p.rolle !== 'platz' && p.da).slice(0, 12);
   if (!kandidaten.length) {
-    await frage(tr(`Platz ${platzWort(i)}: Bot ${state.names[i]}`, `Seat ${platzWort(i)}: bot ${state.names[i]}`), tr('Noch niemand im Wartebereich. Wer den Tisch-Link öffnet, erscheint dort.', 'Nobody in the waiting area yet. Whoever opens the table link appears there.'), []);
+    await frage(`${grossAnfang(platzTitel(i))}: ${tr('Bot', 'bot')} ${state.names[i]}`, tr('Noch niemand im Wartebereich. Wer den Tisch-Link öffnet, erscheint dort.', 'Nobody in the waiting area yet. Whoever opens the table link appears there.'), []);
     return;
   }
-  const w = await frage(tr(`Platz ${platzWort(i)}: Wer sitzt hier?`, `Seat ${platzWort(i)}: who sits here?`), '', kandidaten.map((p) => ({ wert: p.tid, text: `${p.name}${p.rolle === 'zuschauer' ? tr(' (schaut zu)', ' (watching)') : ''}` })));
+  const w = await frage(`${grossAnfang(platzTitel(i))}: ${tr('Wer sitzt hier?', 'who sits here?')}`, '', kandidaten.map((p) => ({ wert: p.tid, text: `${p.name}${p.rolle === 'zuschauer' ? tr(' (schaut zu)', ' (watching)') : ''}` })));
   if (w) setzen(w, i);
 }
 
@@ -1126,7 +1185,7 @@ let reserveUhr = null;
 let reserveNr = 0;
 
 function nachfolgerWaehlen() {
-  const offen = (p) => p && p.tid !== state.meinTid && p.da && p.vid && state.host?.isOpen(p.vid);
+  const offen = (p) => p && p.tid !== state.meinTid && p.da && p.vid && state.host?.isOpen(p.vid) && p.tischId === state.tisch?.id;
   const aus = [];
   const start = state.meinPlatz ?? 0;
   for (let k = 1; k <= 4; k++) {

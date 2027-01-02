@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.7.6';
+const VERSION = '0.7.7';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
@@ -34,15 +34,16 @@ self.addEventListener('activate', (event) => {
 });
 
 const NETZ_FRIST_MS = 4000;
+const DATEI_FRIST_MS = 10000; // Dateien einer frisch geladenen Seite: länger warten, dann doch der Speicher
 // Netzantwort, oder nach der Frist ein Fehler – aber nur, wenn ein gespeicherter Stand bereitliegt.
-function mitFrist(netz, req) {
+function mitFrist(netz, req, frist = NETZ_FRIST_MS) {
   return new Promise((resolve, reject) => {
     let fertig = false;
     const uhr = setTimeout(() => {
       caches.match(req, { ignoreSearch: true }).then((hit) => {
         if (hit && !fertig) { fertig = true; reject(new Error('frist')); }
       });
-    }, NETZ_FRIST_MS);
+    }, frist);
     netz.then((r) => { clearTimeout(uhr); if (!fertig) { fertig = true; resolve(r); } },
       (e) => { clearTimeout(uhr); if (!fertig) { fertig = true; reject(e); } });
   });
@@ -80,8 +81,12 @@ self.addEventListener('fetch', (event) => {
     if (herkunft.size > 50) herkunft.clear();
     event.respondWith(
       mitFrist(netz(), req)
-        .then(stattFehler(req))
-        .then((res) => { if (fenster) herkunft.set(fenster, 'netz'); return res; })
+        .then((res) => (res.ok ? res : caches.match(req, { ignoreSearch: true }).then((hit) => {
+          if (!hit) return res;
+          if (fenster) herkunft.set(fenster, 'cache'); // Fehlerseite ersetzt: dann auch die Dateien von dort
+          return hit;
+        })))
+        .then((res) => { if (fenster && !herkunft.has(fenster)) herkunft.set(fenster, 'netz'); return res; })
         .catch(() => {
           if (fenster) herkunft.set(fenster, 'cache');
           return caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? caches.match('index.html'));
@@ -93,5 +98,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? netz()));
     return;
   }
-  event.respondWith(netz().then(stattFehler(req)).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? Response.error())));
+  // Frisch geladene Seite: aufs Netz warten, bei einem Hänger aber nicht ewig. Dann wechselt das ganze
+  // Fenster auf den Speicher (gemischte Stände sind seltener schlimm als eine Seite, die nie fertig lädt).
+  event.respondWith(mitFrist(netz(), req, DATEI_FRIST_MS).then(stattFehler(req)).catch(() => {
+    if (event.clientId) herkunft.set(event.clientId, 'cache');
+    return caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? Response.error());
+  }));
 });

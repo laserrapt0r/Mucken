@@ -28,6 +28,10 @@ export function leaveGame(goHome = true) {
   // Zuerst: Mit laufender Partie übergibt der Gastgeber an seinen Nachfolger (braucht noch state.game).
   if (state.mode === 'host' || state.host) gastgeberBeenden();
   state.game = null;
+  if (state.uebung) {
+    state.uebung = false;
+    $('opt-tipps').checked = state.opt.tipps;
+  }
   state.revealed = null;
   resetAni();
   $('cover').hidden = true;
@@ -482,6 +486,7 @@ export function init() {
   document.addEventListener('keydown', tastenkuerzel);
   $('opt-tipps').addEventListener('change', () => {
     state.opt.tipps = $('opt-tipps').checked;
+    if (!state.opt.tipps) state.uebung = false;
     storeSet(OPT_KEY, state.opt);
     rerender();
   });

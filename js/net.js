@@ -470,7 +470,8 @@ export class Host {
       throw e;
     }
     // Der STUN-Server des Gastgebers reist mit, damit Gäste nichts eintragen müssen.
-    // TURN-Zugangsdaten bleiben dagegen auf diesem Gerät.
+    // Eigene TURN-Zugangsdaten stehen nicht in der Einladung; Gäste am Tisch bekommen ihre vom Dienst
+    // (beim Anklopfen) und nachgereichte erst über die fertige Verbindung (siehe turnErneuern).
     const stun = this.iceServers.find((s) => typeof s.urls === 'string' && STUN_MUSTER.test(s.urls))?.urls;
     peer.erstellt = Date.now();
     this.fp ??= fingerabdruck(pc.localDescription.sdp);

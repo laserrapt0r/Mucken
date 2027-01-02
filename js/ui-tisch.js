@@ -144,7 +144,7 @@ export function playSounds(view, viewer) {
   if (view.phase === 'fertig' && prev.phase !== 'fertig' && view.result) {
     const res = view.result;
     const humanTeams = new Set(state.localTypes.map((t, i) => (t === 'human' ? i % 2 : null)).filter((t) => t !== null));
-    const neutral = state.mode === 'local' && humanTeams.size > 1;
+    const neutral = (state.mode === 'local' && humanTeams.size > 1) || (state.mode !== 'local' && (view.seat === null || view.seat === undefined)); // Zuschauer: kein Paar
     if (res.ungewertet) return;
     // Nach dem Einsammeln des letzten Stichs klingt das Ergebnis.
     // Per Zeitgeber statt im Voraus eingeplant: Aufstehen oder neues Austeilen bricht ihn ab.
@@ -268,7 +268,7 @@ export function renderSeat(view, seat, k, viewer) {
   box.append(deckel);
 
   // Gastgeber: Mitspieler ist weg, sein Platz wird frei gehalten. Er kommt über den Link von selbst zurück.
-  if (state.mode === 'host' && k !== 0 && state.gehalten[seat]) {
+  if (state.mode === 'host' && !(k === 0 && state.meinPlatz !== null) && state.gehalten[seat]) {
     const schild = el('span', 'weg-schild');
     const zeile = el('span', 'weg-zeile', tr('weg · ', 'away · '));
     const zeit = el('span', '', restzeit(seat));
@@ -406,7 +406,8 @@ const winkelVon = (node) => parseFloat(getComputedStyle(node).rotate) || 0;
 
 // Wo kommt die Karte her? Eigene Karte: ihr Knopf in der Hand; sonst der Kartenfächer am Platz.
 export function herkunft(id, k) {
-  if (state.screen !== 'tisch' || state.geben || bewegungAus()) return null;
+  // Liegt der Sichtschutz (Gerät wird weitergereicht), fliegt nichts über ihn hinweg.
+  if (state.screen !== 'tisch' || state.geben || bewegungAus() || !$('cover').hidden) return null;
   const box = $(`platz-${k}`);
   const knopf = k === 0 ? $('hand').querySelector(`.karte-knopf[data-karte="${CSS.escape(id)}"] .karte`) : null;
   const quelle = knopf ?? box?.querySelector('.ruecken .karte:last-child') ?? box?.querySelector('.deckel');
@@ -507,6 +508,7 @@ export function renderStatus(view, viewer, showHand) {
       : tr('Verbindung zum Gastgeber verloren.', 'Lost the connection to the host.'));
   }
   const names = view.names;
+  if (state.mode === 'host' && state.dienstPause) return setStatus(tr('Partie angehalten: Der Vermittlungsdienst ist gerade nicht erreichbar. Sonst übernähme ein Nachfolger und es liefen zwei Partien nebeneinander.', 'Game paused: the relay service can’t be reached right now. Otherwise a successor would take over and two games would run side by side.'));
   if (state.mode === 'host' && view.turn !== null && view.phase !== 'fertig' && state.gehalten[view.turn]) {
     return setStatus(tr(`Warte auf ${names[view.turn]} – Verbindung weg.`, `Waiting for ${names[view.turn]} – connection lost.`));
   }
@@ -808,12 +810,13 @@ export function renderStand(view, viewer) {
   const r = view.rules;
   box.append(el('h2', 'stand-titel', tr(`Bobbl bis ${r.bobbl}`, `Bobbl to ${r.bobbl}`)));
   const myTeam = viewer % 2;
+  const zuschauer = state.mode !== 'local' && (view.seat === null || view.seat === undefined); // dann gibt es kein „wir“
   for (const t of [myTeam, 1 - myTeam]) {
     const pair = el('div', 'stand-paar');
     pair.append(el('span', 'stand-zahl', String(view.scores[t])));
-    pair.append(el('div', `stand-namen${t === myTeam ? ' wir' : ''}`, pairNames(t, view.names)));
+    pair.append(el('div', `stand-namen${t === myTeam && !zuschauer ? ' wir' : ''}`, pairNames(t, view.names)));
     pair.append(tally(view.scores[t]));
-    const b = el('div', 'stand-bobbl');
+    const b = el('div', `stand-bobbl${view.bobblLost[t] === 0 ? ' leer' : ''}`);
     b.append(begriff('Bobbl', 'bobbl'), ': ');
     if (view.bobblLost[t] === 0) b.append('–');
     // Bis 8 Bobbl als Kugeln, darüber eine Kugel mit Anzahl (sonst liest man 12 Kugeln + „13“ als 25).

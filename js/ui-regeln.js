@@ -246,10 +246,10 @@ export function rulesSummary(r) {
     .map((g) => `${GAME_NAME[g]} ${levels.map((l) => tableValue(r, g, l, l)).join('/')}`).join(', ');
   const stufen = [r.schneider.enabled && 'Schneider', r.schwarz.enabled && 'Schwarz'].filter(Boolean);
   const p = r.pflicht;
-  const pflicht = tr(`alle weiter: Pflicht-${p.spiel === 'frei' ? 'Spiel nach Wahl' : GAME_NAME[p.spiel]}`,
+  const pflicht = tr(`alle weiter: Pflicht${p.spiel === 'frei' ? 'spiel nach Wahl' : `-${GAME_NAME[p.spiel]}`}`,
     `all pass: compulsory ${p.spiel === 'frei' ? 'game of choice' : GAME_NAME[p.spiel]}`)
     + `${p.einPunkt ? tr(', 1 Punkt', ', 1 point') : ''}`
-    + `, 60:60 ${{ gegner: tr('Gegner', 'opponents'), spieler: tr('Pflichtspieler', 'compulsory player'), ungewertet: tr('ungewertet', 'not scored') }[p.gleichstand]}`;
+    + `, 60:60 ${{ gegner: tr('Gegner', 'opponents'), spieler: tr('Pflichtspieler', 'compulsory pair'), ungewertet: tr('ungewertet', 'not scored') }[p.gleichstand]}`;
   return [
     games + (stufen.length ? ` (${tr('angesagt', 'bid')}: normal/${stufen.join('/')})` : ''),
     orderLabel(r.order) + (r.partnerAbnehmen ? '' : tr(', Partner nimmt nicht ab', ', partner does not outbid'))

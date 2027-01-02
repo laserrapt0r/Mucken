@@ -55,15 +55,16 @@ async function laden() {
   const privJwk = await crypto.subtle.exportKey('jwk', paar.privateKey);
   const pubJwk = await crypto.subtle.exportKey('jwk', paar.publicKey);
   const pub = { kty: 'EC', crv: 'P-256', x: pubJwk.x, y: pubJwk.y };
-  // Hat ein zweiter Tab (erster Start in zwei Tabs) inzwischen einen Ausweis abgelegt, gilt dessen:
-  // Sonst arbeitete einer der beiden mit einer Kennung, die nirgends gespeichert ist.
-  try {
-    const jetzt = (() => { try { return JSON.parse(localStorage.getItem(AUSWEIS_KEY) ?? 'null'); } catch { return null; } })();
-    if (!(jetzt && oeffentlichOk(jetzt.pub) && typeof jetzt.priv?.d === 'string')) localStorage.setItem(AUSWEIS_KEY, JSON.stringify({ pub, priv: privJwk }));
-  } catch { /* privater Modus: gilt nur für diese Sitzung */ }
-  const schon = await gespeichert();
-  if (schon && schon.tid !== await tidVon(pub)) return schon;
   const priv = await crypto.subtle.importKey('jwk', privJwk, ALG, false, ['sign']);
+  // Hat ein zweiter Tab (erster Start in zwei Tabs) inzwischen einen brauchbaren Ausweis abgelegt, gilt
+  // dessen: Sonst arbeitete einer der beiden mit einer Kennung, die nirgends gespeichert ist. Ein
+  // unbrauchbarer Eintrag (lässt sich nicht einlesen) wird überschrieben. Zwischen Prüfen und Schreiben
+  // liegt kein await mehr.
+  const schon = await gespeichert();
+  if (schon) return schon;
+  try {
+    localStorage.setItem(AUSWEIS_KEY, JSON.stringify({ pub, priv: privJwk }));
+  } catch { /* privater Modus: gilt nur für diese Sitzung */ }
   return { pub, priv, tid: await tidVon(pub) };
 }
 
