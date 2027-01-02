@@ -658,7 +658,10 @@ async function beitreten(page, link, name) {
     .then(() => check(true, 'Zuschauer ist verbunden'))
     .catch(() => check(false, 'Zuschauer verbindet sich nicht'));
   check(await fits(host), '„Tisch besetzen“ mit Zuschauer scrollt nicht');
+  let rueckfrage = '';
+  host.once('dialog', (d) => { rueckfrage = d.message(); d.accept(); });
   await domClick(host.locator('#austeilen'));
+  check(/schaut nur zu/.test(rueckfrage), `Rückfrage beim Austeilen mit Zuschauer und Bot: ${rueckfrage.slice(0, 60)}`);
   await Promise.all([gast, opa].map((p) => p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 })));
   check(await host.textContent('#platz-2 .deckel-name') === 'Bärbel' && await gast.textContent('#platz-0 .deckel-name') === 'Bärbel', 'Gast spielt auf dem getauschten Platz');
   await opa.waitForTimeout(500);

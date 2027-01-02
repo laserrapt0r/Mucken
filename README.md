@@ -98,7 +98,7 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
   'mkdir -p /tmp/pw && cd /tmp/pw && npm i --silent playwright-core@1.66.1 && cp /app/tests/browser-smoke.mjs . && node browser-smoke.mjs'
 ```
 
-`tests/vermittlung-e2e.mjs` prüft den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): automatisches Verbinden, zweites Gerät mit demselben Link, gescheiterter Versuch mit Erneuern des Links, Neuladen beim Gast, Zuschauer und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
+`tests/vermittlung-worker.mjs` prüft das Protokoll des Dienstes direkt, `tests/vermittlung-e2e.mjs` den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): automatisches Verbinden, zwei Geräte gleichzeitig auf einem Link, gescheiterter Versuch mit Erneuern des Links, Neuladen beim Gast, Zuschauer und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
 
 ### Aufbau
 

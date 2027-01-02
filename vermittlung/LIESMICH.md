@@ -15,9 +15,9 @@ aus, fällt die Seite von selbst auf diesen Weg zurück.
   (AES-GCM, 128 Bit). Der Schlüssel steht im Link hinter dem `#` und wird nie an einen Server
   geschickt.
 - Er sieht die **IP-Adressen** der Anfragenden. Zum Begrenzen der Anfragen zählt er sie je Stunde,
-  und zwar nur als Hash.
-- Eine Einladung lebt höchstens **30 Minuten**. Danach löscht ein Alarm alles, ebenso sobald der Gast
-  verbunden ist.
+  nur als gesalzenen Hash und bei IPv6 nur das /64-Netz.
+- Eine Einladung lebt **30 Minuten** nach dem letzten Ablegen des Angebots. Danach löscht ein Alarm
+  alles. Spätestens beim Austeilen löscht der Gastgeber seine Einladungen selbst.
 - Die Spieldaten selbst laufen nie über den Worker. Sie gehen direkt oder über TURN zwischen den
   Geräten und sind dabei DTLS-verschlüsselt.
 - Nur die Seite unter `ERLAUBT` darf den Dienst nutzen. Die Prüfung läuft über den `Origin`-Header.
@@ -28,13 +28,21 @@ Cloudflare Realtime TURN kostet nach einem Freikontingent von **1.000 GB im Mona
 ausgehenden Verkehrs. Eine Mucken-Partie braucht über TURN grob 1–5 MB. Ein echtes Risiko entsteht
 daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur innerhalb einer Einladung aus:
 
-- **Gastgeber:** nur mit dem Geheimnis seiner Einladung.
-- **Gast:** höchstens einmal, solange die Einladung unbeantwortet ist.
-- **Pro IP-Adresse:** höchstens 30 Abrufe je Stunde.
-- **Gültigkeit der Zugangsdaten:** 2 Stunden.
+- **Gastgeber:** beim Reservieren einer Einladung, bevor er das Angebot erzeugt.
+- **Gast:** erst nachdem er die Einladung eingelöst hat, höchstens dreimal je Einlösung, etwa nach
+  einem Neuladen.
+- **Pro IP-Adresse (IPv6: je /64):** höchstens 20 Abrufe je Stunde.
+- **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
+  gibt es bis zum nächsten Tag kein TURN mehr, das Spiel verbindet dann ohne Relais.
+- **Gültigkeit der Zugangsdaten:** 4 Stunden. Eine Partie über TURN, die länger dauert, kann danach
+  abreißen. Dann einfach neu einladen.
 
-Laut Cloudflare gibt es keine harte Ausgabengrenze. Bitte deshalb im Cloudflare-Konto unter
-*Manage Account → Billing → Notifications* eine **Budget-Benachrichtigung** einrichten, etwa bei 1 $.
+Ehrlich gesagt: Ohne Anmeldung kann jeder, der die Seite nachbaut, Einladungen anlegen und so
+TURN-Zugangsdaten bekommen. Die Grenzen deckeln, wie viele das sind, aber nicht, wie viel Verkehr
+jemand darüber schickt. Laut Cloudflare gibt es keine harte Ausgabengrenze. Bitte deshalb im
+Cloudflare-Konto unter *Manage Account → Billing → Notifications* eine **Budget-Benachrichtigung**
+einrichten, etwa bei 1 $. Wer gar kein Risiko will, lässt die TURN-Geheimnisse weg. Der Dienst
+vermittelt dann nur.
 
 ## Einrichten
 
@@ -55,6 +63,7 @@ laufen in diesem Ordner.
      npx wrangler secret put TURN_API_TOKEN
      ```
    Ohne diese beiden Geheimnisse läuft der Dienst trotzdem, nur eben ohne TURN.
+   Die Tagesgrenze lässt sich in `wrangler.toml` unter `[vars]` mit `TURN_PRO_TAG = "…"` ändern.
 4. **Seite auf den Dienst einstellen**, an zwei Stellen mit genau derselben Adresse (ohne `/` am Ende):
    - In `js/konfig.js`: `export const VERMITTLUNG = 'https://mucken-vermittlung.<name>.workers.dev';`
    - In `index.html` in der Content-Security-Policy `connect-src 'none'` ersetzen durch
@@ -68,19 +77,26 @@ laufen in diesem Ordner.
 
 | Anfrage | Inhalt | Wer |
 |---|---|---|
-| `PUT /v1/e/:id` | `{ angebot, geheim }` | Gastgeber legt die Einladung ab bzw. erneuert sie |
-| `GET /v1/e/:id` | → `{ angebot, beantwortet }` | Gast holt das Angebot |
-| `POST /v1/e/:id/antwort` | `{ antwort }` | Gast antwortet; nur die erste Antwort zählt (danach 409) |
-| `POST /v1/e/:id/warten` | `{ geheim }` | Gastgeber wartet bis 25 s auf die Antwort (204 = noch keine) |
+| `PUT /v1/e/:id` | `{ geheim, turn: true }` → `{ iceServers? }` | Gastgeber reserviert die Kennung und holt TURN |
+| `PUT /v1/e/:id` | `{ geheim, angebot }` | Gastgeber legt das Angebot ab bzw. erneuert es (Antwort und Einlösung verfallen) |
+| `GET /v1/e/:id` | → `{ angebot, vergeben }` | Gast liest das Angebot (Vorschau) |
+| `POST /v1/e/:id/einloesen` | `{ gast? }` → `{ gast, iceServers? }` | Gast nimmt die Einladung, bevor er die Verbindung aufbaut; nur ein Gerät (sonst 409). Ohne Antwort gibt eine Einlösung nach 90 s wieder frei |
+| `POST /v1/e/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur mit seinem Einlöse-Zeichen |
+| `POST /v1/e/:id/warten` | `{ geheim }` | Gastgeber wartet bis 20 s auf die Antwort (204 = noch keine) |
 | `DELETE /v1/e/:id` | `{ geheim }` | Gastgeber zieht die Einladung zurück |
-| `POST /v1/e/:id/turn` | `{ geheim? }` | TURN-Zugangsdaten (siehe oben) |
 
 `id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim` aus 32 Hex-Zeichen. Scheitert eine
-Verbindung, bevor sie zustande kam, legt der Gastgeber unter derselben Kennung ein neues Angebot ab.
-Der Link bleibt dadurch gültig, bis der Gast wirklich verbunden ist.
+Verbindung oder reißt sie vor dem Austeilen ab, legt der Gastgeber unter derselben Kennung ein neues
+Angebot ab. Der Link bleibt dadurch bis zum Austeilen gültig. Eine unbrauchbare Antwort verwirft der
+Gastgeber ebenso, indem er das Angebot neu ablegt.
+
+Obergrenzen je IP-Adresse und Stunde: 120 Einladungen, 600 Lese- bzw. Einlöse-Anfragen, 600
+Warte-Anfragen, 20 TURN-Abrufe. Der Hash der IP-Adresse ist mit `ZAEHL_SALZ` gesalzen (freiwilliges
+Geheimnis, sonst mit dem TURN-Token).
 
 ## Lokal testen
 
 `npx wrangler dev --var ERLAUBT:http://127.0.0.1:8123` startet den Dienst auf Port 8787.
-`tests/vermittlung-e2e.mjs` spielt damit Einladung, gescheiterten Versuch, Neuladen, Zuschauer und
+`tests/vermittlung-worker.mjs` prüft das Protokoll direkt, auch gleichzeitiges Einlösen und
+gleichzeitige Antworten. `tests/vermittlung-e2e.mjs` spielt damit Einladung, gescheiterten Versuch, Neuladen, Zuschauer und
 den Rückfall ohne Dienst mit mehreren Browsern durch.

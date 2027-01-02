@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.1 – 02.01.2027
+
+Zweite Prüfrunde des Einladungssystems (Nutzersicht sowie Fehler und Sicherheit).
+
+### Vermittlungsdienst
+- Der Gast nimmt die Einladung beim Dienst, bevor er seine Verbindung aufbaut. Drücken zwei Geräte gleichzeitig auf denselben Link, verbindet sich eines sicher, und das andere liest „wird gerade von einem anderen Gerät benutzt“. Bisher scheiterten oft beide.
+- TURN-Zugangsdaten gibt es nur noch beim Reservieren einer Einladung bzw. nach dem Einlösen, dazu eine Tagesgrenze für den ganzen Dienst. Die Grenzen je IP-Adresse gelten jetzt für alle Anfragen und bei IPv6 je /64. Gleichzeitige Anfragen können sich im Speicher nicht mehr überholen. Zu große Anfragen werden früh abgewiesen. Ist die Seite nicht freigegeben, sagt sie das, statt „nicht erreichbar“ zu melden.
+- Nach einem Neuladen bekommt der Gast wieder TURN. Die Zugangsdaten gelten 4 statt 2 Stunden.
+- Eine unbrauchbare Antwort macht die Einladung nicht mehr unbrauchbar.
+- Der Link gilt bis zum Austeilen: Lädt ein verbundener Gast vorher neu, kommt er mit demselben Link zurück.
+
+### Einladen und Beitreten
+- Keine Sackgasse mehr bei einem ungültigen Link: Das Einfügefeld erscheint wieder, und die Fehlermeldung steht direkt unter dem Knopf.
+- Eingeladene Plätze heißen bis zum Namen des Gastes neutral „Gast (Partner)“ usw. statt wie die Bots.
+- Ist jemand nur als Zuschauer verbunden und spielt auf einem Platz ein Bot, fragt „Austeilen!“ einmal nach.
+- Fehlermeldungen sind kürzer. Die Netz-Ursachen stehen hinter „Mögliche Ursachen“, und mit Vermittlungsdienst gibt es keinen TURN-Rat mehr. Ein neuer Link wird kurz hervorgehoben.
+- Läuft eine Einladung ab, spielt auf dem Platz wieder ein Bot.
+- Kleinigkeiten: Während eine Einladung entsteht, melden sich ein zweites „Einladen“ und der Platztausch, statt still nichts zu tun. Beim Verlassen entsteht keine verwaiste Verbindung mehr. Der Gast hat am Tisch dieselbe kurze Frist wie der Gastgeber. Die Rückfrage beim Verlassen unterscheidet „Beitreten abbrechen“ von „Verbindung beenden“.
+
 ## 0.5.0 – 02.01.2027
 
 ### Neu

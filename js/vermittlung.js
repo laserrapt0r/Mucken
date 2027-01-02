@@ -94,45 +94,57 @@ async function anfrage(method, pfad, body, { signal, zeit = ZEITLIMIT_MS } = {})
   try { daten = await r.json(); } catch { /* leer */ }
   if (r.ok) return daten ?? {};
   if (r.status === 404) throw new VermittlungsFehler('abgelaufen', tr('Dieser Link gilt nicht mehr: Er wurde schon benutzt, durch einen neuen ersetzt oder ist abgelaufen. Bitte den Gastgeber um einen neuen Link.', 'This link no longer works: it has already been used, was replaced by a new one or has expired. Please ask the host for a new link.'));
-  if (r.status === 409) throw new VermittlungsFehler('beantwortet', tr('Diese Einladung wurde schon angenommen.', 'This invitation has already been accepted.'));
+  if (r.status === 409) throw new VermittlungsFehler('beantwortet', tr('Dieser Link wird gerade schon von einem anderen Gerät benutzt.', 'This link is already being used by another device.'));
+  if (r.status === 403 && daten?.fehler === 'herkunft') throw new VermittlungsFehler('netz', tr('Der Vermittlungsdienst ist für diese Seite nicht freigegeben (ERLAUBT in wrangler.toml prüfen).', 'The relay service is not enabled for this page (check ERLAUBT in wrangler.toml).'));
   if (r.status === 429) throw new VermittlungsFehler('grenze', tr('Zu viele Einladungen in kurzer Zeit. Bitte etwas später noch einmal.', 'Too many invitations in a short time. Please try again a little later.'));
   throw new VermittlungsFehler('sonst', tr('Der Vermittlungsdienst hat die Anfrage abgelehnt.', 'The relay service rejected the request.'));
 }
 
-// TURN-Zugangsdaten; Gastgeber mit Geheimnis (reserviert die Kennung), Gast ohne. null, wenn keine.
-export async function turnHolen(id, geheim) {
-  try {
-    const d = await anfrage('POST', `/v1/e/${id}/turn`, geheim ? { geheim } : {});
-    if (!Array.isArray(d?.iceServers)) return null;
-    return d.iceServers
-      .map((s) => ({
-        urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && /^(stun|turns?):[^\s]{1,200}$/.test(u)),
-        ...(typeof s?.username === 'string' ? { username: s.username.slice(0, 512) } : {}),
-        ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512) } : {}),
-      }))
-      .filter((s) => s.urls.length)
-      .slice(0, 4);
-  } catch {
-    return null; // ohne TURN geht es meistens trotzdem
-  }
+// TURN-Einträge aus einer Antwort des Dienstes streng übernehmen; null, wenn keine.
+function iceAus(d) {
+  if (!Array.isArray(d?.iceServers)) return null;
+  const liste = d.iceServers
+    .map((s) => ({
+      urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && /^(stun|turns?):[^\s]{1,200}$/.test(u)),
+      ...(typeof s?.username === 'string' ? { username: s.username.slice(0, 512) } : {}),
+      ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512) } : {}),
+    }))
+    .filter((s) => s.urls.length)
+    .slice(0, 4);
+  return liste.length ? liste : null;
+}
+
+// Gastgeber: Kennung reservieren, bevor das Angebot entsteht; liefert TURN-Einträge (oder []).
+export async function reservieren(einl) {
+  const d = await anfrage('PUT', `/v1/e/${einl.id}`, { geheim: einl.geheim, turn: true });
+  return iceAus(d) ?? [];
 }
 
 export async function angebotAblegen(einl, code) {
   await anfrage('PUT', `/v1/e/${einl.id}`, { angebot: await verschluesseln(einl.schluessel, code), geheim: einl.geheim });
 }
 
+// Gast: Angebot lesen (ohne es zu nehmen). vergeben = ein anderes Gerät hat es gerade genommen.
 export async function angebotHolen(id, schluessel) {
   const d = await anfrage('GET', `/v1/e/${id}`);
   if (typeof d?.angebot !== 'string') throw new VermittlungsFehler('sonst', tr('Die Einladung ist unvollständig.', 'The invitation is incomplete.'));
   try {
-    return { code: await entschluesseln(schluessel, d.angebot), beantwortet: !!d.beantwortet };
+    return { code: await entschluesseln(schluessel, d.angebot), vergeben: !!d.vergeben };
   } catch {
     throw new VermittlungsFehler('sonst', tr('Der Link ist unvollständig oder verändert. Bitte den ganzen Link öffnen.', 'The link is incomplete or has been altered. Please open the whole link.'));
   }
 }
 
-export async function antwortAblegen(id, schluessel, code) {
-  await anfrage('POST', `/v1/e/${id}/antwort`, { antwort: await verschluesseln(schluessel, code) });
+// Gast: die Einladung für sich nehmen, bevor die Verbindung entsteht (nur ein Gerät bekommt sie).
+// gast = Zeichen einer früheren Einlösung desselben Geräts (nach Neuladen). → { gast, ice }
+export async function einloesen(id, gast) {
+  const d = await anfrage('POST', `/v1/e/${id}/einloesen`, gast ? { gast } : {});
+  if (typeof d?.gast !== 'string' || !/^[0-9a-f]{32}$/.test(d.gast)) throw new VermittlungsFehler('sonst', tr('Der Vermittlungsdienst hat unerwartet geantwortet.', 'The relay service gave an unexpected answer.'));
+  return { gast: d.gast, ice: iceAus(d) ?? [] };
+}
+
+export async function antwortAblegen(id, schluessel, gast, code) {
+  await anfrage('POST', `/v1/e/${id}/antwort`, { gast, antwort: await verschluesseln(schluessel, code) });
 }
 
 // Wartet (wiederholt), bis der Gast geantwortet hat; gibt den entschlüsselten Antwortcode zurück.

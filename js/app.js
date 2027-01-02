@@ -61,7 +61,11 @@ export function confirmLeave() {
   if (partyVisible() && state.mode === 'guest') return window.confirm(tr('Die laufende Partie verlassen?', 'Leave the current game?'));
   if (partyVisible()) return window.confirm(tr('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.', 'Leave the current game? It stays saved until a new game starts and can be resumed from the start page.'));
   if ((state.host?.size ?? 0) > 0) return window.confirm(tr('Die offenen Einladungen und Verbindungen verwerfen?', 'Discard the open invitations and connections?'));
-  if (state.mode === 'guest' && state.guest) return window.confirm(tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?'));
+  if (state.mode === 'guest' && state.guest) {
+    return window.confirm(state.guestVerbunden
+      ? tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?')
+      : tr('Das Beitreten abbrechen?', 'Stop joining?'));
+  }
   return true;
 }
 

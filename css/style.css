@@ -1311,6 +1311,9 @@ button:disabled { cursor: default; }
 .einladung-warten.wartet::before { content: '⏳ '; }
 .einladung.einladung-zuschauer { background: #dfe8f1; rotate: -0.5deg; }
 .fehler.ok { color: #b9f0a8; }
+.warum-knopf { font-size: 0.9em; }
+@keyframes neu-markiert { from { box-shadow: 0 0 0 0.25rem var(--gold); } to { box-shadow: 0 0 0 0 transparent; } }
+.neu-markiert { animation: neu-markiert 2.5s ease-out; }
 .deckel-status.fehler-status { color: var(--fehler); }
 .deckel-status.wartet { color: var(--gold-hell); }
 .einladen-knopf { border-color: var(--gold-hell); color: var(--gold-hell); }

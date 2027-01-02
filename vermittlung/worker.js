@@ -9,26 +9,32 @@
 // IP-Adressen der Anfragen. Alles wird nach spätestens 30 Minuten gelöscht; es gibt keine Protokolle.
 //
 // Endpunkte (alle JSON, nur von erlaubten Seiten, siehe ERLAUBT):
-//   PUT    /v1/e/:id                 { angebot, geheim }       Gastgeber legt eine Einladung ab
-//   GET    /v1/e/:id                                           Gast holt das Angebot
-//   POST   /v1/e/:id/antwort         { antwort }               Gast legt die Antwort ab (nur einmal)
-//   POST   /v1/e/:id/warten          { geheim }                Gastgeber wartet bis 25 s auf die Antwort
-//   DELETE /v1/e/:id                 { geheim }                Gastgeber zieht die Einladung zurück
-//   POST   /v1/e/:id/turn           { geheim? }               TURN-Zugangsdaten (2 Stunden gültig)
+//   PUT    /v1/e/:id            { geheim, turn? }          Gastgeber reserviert die Kennung (→ iceServers, falls turn)
+//   PUT    /v1/e/:id            { geheim, angebot }        Gastgeber legt das Angebot ab oder erneuert es
+//   GET    /v1/e/:id                                       Gast holt das Angebot (→ { angebot, vergeben })
+//   POST   /v1/e/:id/einloesen  { gast? }                  Gast nimmt die Einladung (→ { gast, iceServers? }); nur einer
+//   POST   /v1/e/:id/antwort    { gast, antwort }          Gast legt die Antwort ab (nur mit seinem Einlöse-Zeichen)
+//   POST   /v1/e/:id/warten     { geheim }                 Gastgeber wartet bis 20 s auf die Antwort
+//   DELETE /v1/e/:id            { geheim }                 Gastgeber zieht die Einladung zurück
 //
-// TURN gibt es nur im Rahmen einer Einladung: Der Gastgeber reserviert dafür die Kennung mit seinem
-// Geheimnis (bevor er das Angebot erzeugt), der Gast bekommt sie einmal, solange das Angebot unbeantwortet ist.
-// Dazu Obergrenzen je IP-Adresse. So taugt der Dienst schlecht als allgemeines Relais für Fremde.
+// TURN-Zugangsdaten gibt es nur beim Reservieren (Gastgeber) und beim Einlösen (Gast, höchstens
+// dreimal je Einlösung). Dazu Obergrenzen je IP-Adresse (IPv6 je /64) und eine Obergrenze je Tag für
+// den ganzen Dienst (TURN_PRO_TAG). Wer eine Einladung anlegt, kann also TURN bekommen – mehr Schutz
+// ist ohne Anmeldung nicht möglich; die Tagesgrenze deckelt die Zahl der Zugangsdaten.
 
-const LEBENSDAUER_MS = 30 * 60 * 1000; // so lange bleibt eine Einladung abrufbar
-const WARTEN_MS = 25 * 1000; // so lange hält der Dienst eine Warte-Anfrage offen
+const LEBENSDAUER_MS = 30 * 60 * 1000; // so lange bleibt eine Einladung nach dem letzten Ablegen abrufbar
+const EINLOESE_MS = 90 * 1000; // so lange hält eine Einlösung ohne Antwort die Einladung fest
+const WARTEN_MS = 20 * 1000; // so lange hält der Dienst eine Warte-Anfrage offen
 const MAX_NUTZLAST = 12000; // Zeichen je Angebot oder Antwort (Chiffretext, base64url)
+const MAX_RUMPF = MAX_NUTZLAST + 400;
 const ID_MUSTER = /^[A-Za-z0-9_-]{22}$/; // 128 Bit, base64url
 const GEHEIM_MUSTER = /^[0-9a-f]{32}$/;
 const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
-const TURN_GUELTIG_S = 7200;
-// Obergrenzen je IP-Adresse und Stunde (gegen Missbrauch, etwa TURN als fremdes Relais)
-const GRENZE = { einladung: 60, turn: 30 };
+const TURN_GUELTIG_S = 4 * 3600; // eine lange Partie soll nicht mittendrin abreißen
+const TURN_JE_EINLOESUNG = 3;
+// Obergrenzen je IP-Adresse (IPv6: je /64) und Stunde
+const GRENZE = { einladung: 120, lesen: 600, warten: 600, turn: 20 };
+const TURN_PRO_TAG_VORGABE = 300;
 
 function erlaubteHerkunft(env) {
   return String(env.ERLAUBT ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -52,7 +58,7 @@ function antwort(status, daten, herkunft) {
 
 async function jsonLesen(request) {
   const text = await request.text();
-  if (text.length > MAX_NUTZLAST + 200) throw new Error('zu groß');
+  if (text.length > MAX_RUMPF) throw new Error('zu groß');
   const obj = JSON.parse(text || '{}');
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('kein Objekt');
   return obj;
@@ -60,18 +66,32 @@ async function jsonLesen(request) {
 
 const nutzlastOk = (s) => typeof s === 'string' && s.length > 0 && s.length <= MAX_NUTZLAST && NUTZLAST_MUSTER.test(s);
 
-// IP-Adresse nur als Hash verwenden (für die Obergrenzen), nie speichern oder ausgeben.
-async function ipSchluessel(request, art) {
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unbekannt';
-  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${art}|${ip}`));
+// IPv6-Anschlüsse haben ein ganzes /64: nur diesen Teil zählen.
+function ipNetz(ip) {
+  if (!ip.includes(':')) return ip;
+  const [vorne, hinten = ''] = ip.split('::');
+  const a = vorne ? vorne.split(':') : [];
+  const b = hinten ? hinten.split(':') : [];
+  const alle = ip.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return `${alle.slice(0, 4).join(':')}::/64`;
+}
+
+// IP-Adresse nur als gesalzenen Hash verwenden (für die Obergrenzen), nie speichern oder ausgeben.
+async function ipSchluessel(env, request, art) {
+  const ip = ipNetz(request.headers.get('cf-connecting-ip') ?? 'unbekannt');
+  const salz = String(env.ZAEHL_SALZ ?? env.TURN_API_TOKEN ?? '');
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salz}|${art}|${ip}`));
   return [...new Uint8Array(h).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function grenzeErreicht(env, request, art) {
-  const stub = env.ZAEHLER.get(env.ZAEHLER.idFromName(await ipSchluessel(request, art)));
-  const r = await stub.fetch('https://intern/zaehlen', { method: 'POST', body: String(GRENZE[art]) });
+async function zaehlen(env, name, grenze, fensterMs) {
+  const stub = env.ZAEHLER.get(env.ZAEHLER.idFromName(name));
+  const r = await stub.fetch('https://intern/zaehlen', { method: 'POST', body: JSON.stringify({ grenze, fenster: fensterMs }) });
   return r.status === 429;
 }
+
+const grenzeErreicht = async (env, request, art) => zaehlen(env, await ipSchluessel(env, request, art), GRENZE[art], 3600000);
+const turnTagVoll = (env) => zaehlen(env, 'turn-tag', Number(env.TURN_PRO_TAG) || TURN_PRO_TAG_VORGABE, 86400000);
 
 async function turnDaten(env) {
   if (!env.TURN_KEY_ID || !env.TURN_API_TOKEN) return null;
@@ -84,7 +104,6 @@ async function turnDaten(env) {
   const d = await r.json();
   // Antwort: { iceServers: [ { urls: [...] }, { urls: [...], username, credential } ] } (ältere Form: ein Objekt)
   const liste = Array.isArray(d.iceServers) ? d.iceServers : d.iceServers ? [d.iceServers] : [];
-  // Nur TURN über UDP/TCP/TLS weitergeben; Port 53 lassen manche Netze nicht zu, er stört aber nicht.
   return liste
     .map((s) => ({ urls: [].concat(s.urls ?? []).filter((u) => /^(stun|turns?):/.test(u)), username: s.username, credential: s.credential }))
     .filter((s) => s.urls.length);
@@ -97,31 +116,31 @@ export default {
     const herkunft = origin && erlaubteHerkunft(env).includes(origin) ? origin : null;
     // Nur Aufrufe aus dem Spiel (Browser schicken Origin immer mit). Das hält Neugierige fern,
     // ist aber kein Schutz gegen gezielten Missbrauch – dafür gibt es die Obergrenzen.
-    if (!herkunft) return antwort(403, { fehler: 'herkunft' }, null);
+    // Die Ablehnung trägt den CORS-Kopf, damit die Seite „nicht freigegeben“ statt „nicht erreichbar“ meldet.
+    if (!herkunft) return antwort(403, { fehler: 'herkunft' }, origin);
     if (request.method === 'OPTIONS') return antwort(204, null, herkunft);
 
     try {
-      const m = url.pathname.match(/^\/v1\/e\/([^/]+)(\/antwort|\/warten|\/turn)?$/);
+      const m = url.pathname.match(/^\/v1\/e\/([^/]+)(\/einloesen|\/antwort|\/warten)?$/);
       if (!m || !ID_MUSTER.test(m[1])) return antwort(404, { fehler: 'unbekannt' }, herkunft);
-      if (request.method === 'PUT' && !m[2] && await grenzeErreicht(env, request, 'einladung')) {
-        return antwort(429, { fehler: 'grenze' }, herkunft);
-      }
-      if (m[2] === '/turn') {
-        if (request.method !== 'POST') return antwort(405, { fehler: 'methode' }, herkunft);
-        if (!env.TURN_KEY_ID || !env.TURN_API_TOKEN) return antwort(503, { fehler: 'turn' }, herkunft);
-        if (await grenzeErreicht(env, request, 'turn')) return antwort(429, { fehler: 'grenze' }, herkunft);
-      }
+      if (Number(request.headers.get('content-length') ?? 0) > MAX_RUMPF) return antwort(413, { fehler: 'gross' }, herkunft);
+      const art = request.method === 'PUT' ? 'einladung' : m[2] === '/warten' ? 'warten' : 'lesen';
+      if (await grenzeErreicht(env, request, art)) return antwort(429, { fehler: 'grenze' }, herkunft);
+      const rumpf = request.method === 'GET' ? null : await request.text();
+      if (rumpf !== null && rumpf.length > MAX_RUMPF) return antwort(413, { fehler: 'gross' }, herkunft);
       const stub = env.EINLADUNG.get(env.EINLADUNG.idFromName(m[1]));
-      const innen = new Request(`https://intern/${(m[2] ?? '').slice(1) || 'e'}`, {
-        method: request.method,
-        body: request.method === 'GET' ? null : await request.text(),
-      });
-      const r = await stub.fetch(innen);
-      if (m[2] === '/turn' && r.status === 200) {
-        const server = await turnDaten(env);
-        return server ? antwort(200, { iceServers: server, gueltig: TURN_GUELTIG_S }, herkunft) : antwort(503, { fehler: 'turn' }, herkunft);
+      const r = await stub.fetch(new Request(`https://intern/${(m[2] ?? '').slice(1) || 'e'}`, { method: request.method, body: rumpf }));
+      if (r.status === 204) return antwort(204, null, herkunft);
+      const daten = await r.json();
+      // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen).
+      if (r.status === 200 && daten.turn) {
+        delete daten.turn;
+        if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnTagVoll(env))) {
+          const server = await turnDaten(env);
+          if (server) daten.iceServers = server;
+        }
       }
-      return antwort(r.status, r.status === 204 ? null : await r.json(), herkunft);
+      return antwort(r.status, daten, herkunft);
     } catch {
       return antwort(400, { fehler: 'anfrage' }, herkunft);
     }
@@ -137,36 +156,39 @@ export class Einladung {
 
   async fetch(request) {
     const art = new URL(request.url).pathname.slice(1);
-    const d = (await this.state.storage.get('d')) ?? null;
-    const lebt = d && Date.now() - d.zeit < LEBENSDAUER_MS;
-    const json = (status, obj) => new Response(obj === null ? null : JSON.stringify(obj), { status });
+    // Erst den Rumpf lesen, dann den Speicher: Zwischen Lesen und Schreiben des Speichers darf keine
+    // andere Anfrage dazwischenkommen (sonst bekämen zwei gleichzeitige Antworten beide „angenommen“).
     const body = request.method === 'GET' ? {} : await jsonLesen(request);
+    const d = (await this.state.storage.get('d')) ?? null;
+    const jetzt = Date.now();
+    const lebt = d && jetzt - d.zeit < LEBENSDAUER_MS;
+    const json = (status, obj) => new Response(obj === null ? null : JSON.stringify(obj), { status });
     const gastgeber = lebt && GEHEIM_MUSTER.test(body.geheim ?? '') && body.geheim === d.geheim;
+    // Eingelöst und noch nicht verfallen (ohne Antwort gibt eine Einlösung nach EINLOESE_MS wieder frei)
+    const vergeben = !!(lebt && (d.antwort !== null || (d.gast && jetzt - d.gastZeit < EINLOESE_MS)));
+    const neu = (angebot) => ({ angebot, geheim: body.geheim, antwort: null, zeit: jetzt, gast: null, gastZeit: 0, gastTurn: 0 });
 
-    if (art === 'turn') {
-      // Gastgeber: reserviert die Kennung (oder hat sie schon); Gast: nur einmal, solange unbeantwortet.
-      if (!lebt) {
-        if (!GEHEIM_MUSTER.test(body.geheim ?? '')) return json(404, { fehler: 'abgelaufen' });
-        await this.state.storage.put('d', { angebot: null, geheim: body.geheim, antwort: null, zeit: Date.now(), gastTurn: false });
-        await this.state.storage.setAlarm(Date.now() + LEBENSDAUER_MS);
-        return json(200, { ok: true });
-      }
-      if (gastgeber) return json(200, { ok: true });
-      if (!d.angebot || d.antwort !== null || d.gastTurn) return json(403, { fehler: 'turn' });
-      d.gastTurn = true;
-      await this.state.storage.put('d', d);
-      return json(200, { ok: true });
-    }
     if (art === 'e' && request.method === 'PUT') {
-      if (!nutzlastOk(body.angebot) || !GEHEIM_MUSTER.test(body.geheim ?? '')) return json(400, { fehler: 'daten' });
+      if (!GEHEIM_MUSTER.test(body.geheim ?? '')) return json(400, { fehler: 'daten' });
       if (lebt && !gastgeber) return json(409, { fehler: 'belegt' });
-      await this.state.storage.put('d', { angebot: body.angebot, geheim: body.geheim, antwort: null, zeit: Date.now(), gastTurn: false });
-      await this.state.storage.setAlarm(Date.now() + LEBENSDAUER_MS);
+      if (body.angebot === undefined) {
+        // Reservierung (vor dem Angebot, damit der Gastgeber TURN schon ins Angebot nehmen kann)
+        if (!lebt) {
+          await this.state.storage.put('d', neu(null));
+          await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
+        }
+        return json(200, { ok: true, turn: body.turn === true });
+      }
+      if (!nutzlastOk(body.angebot)) return json(400, { fehler: 'daten' });
+      // Neues oder erneuertes Angebot: Antwort und Einlösung verfallen, die Frist beginnt neu.
+      await this.state.storage.put('d', neu(body.angebot));
+      await this.state.storage.setAlarm(jetzt + LEBENSDAUER_MS);
+      for (const w of this.wartende) w(undefined); // Wartende fragen neu
       return json(200, { ok: true });
     }
     if (art === 'e' && request.method === 'GET') {
       if (!lebt || !d.angebot) return json(404, { fehler: 'abgelaufen' });
-      return json(200, { angebot: d.angebot, beantwortet: d.antwort !== null });
+      return json(200, { angebot: d.angebot, vergeben });
     }
     if (art === 'e' && request.method === 'DELETE') {
       if (!gastgeber) return json(403, { fehler: 'geheim' });
@@ -174,10 +196,24 @@ export class Einladung {
       for (const w of this.wartende) w(null);
       return json(200, { ok: true });
     }
+    if (art === 'einloesen' && request.method === 'POST') {
+      if (!lebt || !d.angebot) return json(404, { fehler: 'abgelaufen' });
+      const eigener = d.gast && GEHEIM_MUSTER.test(body.gast ?? '') && body.gast === d.gast;
+      if (d.antwort !== null || (vergeben && !eigener)) return json(409, { fehler: 'vergeben' });
+      if (!eigener) {
+        d.gast = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+        d.gastTurn = 0;
+      }
+      d.gastZeit = jetzt;
+      const turn = d.gastTurn < TURN_JE_EINLOESUNG;
+      if (turn) d.gastTurn++;
+      await this.state.storage.put('d', d);
+      return json(200, { gast: d.gast, turn });
+    }
     if (art === 'antwort' && request.method === 'POST') {
       if (!lebt || !d.angebot) return json(404, { fehler: 'abgelaufen' });
       if (!nutzlastOk(body.antwort)) return json(400, { fehler: 'daten' });
-      if (d.antwort !== null) return json(409, { fehler: 'beantwortet' });
+      if (d.antwort !== null || !d.gast || body.gast !== d.gast) return json(409, { fehler: 'vergeben' });
       d.antwort = body.antwort;
       await this.state.storage.put('d', d);
       for (const w of this.wartende) w(d.antwort);
@@ -203,20 +239,20 @@ export class Einladung {
   }
 }
 
-// Zähler je (gehashter) IP-Adresse und Stunde.
+// Zähler je (gehashter) IP-Adresse und Stunde bzw. für den ganzen Dienst je Tag.
 export class Zaehler {
   constructor(state) {
     this.state = state;
   }
 
   async fetch(request) {
-    const grenze = Number(await request.text()) || 30;
-    const stunde = Math.floor(Date.now() / 3600000);
-    const z = (await this.state.storage.get('z')) ?? { stunde, n: 0 };
-    if (z.stunde !== stunde) { z.stunde = stunde; z.n = 0; }
+    const { grenze = 30, fenster = 3600000 } = JSON.parse(await request.text());
+    const abschnitt = Math.floor(Date.now() / fenster);
+    const z = (await this.state.storage.get('z')) ?? { abschnitt, n: 0 };
+    if (z.abschnitt !== abschnitt) { z.abschnitt = abschnitt; z.n = 0; }
     z.n++;
     await this.state.storage.put('z', z);
-    if (z.n === 1) await this.state.storage.setAlarm(Date.now() + 2 * 3600000);
+    if (z.n === 1) await this.state.storage.setAlarm(Date.now() + 2 * fenster);
     return new Response(null, { status: z.n > grenze ? 429 : 204 });
   }
 

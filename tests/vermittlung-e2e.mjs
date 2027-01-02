@@ -64,6 +64,7 @@ const link = await host.inputValue('#invite-code');
 check(/#tisch=[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/.test(link), `Kurzer Link über den Dienst (${link.length} Zeichen)`);
 check(await host.locator('#deckel-2 select').inputValue() === 'remote', '„Einladen“ macht den Platz zum Mitspieler-Platz');
 check(/Partner/.test(await text(host, '#einladung-titel')), `Titel nennt den Platz: ${await text(host, '#einladung-titel')}`);
+check(await host.locator('#deckel-2 input').inputValue() === 'Gast (Partner)', 'Eingeladener Platz heißt neutral „Gast (Partner)“');
 await host.waitForTimeout(1200);
 check(/Warte, bis/.test(await text(host, '#invite-warten')), `Warteanzeige: ${await text(host, '#invite-warten')}`);
 
@@ -117,6 +118,17 @@ await domClick(dora2.locator('#guest-answer'));
 await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 30000 })
   .then(() => check(true, 'Zweiter Versuch mit demselben Link verbindet'), () => check(false, 'Zweiter Versuch verbindet nicht'));
 
+// Dora lädt nach dem Verbinden (vor dem Austeilen) neu: Der Link gilt weiter, sie kommt damit zurück.
+await dora2.reload();
+await dora2.waitForFunction(() => !document.querySelector('#screen-beitreten').hidden && !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 });
+await host.waitForFunction(() => /Der Link gilt weiter/.test(document.querySelector('#lobby-error').textContent), null, { timeout: 60000 })
+  .then(() => check(true, 'Gastgeber: Gast weg, Link gilt weiter'), async () => check(false, `Gastgeber nach Neuladen des Gastes: ${await text(host, '#lobby-error')}`));
+await dora2.waitForFunction(() => !document.querySelector('#guest-answer').disabled && !document.querySelector('#guest-answer').hidden, null, { timeout: 60000 })
+  .then(() => check(true, 'Gast: Link ist wieder frei'), async () => check(false, `Gast nach Neuladen: ${await text(dora2, '#guest-status')} ${await text(dora2, '#guest-error')}`));
+await domClick(dora2.locator('#guest-answer'));
+await host.waitForFunction(() => /verbunden/.test(document.querySelector('#deckel-1 .deckel-status')?.textContent ?? ''), null, { timeout: 30000 })
+  .then(() => check(true, 'Nach dem Neuladen mit demselben Link wieder verbunden'), () => check(false, 'Nach dem Neuladen nicht wieder verbunden'));
+
 // Neuladen beim Gast vor dem Verbinden: Einladung aus der Sitzung wieder da.
 await domClick(host.locator('#zuschauer-einladen'));
 await host.waitForFunction(() => document.querySelector('#invite-code').value.includes('#tisch=') && /Zuschau/.test(document.querySelector('#einladung-titel').textContent), null, { timeout: 20000 });
@@ -132,6 +144,19 @@ await domClick(opa.locator('#guest-answer'));
 await host.waitForFunction(() => /Opa|Zuschauer/.test(document.querySelector('#zuschauer-liste').textContent), null, { timeout: 30000 })
   .then(() => check(true, 'Zuschauer verbunden'), () => check(false, 'Zuschauer nicht verbunden'));
 
+// Zwei Geräte drücken gleichzeitig auf denselben Zuschauer-Link: genau eines kommt an den Tisch.
+await domClick(host.locator('#zuschauer-einladen'));
+await host.waitForFunction((alt) => document.querySelector('#invite-code').value.includes('#tisch=') && document.querySelector('#invite-code').value !== alt, link3, { timeout: 20000 });
+const link4 = await host.inputValue('#invite-code');
+const [{ page: z1 }, { page: z2 }] = await Promise.all([seite('z1'), seite('z2')]);
+await Promise.all([z1, z2].map(async (p) => { await p.goto(link4); await p.waitForFunction(() => !document.querySelector('#beitritt-vorschau').hidden, null, { timeout: 15000 }).catch(async () => console.log('z:', await p.locator('#guest-status').textContent(), await p.locator('#guest-error').textContent())); }));
+await Promise.all([z1, z2].map((p) => domClick(p.locator('#guest-answer'))));
+await host.waitForFunction(() => (document.querySelector('#zuschauer-liste').textContent.match(/,/g) ?? []).length >= 1, null, { timeout: 30000 })
+  .then(() => check(true, 'Gleichzeitig gedrückt: einer von beiden ist verbunden'), async () => check(false, `Gleichzeitig gedrückt: ${await text(host, '#zuschauer-liste')}`));
+const verliererText = `${await text(z1, '#guest-status')} ${await text(z2, '#guest-status')}`;
+check(/anderen Gerät/.test(verliererText), `Der andere liest „anderes Gerät“: ${verliererText.slice(0, 160)}`);
+
+host.on('dialog', (d) => d.accept()); // Rückfrage: nur Zuschauer, auf einem Platz spielt ein Bot
 await domClick(host.locator('#austeilen'));
 for (const [n, p] of [['ben', ben], ['dora', dora2], ['opa', opa]]) {
   await p.waitForSelector('#screen-tisch:not([hidden])', { timeout: 20000 }).then(() => check(true, `${n} sieht den Tisch`), () => check(false, `${n} sieht keinen Tisch`));
