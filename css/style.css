@@ -1192,15 +1192,24 @@ button:disabled { cursor: default; }
   vertical-align: -0.05em;
 }
 .stand-spiel {
-  margin-top: 0.5rem;
-  padding-top: 0.45rem;
-  border-top: 0.125rem dashed rgba(241, 238, 226, 0.3);
-  font-size: 1.15rem;
+  margin-top: 0.55rem;
+  padding: 0.4rem 0.6rem 0.45rem;
+  border: 0.125rem solid rgba(255, 217, 119, 0.55);
+  border-radius: 0.5rem;
+  background: rgba(255, 217, 119, 0.09);
+  font-size: 1.1rem;
   line-height: 1.25;
 }
-.stand-spiel strong { color: var(--gold-hell); font-weight: 700; }
-.stand-ansagen { list-style: none; margin: 0.15rem 0 0; padding: 0; font-size: 1.05rem; }
+.stand-spiel-titel { font-size: 0.85rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--kreide-matt); }
+.stand-spiel-name { font-size: 1.55rem; line-height: 1.15; color: var(--gold-hell); font-weight: 700; }
+.stand-spiel-wer { font-size: 1.05rem; }
+.stand-spiel-zusatz { font-size: 1rem; color: var(--kreide-matt); }
+.stand-ansagen { list-style: none; margin: 0.25rem 0 0; padding: 0.2rem 0 0; border-top: 0.0625rem dashed rgba(241, 238, 226, 0.3); font-size: 1.05rem; }
+.stand-ansagen li { display: flex; justify-content: space-between; gap: 0.6rem; }
 .stand-ansagen li.weiter { color: var(--kreide-matt); }
+.stand-ansagen li.weiter .stand-ansage-was { text-decoration: line-through; text-decoration-thickness: 0.06em; }
+.stand-ansagen li.hoch { color: var(--gold-hell); font-weight: 700; }
+.stand-ansagen li.dran { color: var(--kreide-matt); font-style: italic; }
 .stand-regeln { margin-top: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
 .stand-regeln summary { cursor: pointer; }
 .stand-regeln ul { margin: 0.2rem 0 0; padding-left: 1rem; }
@@ -1562,11 +1571,15 @@ button:disabled { cursor: default; }
   .stand-bobbl { font-size: 0.85rem; }
   .stand-geld { grid-column: 1 / 3; margin-top: 0; font-size: 0.85rem; }
   .strichliste { height: 0.9375rem; margin-top: 0.1rem; }
-  .stand-spiel { grid-column: 1 / 3; margin-top: 0.15rem; padding-top: 0.15rem; border-top-width: 0.0625rem; font-size: 0.95rem; }
-  .stand-spiel > div { display: inline; margin-left: 0.4rem; }
-  .stand-ansagen { display: inline; margin-left: 0.4rem; }
+  .stand-spiel { grid-column: 1 / -1; margin-top: 0.3rem; padding: 0.2rem 0.5rem 0.25rem; border-width: 0.0625rem; font-size: 0.95rem; }
+  .stand-spiel > div { display: inline-block; margin-right: 0.45rem; white-space: nowrap; }
+  .stand-spiel-titel { font-size: 0.72rem; }
+  .stand-spiel-name { font-size: 1.2rem; }
+  .stand-spiel-wer, .stand-spiel-zusatz { font-size: 0.9rem; }
+  .stand-ansagen { display: block; margin-top: 0.1rem; padding-top: 0.1rem; }
   .stand-ansagen li { display: inline; font-size: 0.9rem; }
-  .stand-ansagen li:not(:last-child)::after { content: ' · '; }
+  .stand-ansagen li .stand-ansage-wer::after { content: ': '; }
+  .stand-ansagen li:not(:last-child)::after { content: ' · '; font-weight: 400; color: var(--kreide-matt); }
   .stand-regeln { grid-column: 3; grid-row: 2 / 4; margin-top: 0; font-size: 0.85rem; }
   .stand-regeln[open] { grid-column: 1 / -1; grid-row: auto; }
 }
@@ -1608,7 +1621,8 @@ button:disabled { cursor: default; }
   .stand-paar { padding: 0.2rem 0; }
   .stand-zahl { font-size: 1.35rem; }
   .strichliste { height: 1.25rem; }
-  .stand-spiel { margin-top: 0.3rem; padding-top: 0.3rem; font-size: 1.05rem; }
+  .stand-spiel { margin-top: 0.3rem; padding: 0.25rem 0.5rem 0.3rem; font-size: 1.05rem; }
+  .stand-spiel-name { font-size: 1.3rem; }
   .modus-text { display: none; }
   .tafel-feld .kreide-klein { font-size: 0.92rem; }
 }
@@ -1639,10 +1653,15 @@ button:disabled { cursor: default; }
   .stand-paar { padding: 0.1rem 0; }
   .stand-zahl { font-size: 1.15rem; }
   .strichliste { height: 0.8125rem; margin-top: 0; }
-  .stand-spiel { margin-top: 0.15rem; padding-top: 0.15rem; font-size: 0.95rem; }
+  .stand-spiel { margin-top: 0.2rem; padding: 0.1rem 0.4rem 0.15rem; font-size: 0.95rem; }
+  .stand-spiel > div { display: inline-block; margin-right: 0.4rem; white-space: nowrap; }
+  .stand-spiel > .stand-spiel-titel, .stand-spiel-lang { display: none; }
+  .stand-spiel-name { font-size: 1.1rem; }
+  .stand-spiel-wer, .stand-spiel-zusatz { font-size: 0.85rem; }
   .stand-regeln { margin-top: 0.2rem; }
-  .stand-ansagen { margin-top: 0; }
+  .stand-ansagen { margin-top: 0; padding-top: 0.05rem; }
   .stand-ansagen li { display: inline; font-size: 0.82rem; }
+  .stand-ansagen li .stand-ansage-wer::after { content: ': '; }
   .stand-ansagen li.weiter { display: none; } /* wenig Platz: nur die Spiele, „weiter“ steht an den Plätzen */
   .stand-ansagen li:not(.weiter) ~ li:not(.weiter)::before { content: ' · '; }
   .platz .deckel { --dw: clamp(3rem, 13dvh, 5.625rem); }

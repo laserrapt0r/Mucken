@@ -841,32 +841,47 @@ export function renderStand(view, viewer) {
     box.append(el('div', 'stand-geld', text));
   }
 
+  // Eigenes Schild unter dem Stand: was gerade angesagt bzw. gespielt wird und von wem.
   const spiel = el('div', 'stand-spiel');
   const mult = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
   if (view.phase === 'ansage') {
-    // Die Ansagen gut sichtbar unter dem Spielstand: wer was gesagt hat, in Sitzreihenfolge ab der Vorhand.
+    spiel.append(el('div', 'stand-spiel-titel', tr('Ansage', 'Bidding')));
     const hoechste = view.ansage?.ann;
-    spiel.append(hoechste
-      ? el('strong', '', `${announceName(hoechste.game, hoechste.level)} – ${view.names[hoechste.seat]}`)
-      : tr('Ansage läuft', 'Bidding under way'));
+    if (hoechste) {
+      spiel.append(el('div', 'stand-spiel-name', announceName(hoechste.game, hoechste.level)));
+      spiel.append(el('div', 'stand-spiel-wer', tr(`bisher höchste – ${view.names[hoechste.seat]}`, `highest so far – ${view.names[hoechste.seat]}`)));
+    }
+    // Wer was gesagt hat, in Sitzreihenfolge ab der Vorhand; wer gerade überlegt, steht mit „…“ dabei.
     const liste = el('ul', 'stand-ansagen');
     for (let i = 0; i < 4; i++) {
       const s = (view.vorhand + i) % 4;
       const c = view.calls[s];
-      if (c === null) continue;
-      const li = el('li', c === 'weiter' ? 'weiter' : '', `${view.names[s]}: ${c === 'weiter' ? tr('weiter', 'pass') : announceName(c.game, c.level)}`);
+      if (c === null) {
+        if (s === view.turn) liste.append(el('li', 'dran', `${view.names[s]} …`));
+        continue;
+      }
+      const hoch = hoechste && hoechste.seat === s && c !== 'weiter';
+      const li = el('li', c === 'weiter' ? 'weiter' : hoch ? 'hoch' : '');
+      li.append(el('span', 'stand-ansage-wer', view.names[s]), el('span', 'stand-ansage-was', c === 'weiter' ? tr('weiter', 'pass') : announceName(c.game, c.level)));
       liste.append(li);
     }
     if (liste.childElementCount) spiel.append(liste);
-    if (view.einwuerfe > 0) spiel.append(el('div', '', `${tr('Eingeworfen', 'Thrown in')}: ${view.einwuerfe}×${mult > 1 ? tr(` – zählt ${mult}\u2011fach`, ` – counts ×${mult}`) : ''}`));
+    if (view.einwuerfe > 0) spiel.append(el('div', 'stand-spiel-zusatz', `${tr('Eingeworfen', 'Thrown in')}: ${view.einwuerfe}×${mult > 1 ? tr(` – zählt ${mult}\u2011fach`, ` – counts ×${mult}`) : ''}`));
   } else if (view.contract) {
-    spiel.append(el('strong', '', `${pflichtVor(view.contract)}${contractName(view.contract)}`));
-    spiel.append(` – ${pairNames(view.contract.seat % 2, view.names)}`);
-    if (mult > 1) spiel.append(el('div', '', tr(`zählt ${mult}\u2011fach`, `counts ×${mult}`)));
+    spiel.append(el('div', 'stand-spiel-titel', tr('Gespielt wird', 'Being played')));
+    spiel.append(el('div', 'stand-spiel-name', `${pflichtVor(view.contract)}${contractName(view.contract)}`));
+    const s = view.contract.seat;
+    // „angesagt“ fällt bei wenig Platz weg (Handy quer), dann steht nur „von Kunni“.
+    const wer = el('div', 'stand-spiel-wer');
+    wer.append(el('span', 'stand-spiel-lang', tr('angesagt ', 'called ')), tr(`von ${view.names[s]}`, `by ${view.names[s]}`));
+    spiel.append(wer);
+    const zusatz = [];
+    if (mult > 1) zusatz.push(tr(`zählt ${mult}\u2011fach`, `counts ×${mult}`));
+    zusatz.push(`${tr('Stiche', 'Tricks')} ${view.tricks[myTeam]} : ${view.tricks[1 - myTeam]}`);
+    spiel.append(el('div', 'stand-spiel-zusatz', zusatz.join(' · ')));
     if (view.kontra.stufe) spiel.append(el('div', 'stand-kontra', `${KONTRA_NAME[view.kontra.stufe]} – ×${2 ** view.kontra.stufe}`));
-    spiel.append(el('div', '', `${tr('Stiche', 'Tricks')} ${view.tricks[myTeam]} : ${view.tricks[1 - myTeam]}`));
   }
-  box.append(spiel);
+  if (spiel.childElementCount) box.append(spiel);
 
   const regeln = el('details', 'stand-regeln');
   regeln.append(el('summary', '', tr('Hausregeln', 'House rules')));

@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.8 – 02.01.2027
+
+- Was gespielt wird, steht jetzt auf einem eigenen, hervorgehobenen Schild im Stand-Kasten: groß das Spiel, darunter „angesagt von …“ und die Stiche. Während der Ansage zeigt das Schild das bisher höchste Spiel, die Ansagen aller in Sitzreihenfolge (das höchste hervorgehoben, „weiter“ durchgestrichen) und wer gerade überlegt.
+
 ## 0.5.7 – 02.01.2027
 
 - Sind vor der Partie alle eingeladenen Mitspieler verbunden, sagt die Seite „Alle Eingeladenen sitzen am Tisch. Jetzt austeilen?“ und bietet dort gleich einen Knopf „Austeilen!“ an; der große Austeilen-Knopf leuchtet kurz auf. Ohne Dialog, man kann auch weiter warten oder umsetzen.
