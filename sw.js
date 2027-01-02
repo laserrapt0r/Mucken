@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));

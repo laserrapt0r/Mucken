@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.2 – 02.01.2027
+
+- **Sperren:** Über „Leute“ kann der Gastgeber jemanden sperren, der Unfug treibt. Das Gerät fliegt sofort raus (mitten in der Runde übernimmt ein Bot den Platz) und kommt über den Link nicht wieder an diesen Tisch. Unter „Leute → Gesperrt“ lässt sich die Sperre jederzeit aufheben. Sie gilt für diesen Tisch, auch nach einem neuen Link, einem Gastgeberwechsel oder „Partie fortsetzen“. Mit einem anderen Browser oder einem privaten Fenster lässt sie sich umgehen – dann landet man aber wieder im Wartebereich.
+- Wer im Wartebereich steht, sieht nur noch, bei wem er wartet, nicht, wer sonst am Tisch ist.
+- Die anderen am Tisch bekommen statt der Geräte-Kennungen nur Ersatz-Kennungen, die an diesem Tisch gelten. So lässt sich nicht erkennen, wer schon an welchen anderen Tischen saß.
+
 ## 0.7.1 – 02.01.2027
 
 Fehlerprüfung des Gastgeberwechsels und des Tisch-Links:

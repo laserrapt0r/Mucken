@@ -370,8 +370,8 @@ export class Zaehler {
 //   GET    /v1/t/:id                                                → { info, epoche, verwaist }
 //   POST   /v1/t/:id/klopfen      { gast?, anfrage }                → { gast, epoche, verwaist, iceServers? }
 //   POST   /v1/t/:id/warten       { geheim }                        → { epoche, ereignisse: [...] } (bis 20 s)
-//   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt, weg? }   weg: unlesbares Klopfen gleich entfernen
-//   POST   /v1/t/:id/abholen      { gast }                          → { angebot } | { abgelehnt } | { warte } (bis 20 s)
+//   POST   /v1/t/:id/angebot      { geheim, gast, angebot | abgelehnt, grund?, weg? }   grund: 'gesperrt'; weg: unlesbares Klopfen gleich entfernen
+//   POST   /v1/t/:id/abholen      { gast }                          → { angebot } | { abgelehnt, grund? } | { warte } (bis 20 s)
 //   POST   /v1/t/:id/antwort      { gast, antwort }
 //   POST   /v1/t/:id/nachfolge    { geheim, liste: [sha256(token)…], kiste? }
 //   POST   /v1/t/:id/uebernehmen  { token, geheimNeu, epoche }      → { epoche, kiste, iceServers? }
@@ -580,7 +580,7 @@ export class Tisch {
         return json(200, { ok: true });
       }
       if (e.antwort) return json(409, { fehler: 'vergeben' });
-      if (body.abgelehnt === true) e.abgelehnt = true;
+      if (body.abgelehnt === true) e.abgelehnt = body.grund === 'gesperrt' ? 'gesperrt' : true;
       else e.angebot = body.angebot;
       t.herzschlag = jetzt;
       await speicher.put({ t, [`g:${gast}`]: e });
@@ -597,7 +597,7 @@ export class Tisch {
           delete t.gaeste[gast];
           await speicher.delete(`g:${gast}`);
           await speicher.put('t', t);
-          return json(200, { abgelehnt: true });
+          return json(200, { abgelehnt: true, ...(e.abgelehnt === 'gesperrt' ? { grund: 'gesperrt' } : {}) });
         }
         if (e.angebot) return json(200, { angebot: e.angebot, epoche: t.epoche });
         if (gewartet) return json(200, { warte: true, verwaist });

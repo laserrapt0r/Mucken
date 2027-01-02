@@ -173,6 +173,37 @@ await ben.waitForSelector('#screen-beitreten:not([hidden])', { timeout: 30000 })
 await ben.waitForSelector('#screen-tisch:not([hidden])', { timeout: 120000 })
   .then(() => check(true, 'Nach einem Abriss ohne Neuladen von selbst wieder am Tisch'), async () => check(false, `Nach Abriss: ${await text(ben, '#guest-status')} | ${await text(ben, '#guest-error')} | Gastgeber: ${await text(host, '#lobby-error')}`));
 
+// Wer wartet, sieht nur den Gastgeber; am Tisch stehen statt der Geräte-Kennungen Ersatz-Kennungen.
+const tbVon = (p) => p.evaluate(async () => (await import('/js/ui-basis.js')).state.tischbuch);
+const tbZeno = await tbVon(z2);
+check(tbZeno?.leute.length === 1 && tbZeno.leute[0].g && tbZeno.bots.length === 0 && (await text(z2, '#guest-uhr')) === '', `Wartende sehen nur den Gastgeber (${tbZeno?.leute.length})`);
+const echteTids = await host.evaluate(async () => [...(await import('/js/ui-basis.js')).state.leute.keys()]);
+const tbCarl = await tbVon(carl);
+check(tbCarl?.leute.length >= 3 && tbCarl.leute.every((x) => !echteTids.includes(x.t)) && !echteTids.includes(tbCarl.du.t), 'Am Tisch nur Ersatz-Kennungen, keine Geräte-Kennungen');
+check(tbCarl.leute.filter((x) => x.t === tbCarl.du.t).length === 1, 'Die eigene Ersatz-Kennung passt zum eigenen Eintrag („du“)');
+
+// Sperren: Zeno fliegt raus, kommt mit dem Link nicht wieder herein, bis die Sperre aufgehoben ist.
+await domClick(host.locator('#zeige-leute'));
+await host.waitForSelector('#leute-dialog[open]');
+await waehle(host, host.locator('#leute-liste .leute-knopf', { hasText: 'Zeno' }), 'Sperren (kommt');
+await host.waitForTimeout(300);
+await domClick(host.locator('#frage-knoepfe button', { hasText: /^Sperren$/ }));
+await z2.waitForFunction(() => /ausgeschlossen/.test(document.querySelector('#guest-error').textContent), null, { timeout: 15000 })
+  .then(() => check(true, 'Gesperrter erfährt es'), async () => check(false, `Gesperrt: ${await text(z2, '#guest-status')} | ${await text(z2, '#guest-error')}`));
+await zumTisch(z2, link, 'Zeno');
+await z2.waitForFunction(() => /ausgeschlossen/.test(document.querySelector('#guest-error').textContent) && !document.querySelector('#guest-status').textContent, null, { timeout: 30000 })
+  .then(() => check(true, 'Gesperrter kommt über den Link nicht wieder herein'), async () => check(false, `Gesperrt erneut: ${await text(z2, '#guest-status')} | ${await text(z2, '#guest-error')}`));
+check(!(await chipDa(host, 'Zeno', 3000)), 'Gesperrter erscheint nicht im Wartebereich');
+if (!(await host.locator('#leute-dialog[open]').count())) await domClick(host.locator('#zeige-leute'));
+await host.waitForSelector('#leute-dialog[open]');
+check(/Gesperrt \(1\)/.test(await text(host, '#leute-liste')), 'Leute-Liste zeigt den Gesperrten');
+await waehle(host, host.locator('#leute-liste .leute-knopf', { hasText: 'Zeno' }), 'Sperre aufheben');
+await host.waitForTimeout(300);
+check(!/Gesperrt/.test(await text(host, '#leute-liste')), 'Sperre aufgehoben');
+await domClick(host.locator('#leute-zu'));
+await zumTisch(z2, link, 'Zeno');
+check(await chipDa(host, 'Zeno'), 'Nach dem Aufheben wieder im Wartebereich');
+
 // Neuer Link: Der alte gilt nicht mehr, wer da ist, bleibt.
 await host.evaluate(async () => (await import('/js/ui-basis.js')).showScreen('besetzen'));
 await domClick(host.locator('#tisch-neu'));

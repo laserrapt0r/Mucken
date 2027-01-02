@@ -625,6 +625,10 @@ async function beitretenLauf(tisch, name, lauf, aktiv) {
         continue;
       }
       if (!aktiv()) return;
+      if (r.abgelehnt && r.gesperrt) {
+        sitzungMerken(null); // nach einem Neuladen nicht wieder von selbst anklopfen
+        return beitrittEnde(tr(`${von} hat dich von diesem Tisch ausgeschlossen.`, `${von} has blocked you from this table.`));
+      }
       if (r.abgelehnt) return beitrittEnde(tr(`${von} kann gerade niemanden mehr aufnehmen (Tisch voll).`, `${von} can’t take anyone else right now (table full).`));
       if (r.code) code = r.code;
       else if (r.verwaist) {
@@ -1029,6 +1033,8 @@ function gastStandZeigen() {
   const gg = tb.leute.find((x) => x.g);
   if (tb.du.r === 'w') {
     setText('guest-status', tr(`Du bist im Wartebereich. ${von} setzt dich gleich an einen Platz oder lässt dich zuschauen.`, `You’re in the waiting area. ${von} will seat you shortly or let you watch.`));
+    setText('guest-uhr', ''); // wer sonst da ist, erfährt man erst am Tisch
+    return;
   } else if (tb.du.r === 'z') {
     setText('guest-status', tr(`✓ Du schaust zu. Warte, bis ${von} austeilt … Seite offen lassen.`, `✓ You’re watching. Waiting for ${von} to deal … Keep this page open.`));
   } else {
@@ -1054,6 +1060,7 @@ function weggeschickt(grund) {
   setText('guest-status', '');
   setText('guest-uhr', '');
   setText('guest-error', grund === 'voll' ? tr('Der Tisch ist voll.', 'The table is full.')
+    : grund === 'gesperrt' ? tr(`${von} hat dich von diesem Tisch ausgeschlossen.`, `${von} has blocked you from this table.`)
     : grund === 'selbst' ? tr('Das ist dein eigener Tisch – der Link ist für die anderen.', 'This is your own table – the link is for the others.')
       : grund === 'ausweis' ? tr('Dein Gerät konnte sich nicht ausweisen. Bitte die Seite neu laden und den Link noch einmal öffnen.', 'Your device could not identify itself. Please reload the page and open the link again.')
         : tr(`${von} hat dich nicht an den Tisch gelassen.`, `${von} didn’t let you join the table.`));

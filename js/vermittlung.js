@@ -151,9 +151,10 @@ export async function angebotSenden(tisch, gast, code) {
   await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, angebot: await verschluesseln(tisch.schluessel, code) });
 }
 
-// weg: unlesbares Klopfen (ohne Schlüssel aus dem Link), der Dienst entfernt es gleich.
-export async function gastAblehnen(tisch, gast, weg = false) {
-  try { await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, abgelehnt: true, ...(weg ? { weg: true } : {}) }); } catch { /* verfällt ohnehin */ }
+// grund: 'voll', 'gesperrt' oder 'weg' (unlesbares Klopfen ohne Schlüssel aus dem Link, der Dienst entfernt es gleich).
+export async function gastAblehnen(tisch, gast, grund = 'voll') {
+  const extra = grund === 'weg' ? { weg: true } : grund === 'gesperrt' ? { grund: 'gesperrt' } : {};
+  try { await anfrage('POST', `/v1/t/${tisch.id}/angebot`, { geheim: tisch.geheim, gast, abgelehnt: true, ...extra }); } catch { /* verfällt ohnehin */ }
 }
 
 // Nachfolger hinterlegen (nur Hashes der Token) samt der Kiste zum Reserve-Stand.
@@ -194,10 +195,10 @@ export async function klopfen(id, schluessel, gast, wer) {
   return { gast: d.gast, ice: iceAus(d) ?? [], epoche: d.epoche, verwaist: !!d.verwaist };
 }
 
-// Wartet bis 20 s auf das Angebot des Gastgebers. → { code } | { abgelehnt: true } | { warte: true, verwaist }
+// Wartet bis 20 s auf das Angebot des Gastgebers. → { code } | { abgelehnt: true, gesperrt } | { warte: true, verwaist }
 export async function angebotAbholen(id, schluessel, gast, signal) {
   const d = await anfrage('POST', `/v1/t/${id}/abholen`, { gast }, { signal, zeit: WARTEN_MS });
-  if (d?.abgelehnt) return { abgelehnt: true };
+  if (d?.abgelehnt) return { abgelehnt: true, gesperrt: d.grund === 'gesperrt' };
   if (typeof d?.angebot === 'string') {
     const code = await lesbar(schluessel, d.angebot);
     if (code === null) throw new VermittlungsFehler('sonst', tr('Der Link ist unvollständig oder verändert. Bitte den ganzen Link öffnen.', 'The link is incomplete or has been altered. Please open the whole link.'));

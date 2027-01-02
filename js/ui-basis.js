@@ -34,6 +34,7 @@ export const state = {
   seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
   substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
   gehalten: {}, // Gastgeber: Platz -> Zeitpunkt, bis zu dem er nach einem Abbruch frei bleibt
+  gesperrt: new Map(), // Gastgeber: an diesem Tisch gesperrte Geräte (tid -> Name)
   leute: new Map(), // Gastgeber: Geräte-Kennung (tid) -> { tid, name, pub, rolle, vid, da, seit }
   sitz: [null, null, null, null], // Gastgeber: Platz -> tid (null = Bot)
   meinTid: null, // eigene Geräte-Kennung (Gastgeber)

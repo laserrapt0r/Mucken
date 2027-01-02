@@ -105,7 +105,7 @@ verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
 | `GET /v1/t/:id` | → `{ info, epoche, verwaist }` | Vorschau für den Gast |
 | `POST /v1/t/:id/klopfen` | `{ anfrage, gast? }` → `{ gast, epoche, verwaist, iceServers? }` | Gast klopft an (mit Name und Ausweis-Kennung in `anfrage`, verschlüsselt) |
 | `POST /v1/t/:id/warten` | `{ geheim }` → `{ ereignisse }` | Gastgeber wartet bis 20 s auf Klopfer und Antworten; zugleich sein Lebenszeichen |
-| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt, weg? }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll); `weg` entfernt ein unlesbares Klopfen sofort |
+| `POST /v1/t/:id/angebot` | `{ geheim, gast, angebot \| abgelehnt, grund?, weg? }` | Gastgeber legt für einen Klopfer ein Angebot ab oder lehnt ab (voll, oder `grund: 'gesperrt'`); `weg` entfernt ein unlesbares Klopfen sofort |
 | `POST /v1/t/:id/abholen` | `{ gast }` → `{ angebot } \| { abgelehnt } \| { warte, verwaist }` | Gast wartet bis 20 s auf sein Angebot; 409 `ersetzt`, wenn er neu geklopft hat |
 | `POST /v1/t/:id/antwort` | `{ gast, antwort }` | Gast antwortet, nur einmal je Angebot |
 | `POST /v1/t/:id/nachfolge` | `{ geheim, liste, kiste? }` | Gastgeber hinterlegt bis zu drei Hashes von Nachfolge-Zeichen und den Schlüssel („Kiste“) zum verschlüsselten Spielstand, den die Nachfolger vorab bekommen |
