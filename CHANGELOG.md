@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.5 – 02.01.2027
+
+- **Große Bildschirme:** Auf 4K-, QHD- und großen Full-HD-Bildschirmen nutzt der Spieltisch die ganze Breite. Handkarten, Stichkarten, Bierdeckel, Rückseiten und die kleinen Schriften (Statuszeile, Schilder, Sprechblasen, Ansage, Spielstand) sind größer. Auch Startseite und „Tisch besetzen“ zeigen größere Karten, Knöpfe und Bierdeckel. Handy, Tablet und übliche Laptops bleiben unverändert.
+- **TURN:** Der Gastgeber bekam in der ersten Stunde eines Tisches (und nach einer Namensänderung) keine TURN-Zugangsdaten: Sie wurden beim Öffnen geholt und gleich verworfen, der Dienst gab dann eine Stunde lang keine neuen aus. Jetzt werden sie nur dort geholt, wo sie gebraucht werden, ein Fehlschlag wird nach fünf Minuten wiederholt, und abgelaufene Zugangsdaten gehen nicht mehr in neue Einladungen.
+- Die unbemerkte Erneuerung gilt beim Gast erst, wenn der Gastgeber die gelungene Neuaushandlung bestätigt hat. Sonst warnt die Seite wie vorgesehen. Die Neuaushandlung wartet länger auf die Antwort.
+- **Sicherheit:** Nachgereichte TURN-Server nimmt der Gast nur noch von Cloudflare an. Neue Zugangsdaten bekommen nur Leute am Tisch und Zuschauer, nicht der Wartebereich. Der Vermittlungsdienst lässt das TURN-Kontingent eines Tisches nicht mehr über abgelehnte Abrufe leeren, gibt für die alten Einzel-Einladungen kein TURN mehr aus und wertet schnell wiederholtes Anklopfen als ein Klopfen.
+- **Speichern:** Wird der Gastgeber abgelöst, taucht die alte Partie nicht mehr unter „Partie fortsetzen“ auf. Scheitert „Partie fortsetzen“ an einem Netzaussetzer, bleibt der alte Tisch erhalten, und „Erneut“ öffnet wieder ihn statt eines neuen Links. Beim ersten Start in zwei Tabs gleichzeitig entstehen keine zwei Geräte-Ausweise mehr.
+- Direkt nach einer neuen Version mischt die Seite bei schlechtem Netz keine alten und neuen Dateien mehr. Fehlerseiten des Servers ersetzt sie durch den gespeicherten Stand.
+- Gespeicherte Spielstände werden noch genauer geprüft (Stichsieger, Zahl der Stiche).
+- **Regeln:** Die Kurzfassung der Hausregeln nennt jetzt auch „Kontra übernimmt nicht“. Die Hilfe erklärt, dass ein bei 60:60 ungewertetes Pflichtspiel auch nach einem Kontra ungewertet bleibt und dass „Kontra übernimmt ganz“ dem Ansagepaar den vollen angesagten Wert bringt.
+- Auf 1280×720 passt die Startseite auch mit „Partie fortsetzen“ ohne Scrollen.
+
 ## 0.7.4 – 02.01.2027
 
 - **TURN-Zugang erneuert sich unbemerkt:** Die Zugangsdaten für das Relais gelten jetzt nur noch zwei Stunden statt zehn. Rund eine halbe Stunde vor dem Ablauf holt der Gastgeber neue und stellt die laufende Verbindung im Hintergrund darauf um. Die Partie läuft dabei einfach weiter, niemand fliegt raus und niemand muss etwas tun. Nur wenn das nicht klappt, kommt wie bisher kurz vor dem Ablauf ein Hinweis.

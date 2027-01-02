@@ -265,7 +265,7 @@ export function rulesSummary(r) {
       : pflicht,
     r.kontra.enabled
       ? `${KONTRA_NAME.slice(1, r.kontra.stufen + 1).join('/')} (${KONTRA_BIS_TEXT[r.kontra.bis]}`
-        + `${{ aus: '', gleichstand: '', ganz: tr(', übernimmt ganz', ', takes over fully') }[r.kontra.uebernimmt]})`
+        + `${{ aus: tr(', übernimmt nicht', ', does not take over'), gleichstand: '', ganz: tr(', übernimmt ganz', ', takes over fully') }[r.kontra.uebernimmt]})`
       : tr('ohne Kontra', 'no Kontra'),
   ].filter(Boolean);
 }

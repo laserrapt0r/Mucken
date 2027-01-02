@@ -689,7 +689,16 @@ export class Game {
     }
     if (!Array.isArray(g.stiche) || !g.stiche.every((t) => sitzOk(t?.winner))) throw new Error(tr('Spielstand: Stiche passen nicht.', 'Saved game: tricks do not fit.'));
     const augen = [0, 0];
-    for (const t of g.stiche) augen[teamOf(t.winner)] += cardPoints(t.plays.map((p) => p.card));
+    const anzahl = [0, 0];
+    for (const t of g.stiche) {
+      // Sieger nachrechnen (Stiche gibt es nur mit einem Spiel) und Stiche je Paar nachzählen (zählt für Schwarz).
+      if (!g.contract?.game || t.plays?.length !== 4 || trickWinner(t.plays, g.contract.game) !== t.winner) {
+        throw new Error(tr('Spielstand: Stiche passen nicht.', 'Saved game: tricks do not fit.'));
+      }
+      augen[teamOf(t.winner)] += cardPoints(t.plays.map((p) => p.card));
+      anzahl[teamOf(t.winner)]++;
+    }
+    if (anzahl[0] !== g.tricks?.[0] || anzahl[1] !== g.tricks?.[1]) throw new Error(tr('Spielstand: Stiche passen nicht.', 'Saved game: tricks do not fit.'));
     if (g.phase !== 'fertig' && (augen[0] !== g.points?.[0] || augen[1] !== g.points?.[1])) {
       throw new Error(tr('Spielstand: Augen passen nicht.', 'Saved game: points do not add up.'));
     }

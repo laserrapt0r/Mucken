@@ -165,6 +165,9 @@ export async function tischAufmachen(alt = null) {
       return alsGastZurueck({ id: alt.id, schluessel: alt.schluessel }, meinName());
     }
     if (alt && e.art === 'beantwortet') return tischAufmachen();
+    // Sonst (Netz, Grenze): den gespeicherten Tisch behalten. „Erneut“ öffnet ihn wieder, und er bleibt
+    // gespeichert – die Gäste klopfen ja dort an.
+    if (alt) state.tischAlt = alt;
   }
   einladungZeigen();
   partieSpeichern();
@@ -202,6 +205,7 @@ export function gastgeberBeenden() {
   const t = state.tisch;
   const uebergabe = uebergabeVorbereiten(t);
   state.tisch = null;
+  state.tischAlt = null;
   state.tischFehler = null;
   clearTimeout(reserveUhr);
   reserveUhr = null;
@@ -279,11 +283,18 @@ function abgeloest(tisch) {
   state.tisch = null; // nicht löschen: Der Tisch gehört jetzt dem Nachfolger
   state.tischFehler = null;
   storeSet(PARTIE_KEY, null); // die Partie läuft beim Nachfolger weiter
+  // Bis zum Wechsel in die Gastrolle nichts mehr speichern: Sonst schrieben Abmeldungen der Gäste oder
+  // Bot-Züge die alte Partie zurück, und die Startseite böte sie wieder zum Fortsetzen an.
+  state.abgeloest = true;
   const host = state.host;
   let noch = 0;
   for (const p of state.leute.values()) if (p.vid && host?.isOpen(p.vid)) { host.send(p.vid, { type: 'wechsel' }); noch++; }
   const name = meinName();
-  setTimeout(() => alsGastZurueck({ id: tisch.id, schluessel: tisch.schluessel }, name), noch ? 800 : 0);
+  setTimeout(() => {
+    storeSet(PARTIE_KEY, null);
+    alsGastZurueck({ id: tisch.id, schluessel: tisch.schluessel }, name);
+    state.abgeloest = false; // alsGastZurueck hat die Partie schon verlassen (vor seinem ersten await)
+  }, noch ? 800 : 0);
 }
 
 // ---------- Angebote für Klopfer ----------
@@ -325,17 +336,11 @@ async function angebotErzeugen({ tisch, gast, anfrage }) {
   if (tid && tid === state.meinTid) return gastAblehnen(tisch, gast, 'selbst'); // der eigene Link im eigenen Browser
   if (tid && state.gesperrt.has(tid)) return gastAblehnen(tisch, gast, 'gesperrt');
   // TURN-Zugangsdaten erst beim ersten Gast holen und danach stündlich auffrischen.
-  if (Date.now() - (tisch.iceZeit ?? 0) > TURN_AUFFRISCHEN_MS) {
-    tisch.iceZeit = Date.now();
-    try {
-      const r = await tischOeffnen(tisch, null);
-      if (r.ice.length) tisch.ice = r.ice;
-    } catch { /* ohne TURN weiter */ }
-  }
+  const ice = await turnHolen(tisch);
   const host = state.host;
   if (state.tisch !== tisch || !host) return;
   hostIceSetzen();
-  const { vid, code } = await host.createInvite({ hostName: meinName(), extraIce: tisch.ice ?? [] });
+  const { vid, code } = await host.createInvite({ hostName: meinName(), extraIce: ice });
   if (state.tisch !== tisch || state.host !== host) return host.schliessen(vid);
   state.neuVids.set(vid, { gast, tischId: tisch.id, name: cleanName(anfrage?.name), timer: setTimeout(() => angebotVerfallen(vid), ANGEBOT_MS) });
   wachHalten();
@@ -369,22 +374,36 @@ async function antwortVon(gast, code) {
 // und handelt die Verbindung über den Datenkanal neu aus. Die Partie läuft dabei einfach weiter.
 const TURN_ERNEUERN_VERSUCH_MS = 5 * 60 * 1000; // so oft höchstens ein Versuch je Verbindung
 
-async function turnFrisch() {
-  const t = state.tisch;
-  if (!t?.offen) return [];
-  if (Date.now() - (t.iceZeit ?? 0) > 61 * 60 * 1000) {
-    t.iceZeit = Date.now();
-    try {
-      const r = await tischOeffnen(t, null);
-      if (r.ice.length && state.tisch === t) t.ice = r.ice;
-    } catch { /* dann mit dem, was da ist */ }
-  }
-  return t.ice ?? [];
+const TURN_FEHL_WARTEN_MS = 5 * 60 * 1000; // nach einem Fehlschlag (Netz, Tagesgrenze) erneut versuchen
+
+// Noch gültige TURN-Einträge des Tisches (abgelaufene nie weitergeben).
+function turnGueltig(t) {
+  const ice = t?.ice ?? [];
+  const bis = turnBisAus(ice);
+  return bis && bis > Date.now() + 60 * 1000 ? ice : [];
 }
+
+// TURN-Einträge des Tisches, bei Bedarf frisch vom Dienst (der gibt höchstens stündlich neue aus).
+// Die Stundenmarke gilt erst nach Erfolg; ein Fehlschlag sperrt nur fünf Minuten.
+async function turnHolen(t) {
+  const jetzt = Date.now();
+  if (t?.offen && jetzt - (t.iceZeit ?? 0) > TURN_AUFFRISCHEN_MS && jetzt - (t.iceFehlZeit ?? 0) > TURN_FEHL_WARTEN_MS) {
+    t.iceFehlZeit = jetzt;
+    try {
+      const r = await tischOeffnen(t, null, { turn: true });
+      if (r.ice.length && state.tisch === t) { t.ice = r.ice; t.iceZeit = Date.now(); t.iceFehlZeit = 0; }
+    } catch { /* dann mit dem, was noch gilt */ }
+  }
+  return turnGueltig(t);
+}
+
+const turnFrisch = () => turnHolen(state.tisch);
 
 // → true, wenn die Verbindung jetzt mit Zugangsdaten läuft, die länger gelten.
 // gastBis: Ablauf der Zugangsdaten des Gastes, wenn er selbst darum bittet (dann zählt seiner).
 export async function turnErneuernFuer(vid, gastBis = null) {
+  // Die Angabe des Gastes nur gelten lassen, wenn sie glaubhaft ist (bald ablaufend, nicht schon vorbei).
+  if (gastBis !== null && !(gastBis > Date.now() && gastBis < Date.now() + 35 * 60 * 1000)) return false;
   const host = state.host;
   const peer = host?.peers.get(vid);
   if (!peer?.open || Date.now() - (peer.turnVersuch ?? 0) < TURN_ERNEUERN_VERSUCH_MS) return false;
@@ -583,7 +602,8 @@ export function onHostMessage(vid, msg) {
   }
   const p = state.leute.get(tid);
   if (!p || p.vid !== vid || state.mode !== 'host') return;
-  if (msg.type === 'turn-bitte') return void turnErneuernFuer(vid, Number.isFinite(msg.bis) ? msg.bis : null); // der Gast nutzt sein Relais, sein Zugang läuft ab
+  // Nur wer am Tisch sitzt oder zuschaut (nicht im Wartebereich), bekommt nachgereichte Zugangsdaten.
+  if (msg.type === 'turn-bitte') return void (['platz', 'zuschauer'].includes(p.rolle) && turnErneuernFuer(vid, Number.isFinite(msg.bis) ? msg.bis : null)); // der Gast nutzt sein Relais, sein Zugang läuft ab
   if (!state.game) return;
   const seat = p.rolle === 'platz' ? state.sitz.indexOf(tid) : -1;
   if (seat < 0 || state.hostTypes[seat] !== 'remote') return; // nur wer gerade selbst spielt
@@ -1267,7 +1287,7 @@ export async function gastgeberWerden(stand, tisch) {
   state.sitz = stand.sitz.map((t) => (typeof t === 'string' && state.leute.has(t) ? t : null));
   sitzeAbleiten();
   state.host = new Host({ iceServers: [], onMessage: onHostMessage, onStatus: onHostStatus });
-  state.tisch = { id: tisch.id, schluessel: tisch.schluessel, geheim: tisch.geheim, epoche: tisch.epoche, offen: true, ice: tisch.ice ?? [], iceZeit: Date.now() };
+  state.tisch = { id: tisch.id, schluessel: tisch.schluessel, geheim: tisch.geheim, epoche: tisch.epoche, offen: true, ice: tisch.ice ?? [], iceZeit: tisch.ice?.length ? Date.now() : 0 };
   state.tischFehler = null;
   if (game) {
     // Auf dem Platz des alten Gastgebers spielt gleich ein Bot; die anderen kommen über den Link zurück
@@ -1301,7 +1321,7 @@ export async function gastgeberWerden(stand, tisch) {
 // Für die gespeicherte Partie: Tisch und Teilnehmer (ohne Verbindungen).
 export function leuteSichern() {
   if (state.mode !== 'host') return null;
-  const t = state.tisch;
+  const t = state.tisch ?? state.tischAlt;
   return {
     tisch: t ? { id: t.id, schluessel: t.schluessel, geheim: t.geheim } : null,
     meinTid: state.meinTid,

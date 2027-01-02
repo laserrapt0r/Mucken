@@ -2,7 +2,7 @@
 // Strategie „erst Netz, dann Zwischenspeicher“: Online kommt immer der aktuelle Stand,
 // offline der zuletzt geladene. Beim Installieren werden alle Dateien vorab gespeichert.
 // VERSION bei jeder Veröffentlichung erhöhen, damit alte Zwischenspeicher gelöscht werden.
-const VERSION = '0.7.4';
+const VERSION = '0.7.5';
 const CACHE = `mucken-${VERSION}`;
 
 const KARTEN = ['E', 'G', 'H', 'S'].flatMap((f) => ['A', '10', 'K', 'O', 'U', '9'].map((r) => `img/karten/${f}${r}.webp`));
@@ -48,27 +48,50 @@ function mitFrist(netz, req) {
   });
 }
 
+// Woher die Seite selbst kam (je Fenster): Kam sie nach der Frist aus dem Zwischenspeicher, kommen auch
+// ihre Dateien von dort; kam sie frisch aus dem Netz, warten auch die Dateien aufs Netz (ohne Frist).
+// So mischt ein Seitenaufruf nie alte und neue Module (ein geänderter Import würde den Start verhindern).
+const herkunft = new Map(); // clientId -> 'netz' | 'cache'
+
+function ablegen(req, res) {
+  if (res.ok && res.type === 'basic') {
+    const kopie = res.clone();
+    // Ohne Anfrageteil ablegen: Sonst wüchse der Speicher mit jedem Link, der „?…“ anhängt.
+    const u = new URL(req.url);
+    u.search = '';
+    caches.open(CACHE).then((c) => c.put(u.href, kopie)).catch(() => {});
+  }
+  return res;
+}
+
+// Fehlerseite des Servers (etwa während einer Veröffentlichung): lieber den gespeicherten Stand.
+const stattFehler = (req) => (res) => (res.ok ? res : caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? res));
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   // Nur eigene GET-Anfragen; alles andere (es gibt nichts anderes) geht unverändert durch.
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  event.respondWith(
-    // no-cache: beim Server nachfragen (ETag), damit nach einer Veröffentlichung kein Mischstand
-    // aus HTTP-Zwischenspeicher und neuer Fassung entsteht.
+  // no-cache: beim Server nachfragen (ETag), damit kein Mischstand mit dem HTTP-Zwischenspeicher entsteht.
+  const netz = () => fetch(req, { cache: 'no-cache' }).then((res) => ablegen(req, res));
+  if (req.mode === 'navigate') {
     // Höchstens 4 Sekunden aufs Netz warten: Mit einem Balken Mobilfunk bliebe die Seite sonst lange weiß.
     // Dann aus dem Zwischenspeicher; die Netzantwort wird trotzdem noch abgelegt, wenn sie kommt.
-    mitFrist(fetch(req, { cache: 'no-cache' })
-      .then((res) => {
-        if (res.ok && res.type === 'basic') {
-          const kopie = res.clone();
-          // Ohne Anfrageteil ablegen: Sonst wüchse der Speicher mit jedem Link, der „?…“ anhängt.
-          const u = new URL(req.url);
-          u.search = '';
-          caches.open(CACHE).then((c) => c.put(u.href, kopie)).catch(() => {});
-        }
-        return res;
-      }), req)
-      .catch(() => caches.match(req, { ignoreSearch: true })
-        .then((hit) => hit ?? (req.mode === 'navigate' ? caches.match('index.html') : Response.error()))),
-  );
+    const fenster = event.resultingClientId;
+    if (herkunft.size > 50) herkunft.clear();
+    event.respondWith(
+      mitFrist(netz(), req)
+        .then(stattFehler(req))
+        .then((res) => { if (fenster) herkunft.set(fenster, 'netz'); return res; })
+        .catch(() => {
+          if (fenster) herkunft.set(fenster, 'cache');
+          return caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? caches.match('index.html'));
+        }),
+    );
+    return;
+  }
+  if (herkunft.get(event.clientId) === 'cache') {
+    event.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? netz()));
+    return;
+  }
+  event.respondWith(netz().then(stattFehler(req)).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? Response.error())));
 });

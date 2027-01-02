@@ -1705,6 +1705,7 @@ button:disabled { cursor: default; }
 
 /* Niedrige Fenster: Hausregeln etwas dichter, damit alles auf eine Seite passt. */
 @media (max-height: 760px) {
+  .screen-start { gap: clamp(0.3rem, 1.5dvh, 1.4rem); } /* mit „Partie fortsetzen“ passt alles */
   .regel-raster, .regel-spalte { row-gap: 0.35rem; }
   .tafel-feld { padding-bottom: 0.35rem; }
   .tafel-feld legend { font-size: 1.2rem; }
@@ -1925,4 +1926,52 @@ h1[tabindex='-1']:focus, h2[tabindex='-1']:focus { outline: none; }
   .tafel-stand { line-height: 1.12; }
   .stand-paar { padding-top: 0.15rem; padding-bottom: 0.15rem; }
   .stand-regeln { margin-top: 0.25rem; }
+}
+
+/* ---------------- Große Bildschirme (4K, QHD, große Monitore) ----------------
+   Die Grundschrift wächst schon mit (oben). Hier zusätzlich: Die Stube nutzt die ganze Breite,
+   Karten, Bierdeckel und die kleinen Schriften werden größer, wo die Höhe es hergibt.
+   Gilt ab 1700×900 CSS-Pixeln: 4K- und QHD-Bildschirme, aber auch Full-HD-Monitore und große Laptops
+   (etwa 1920×960 Fensterinhalt) – dort muss alles ebenfalls ohne Scrollen passen. Nie auf Handy oder Tablet. */
+@media (min-width: 1700px) and (min-height: 900px) {
+  :root {
+    --hw: min(12.5vw, 15dvh, 11rem);   /* Karte in der Hand */
+    --kw: min(8.5vw, 11.5dvh, 9rem);   /* Karte im Stich */
+    --rw: min(3.4vw, 5.2dvh, 3.5rem); /* Rückseiten der Mitspieler */
+  }
+  .stube {
+    max-width: none;
+    grid-template-columns: minmax(14.375rem, 18rem) minmax(0, 1fr);
+    column-gap: 1.4rem;
+  }
+  .tafel-stand { font-size: 1.35rem; }
+  .stand-titel { font-size: 1.8rem; }
+  .werkzeug .brett-mini { font-size: 1.25rem; }
+  .platz .deckel { --dw: min(9.5vw, 14.5dvh, 11rem); }
+  .platz.pos-2 .deckel { --dw: min(9.5vw, 13dvh, 10rem); }
+  .platz.pos-0 .deckel { --dw: min(8vw, 12dvh, 9rem); }
+  .stich { top: 53%; }
+  .rolle { font-size: 1.05rem; }
+  .tisch-meldung { font-size: 1.25rem; padding: 0.3rem 1.1rem; }
+  .sprechblase { font-size: 1.55rem; }
+  .sprechblase.spruch { font-size: 1.35rem; }
+  .ansage { max-width: min(92%, 44rem); }
+  .ansage-frage { font-size: 1.5rem; }
+  .ansage .brett { font-size: 1.45rem; }
+  .ansage.im-spiel { max-width: min(64%, 40rem); }
+  .ansage.im-spiel .brett { font-size: 1.2rem; } /* Kontra-Frage im Spiel bleibt knapp: der Stich soll frei bleiben */
+  .kontra-knopf { font-size: 1.55rem; }
+
+  /* Startseite: Fächer und Schilder größer, aber an die Höhe gebunden (bis zu fünf Knöpfe). */
+  .start-faecher { --fw: min(12.5vw, 11dvh, 10rem); }
+  .start-wahl { min-width: 27rem; }
+  .start-wahl .brett { font-size: clamp(1.4rem, 2.9dvh, 1.65rem); }
+  .start-wahl .brett-gross { font-size: clamp(1.8rem, 3.7dvh, 2.1rem); }
+  .start-fuss { max-width: 42rem; }
+
+  /* Tisch besetzen: größere Bierdeckel und Schrift in der rechten Spalte. */
+  .deckel-platz .deckel { --dw: min(17vw, 16.5dvh, 12rem); }
+  #regel-kurz, .bot-stufe { font-size: 1.1rem; }
+  .modus-titel { font-size: 1.55rem; }
+  .modus-text { font-size: 1.1rem; }
 }

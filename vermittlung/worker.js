@@ -39,6 +39,7 @@ const NUTZLAST_MUSTER = /^[A-Za-z0-9_-]+$/;
 // Verbindungen ein. Klappt das nicht, trennt Cloudflare die Verbindung, und der Gast kommt über
 // denselben Link von selbst zurück.
 const TURN_GUELTIG_S = 2 * 3600;
+const KLOPFEN_WDH_MS = 3000; // erneutes Klopfen derselben Kennung frühestens nach dieser Zeit wirksam
 const TURN_ERNEUERN_MS = 60 * 60 * 1000; // frühestens so oft bekommt der Gastgeber neue Zugangsdaten
 const TURN_GB_PRO_MONAT_VORGABE = 50; // eigene Monatsgrenze, weit unter den 1.000 freien GB von Cloudflare
 const STATISTIK_CACHE_S = 300; // so lange gilt eine Abfrage des Verbrauchs
@@ -237,8 +238,11 @@ export default {
       const daten = await r.json();
       // Das Durable Object sagt, ob TURN zusteht; geholt wird es hier (mit Obergrenzen). Ein Fehler dabei
       // darf die Antwort nicht verderben: Der Tisch hat seinen Teil (etwa eine Übernahme) schon festgeschrieben.
-      const turn = r.status === 200 && daten.turn === true;
+      // TURN nur noch für Tische; die alten Einzel-Einladungen (/v1/e) nutzt die Seite nicht mehr.
+      const turn = tisch && r.status === 200 && daten.turn === true;
+      const rueck = daten.turnRueck;
       delete daten.turn;
+      delete daten.turnRueck;
       if (turn) {
         try {
           if (env.TURN_KEY_ID && env.TURN_API_TOKEN && !(await grenzeErreicht(env, request, 'turn')) && !(await turnAnschlussVoll(env, request)) && !(await turnTagVoll(env)) && !(await turnMonatVoll(env))) {
@@ -249,6 +253,13 @@ export default {
             }
           }
         } catch { /* dann ohne TURN */ }
+        // Nicht ausgegeben: Der Tisch bekommt sein Kontingent zurück (sonst ließe es sich über die
+        // Anschlussgrenze hinweg leeren).
+        if (!daten.iceServers && tisch && rueck && typeof rueck === 'object') {
+          try {
+            await stub.fetch(new Request('https://intern/turn-zurueck', { method: 'POST', body: JSON.stringify(rueck), headers: kopf }));
+          } catch { /* dann eben nicht */ }
+        }
       }
       return antwort(r.status, daten, herkunft);
     } catch (e) {
@@ -509,6 +520,17 @@ export class Tisch {
 
     let { t, jetzt, lebt, gastgeber, verwaist } = await lesen();
 
+    // Nur intern (von außen nicht erreichbar): Der Worker konnte zugestandenes TURN nicht ausgeben
+    // (Anschluss-, Tages- oder Monatsgrenze). Dann zählt es auch nicht gegen diesen Tisch.
+    if (art === 'turn-zurueck' && request.method === 'POST') {
+      if (!lebt) return json(204, null);
+      if (t.turnTag?.a === Math.floor(jetzt / 86400000) && t.turnTag.n > 0) t.turnTag.n--;
+      if (Number.isFinite(body.h) && !gast) t.hostTurnZeit = body.h;
+      const e = gast ? await speicher.get(`g:${gast}`) : null;
+      if (e?.turnN > 0) { e.turnN--; await speicher.put({ t, [`g:${gast}`]: e }); } else await speicher.put('t', t);
+      return json(204, null);
+    }
+
     if (art === 't' && request.method === 'PUT') {
       if (!geheimH || (body.info !== undefined && !infoOk(body.info))) return json(400, { fehler: 'daten' });
       if (lebt && !gastgeber) return json(409, { fehler: t.alt?.includes(geheimH) ? 'abgeloest' : 'belegt' });
@@ -524,11 +546,13 @@ export class Tisch {
         t.herzschlag = jetzt;
         t.zeit = jetzt;
       }
-      const turn = body.turn === true && jetzt - (t.hostTurnZeit ?? 0) > TURN_ERNEUERN_MS && this.turnFrei(t, jetzt);
+      const altTurn = t.hostTurnZeit ?? 0;
+      // Erst wenn schon einmal jemand angeklopft hat: Ein bloß angelegter Tisch bekommt kein TURN.
+      const turn = body.turn === true && t.angeklopft === true && jetzt - altTurn > TURN_ERNEUERN_MS && this.turnFrei(t, jetzt);
       if (turn) t.hostTurnZeit = jetzt;
       await speicher.put('t', t);
       if (!(await speicher.getAlarm())) await speicher.setAlarm(jetzt + AUFRAEUMEN_MS);
-      return json(200, { ok: true, epoche: t.epoche, turn });
+      return json(200, { ok: true, epoche: t.epoche, turn, ...(turn ? { turnRueck: { h: altTurn } } : {}) });
     }
     if (art === 't' && request.method === 'GET') {
       if (!lebt) return json(404, { fehler: 'abgelaufen' });
@@ -556,9 +580,13 @@ export class Tisch {
       // Wer schon einen laufenden Beitritt hat, darf immer weiter anklopfen (zählt nicht mit).
       if (!bekannt && (t.klopfen.n >= KLOPFEN_PRO_STUNDE || (t.klopfen.q[quelle] ?? 0) >= KLOPFEN_JE_QUELLE
         || offenHier >= OFFEN_JE_QUELLE || Object.keys(t.gaeste).length >= MAX_OFFEN)) return json(429, { fehler: 'voll' });
+      // Dieselbe Kennung klopft binnen drei Sekunden erneut: gilt als dasselbe Klopfen. Sonst erzeugte jedes
+      // erneute Klopfen (zählt ja nicht mit) beim Gastgeber eine neue Verbindung samt Adresssuche.
+      if (bekannt && jetzt - t.gaeste[gast] < KLOPFEN_WDH_MS) return json(200, { gast, epoche: t.epoche, verwaist });
       if (!bekannt) {
         t.klopfen.n++;
         t.klopfen.q[quelle] = (t.klopfen.q[quelle] ?? 0) + 1;
+        t.angeklopft = true;
       }
       const id = bekannt ? gast : zufallHex();
       const alt = bekannt ? await speicher.get(`g:${id}`) : null;
@@ -653,7 +681,7 @@ export class Tisch {
             e.turnN++;
             await speicher.put({ t, [`g:${gast}`]: e });
           }
-          return json(200, { angebot: e.angebot, epoche: t.epoche, turn });
+          return json(200, { angebot: e.angebot, epoche: t.epoche, turn, ...(turn ? { turnRueck: { gast } } : {}) });
         }
         if (gewartet) return json(200, { warte: true, verwaist });
         if (!this.gastWarten.has(gast)) this.gastWarten.set(gast, new Set());
@@ -710,7 +738,7 @@ export class Tisch {
       if (turn) t.hostTurnZeit = jetzt;
       await speicher.put('t', t);
       this.alleWecken('abgeloest', 'weg');
-      return json(200, { ok: true, epoche: t.epoche, turn, kiste });
+      return json(200, { ok: true, epoche: t.epoche, turn, kiste, ...(turn ? { turnRueck: { h: 0 } } : {}) });
     }
     if (art === 'uebergeben' && request.method === 'POST') {
       if (!gastgeber) return nichtGastgeber(t, lebt);

@@ -381,14 +381,16 @@ export function turnBisAus(ice) {
   return bis.length ? Math.min(...bis) : null;
 }
 
-// Vom Gastgeber nachgereichte TURN-Zugangsdaten streng prüfen (wie die des Dienstes): nur stun:/turn(s):-
-// Adressen, kurze Texte, höchstens vier Einträge, Ablauf in den nächsten Stunden.
+// Vom Gastgeber nachgereichte TURN-Zugangsdaten streng prüfen: nur die Server des Vermittlungsdienstes
+// (TURN von Cloudflare, bekannte STUN-Server), kurze Texte, höchstens vier Einträge, Ablauf in den nächsten
+// Stunden. So kann ein Gastgeber seine Gäste nicht auf fremde Server umleiten.
+const TURN_NACHGEREICHT = /^turns?:turn\.cloudflare\.com(:\d{1,5})?(\?transport=(udp|tcp))?$/;
 function turnPruefen(liste, bis) {
   if (!Array.isArray(liste)) return null;
   const jetzt = Date.now();
   const ablauf = Number.isFinite(bis) && bis > jetzt && bis < jetzt + 12 * 3600 * 1000 ? bis : null;
   const aus = liste.slice(0, 4).map((s) => ({
-    urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && /^(stun|turns?):[^\s]{1,200}$/.test(u)).slice(0, 8),
+    urls: [].concat(s?.urls ?? []).filter((u) => typeof u === 'string' && (TURN_NACHGEREICHT.test(u) || stunErlaubt(u))).slice(0, 8),
     ...(typeof s?.username === 'string' ? { username: s.username.slice(0, 512) } : {}),
     ...(typeof s?.credential === 'string' ? { credential: s.credential.slice(0, 512), ...(ablauf ? { bis: ablauf } : {}) } : {}),
   })).filter((s) => s.urls.length);
@@ -542,7 +544,9 @@ export class Host {
       if (peer.lost || !safeSend(peer.channel, { type: 'ice', sdp: pc.localDescription.sdp })) return false;
       const ok = await new Promise((res) => {
         peer.neustartFertig = res;
-        setTimeout(() => res(false), ICE_TIMEOUT + 5000);
+        // Der Gast sammelt bis zu ICE_TIMEOUT lang (mit neuen TURN-Servern dauert das): großzügig warten,
+        // damit seine Antwort nicht erst nach dem Zurücksetzen ankommt.
+        setTimeout(() => res(false), 2 * ICE_TIMEOUT + 5000);
       });
       if (!ok && !peer.lost && pc.signalingState === 'have-local-offer') {
         await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
@@ -569,7 +573,10 @@ export class Host {
     }
     if (!safeSend(peer.channel, { type: 'turn', ice: iceFuerLeitung(ice), bis })) return false;
     const ok = await this.iceNeustart(vid);
-    if (ok) peer.turnBis = bis;
+    if (ok) {
+      peer.turnBis = bis;
+      safeSend(peer.channel, { type: 'turn-ok', bis }); // erst jetzt zählt beim Gast der neue Ablauf
+    }
     return ok;
   }
 
@@ -670,6 +677,7 @@ export class Guest {
         if (!msg) return;
         if (msg.type === 'ice') return this.iceAntwort(pc, msg);
         if (msg.type === 'turn') return this.turnUebernehmen(pc, msg);
+        if (msg.type === 'turn-ok') { if (this.pc === pc && this.turnBisNeu && msg.bis === this.turnBisNeu) this.turnBis = this.turnBisNeu; return; }
         this.onMessage?.(msg);
       };
     };
@@ -693,7 +701,8 @@ export class Guest {
     if (this.pc !== pc || !ice) return;
     try {
       serverTauschen(pc, [...(this.basisIce ?? []), ...ice]);
-      this.turnBis = turnBisAus(ice);
+      // Vormerken: Gilt erst, wenn der Gastgeber den gelungenen Neustart bestätigt ('turn-ok').
+      this.turnBisNeu = turnBisAus(ice);
     } catch { /* dann bleibt es beim Neuverbinden nach dem Ablauf */ }
   }
 

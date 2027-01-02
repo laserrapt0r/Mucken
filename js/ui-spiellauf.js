@@ -196,7 +196,7 @@ export function nextRound() {
 
 export function partieSpeichern() {
   const g = state.game;
-  if (!g || (state.mode !== 'local' && state.mode !== 'host')) return;
+  if (!g || state.abgeloest || (state.mode !== 'local' && state.mode !== 'host')) return;
   const types = state.mode === 'host'
     ? state.hostTypes.map((t, i) => (state.substituted.has(i) ? 'remote' : t))
     : state.localTypes.slice();

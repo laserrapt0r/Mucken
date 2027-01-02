@@ -37,15 +37,19 @@ Cloudflare Realtime TURN kostet nach einem Freikontingent von **1.000 GB im Mona
 ausgehenden Verkehrs. Eine Mucken-Partie braucht über TURN grob 1–5 MB. Ein echtes Risiko entsteht
 daher nur durch Missbrauch. Deshalb gibt der Dienst Zugangsdaten nur an einem offenen Tisch aus:
 
-- **Gastgeber:** höchstens einmal je Stunde (zum Auffrischen) je Tisch.
+- **Gastgeber:** höchstens einmal je Stunde (zum Auffrischen) je Tisch, und erst wenn schon einmal jemand
+  angeklopft hat. Ein bloß angelegter Tisch bekommt kein TURN.
 - **Gast:** erst, wenn der Gastgeber ihm ein Angebot gemacht hat (beim Abholen), höchstens dreimal je
   Gast-Zeichen. Wer nur anklopft – auch ein Gesperrter –, bekommt nichts.
 - **Je Tisch:** höchstens 250 Zugangsdaten am Tag. Anklopfen: 2000 neue Klopfer in der Stunde, davon 120 und
-  gleichzeitig 10 offene je Anschluss; wer schon einen laufenden Beitritt hat, klopft frei weiter. Eine Ablehnung
+  gleichzeitig 10 offene je Anschluss; wer schon einen laufenden Beitritt hat, klopft frei weiter (klopft dieselbe
+  Kennung binnen 3 Sekunden erneut, gilt das als dasselbe Klopfen). Eine Ablehnung
   belegt ihren Platz nur noch 15 Sekunden. Wer den Link hat und viele Anschlüsse nutzt, kann einen Tisch trotzdem
   eine Weile verstopfen – dann hilft „Neuer Link“.
 - **Pro IP-Adresse (IPv6: je /48):** höchstens 20 Abrufe je Stunde und 60 je Tag. Ein einzelner
-  Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen.
+  Anschluss kann die Tagesgrenze des Dienstes also nicht allein aufbrauchen. Scheitert die Ausgabe an
+  dieser oder einer der folgenden Grenzen, bekommt der Tisch seinen Anteil zurück: Über viele Abrufe von
+  einem Anschluss lässt sich das Tageskontingent eines Tisches so nicht leeren.
 - **Für den ganzen Dienst:** höchstens `TURN_PRO_TAG` Zugangsdaten je Tag, voreingestellt 300. Danach
   gibt es bis zum nächsten Tag kein TURN mehr, das Spiel verbindet dann ohne Relais.
 - **Eigene Monatsgrenze:** Der Dienst fragt alle 5 Minuten bei Cloudflare ab, wie viel TURN-Verkehr
@@ -121,7 +125,7 @@ verschlüsselt Angebote und Antworten (AES-GCM) und bleibt im Browser.
 
 `id` besteht aus 22 Zeichen base64url (128 Bit Zufall), `geheim`, `gast` und `token` aus 32 Hex-Zeichen.
 Verwaist ist ein Tisch, wenn der Gastgeber 45 Sekunden nicht mehr gewartet hat. Die ältere
-Einzel-Einladung unter `/v1/e/:id` bleibt für Seiten älterer Versionen erhalten.
+Einzel-Einladung unter `/v1/e/:id` bleibt für Seiten älterer Versionen erhalten, gibt aber kein TURN mehr aus.
 
 Obergrenzen je IP-Adresse und Stunde: 120 Tische bzw. Einladungen, 600 Lese- bzw. Klopf-Anfragen, 2000
 Abhol-Anfragen, 20 TURN-Abrufe. Das Warten des Gastgebers am Tisch zählt nicht mit: Es ist sein

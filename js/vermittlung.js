@@ -128,9 +128,10 @@ const jsonLesbar = async (schluessel, b64) => {
 // ---------- Gastgeber ----------
 
 // Tisch öffnen oder auffrischen. info = { host, v } (verschlüsselt, Gäste sehen es vor dem Anklopfen).
-// Liefert { epoche, ice } – ice sind TURN-Einträge (höchstens stündlich neue, sonst []).
-export async function tischOeffnen(tisch, info) {
-  const d = await anfrage('PUT', `/v1/t/${tisch.id}`, { geheim: tisch.geheim, turn: true, ...(info ? { info: await verschluesseln(tisch.schluessel, JSON.stringify(info)) } : {}) });
+// Liefert { epoche, ice } – ice sind TURN-Einträge, nur mit turn = true (höchstens stündlich neue, sonst []).
+// Nur anfordern, wo die Einträge auch übernommen werden: Der Dienst gibt sie nur einmal je Stunde aus.
+export async function tischOeffnen(tisch, info, { turn = false } = {}) {
+  const d = await anfrage('PUT', `/v1/t/${tisch.id}`, { geheim: tisch.geheim, ...(turn ? { turn: true } : {}), ...(info ? { info: await verschluesseln(tisch.schluessel, JSON.stringify(info)) } : {}) });
   return { epoche: d?.epoche ?? null, ice: iceAus(d) ?? [] };
 }
 

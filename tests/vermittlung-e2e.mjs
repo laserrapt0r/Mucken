@@ -183,22 +183,23 @@ check(tbCarl?.leute.length >= 3 && tbCarl.leute.every((x) => !echteTids.includes
 check(tbCarl.leute.filter((x) => x.t === tbCarl.du.t).length === 1, 'Die eigene Ersatz-Kennung passt zum eigenen Eintrag („du“)');
 
 // TURN-Zugangsdaten unbemerkt erneuern: neue Server eintragen, dem Gast schicken, neu aushandeln.
-// Ohne echten TURN-Server (Schein-Adresse): Die Verbindung muss dabei einfach stehen bleiben.
+// Mit Schein-Zugangsdaten (der TURN-Server lehnt sie ab): Die Verbindung muss dabei einfach stehen bleiben.
 const erneuert = await host.evaluate(async () => {
   const { state } = await import('/js/ui-basis.js');
   const vid = [...state.leute.values()].find((p) => p.name === 'Ben')?.vid;
   const bis = Date.now() + 2 * 3600 * 1000;
   const peer = state.host.peers.get(vid);
   const vorher = { vid: !!vid, peer: !!peer, open: peer?.open, neustart: peer?.neustart, sig: peer?.pc.signalingState };
-  const ok = await state.host.turnErneuern(vid, [{ urls: ['turn:127.0.0.1:3479?transport=udp'], username: 'u', credential: 'c', bis }]);
+  const ok = await state.host.turnErneuern(vid, [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c', bis }]);
   return { ok, bis, turnBis: state.host.peers.get(vid)?.turnBis, vorher, nachher: peer?.pc.signalingState };
 });
 check(erneuert.ok && erneuert.turnBis === erneuert.bis, `Gastgeber erneuert die Zugangsdaten einer laufenden Verbindung (${JSON.stringify(erneuert)})`);
+await ben.waitForTimeout(500); // 'turn-ok' des Gastgebers abwarten
 const benTurn = await ben.evaluate(async () => {
   const { state } = await import('/js/ui-basis.js');
   return { bis: state.guest?.turnBis, verbunden: state.guestVerbunden, offen: state.guest?.isOpen(), server: JSON.stringify(state.guest?.pc?.getConfiguration().iceServers) };
 });
-check(benTurn.bis === erneuert.bis && /3479/.test(benTurn.server), `Gast hat die neuen Zugangsdaten übernommen (${benTurn.bis === erneuert.bis})`);
+check(benTurn.bis === erneuert.bis && /turn\.cloudflare\.com/.test(benTurn.server), `Gast hat die neuen Zugangsdaten übernommen (${benTurn.bis === erneuert.bis})`);
 await ben.waitForTimeout(3000);
 check(benTurn.verbunden && await ben.evaluate(async () => (await import('/js/ui-basis.js')).state.guest?.isOpen()) && !(await ben.locator('#screen-tisch').isHidden()), 'Verbindung bleibt dabei stehen, Ben bleibt am Tisch');
 

@@ -36,7 +36,7 @@ export const ausweisText = (tischId, fp) => `mucken-ausweis|${tischId ?? ''}|${f
 
 let geladen = null;
 
-async function laden() {
+async function gespeichert() {
   try {
     const d = JSON.parse(localStorage.getItem(AUSWEIS_KEY) ?? 'null');
     if (d && oeffentlichOk(d.pub) && typeof d.priv?.d === 'string') {
@@ -45,13 +45,24 @@ async function laden() {
       return { pub, priv, tid: await tidVon(pub) };
     }
   } catch { /* beschädigt oder kein Speicher: neu erzeugen */ }
+  return null;
+}
+
+async function laden() {
+  const da = await gespeichert();
+  if (da) return da;
   const paar = await crypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
   const privJwk = await crypto.subtle.exportKey('jwk', paar.privateKey);
   const pubJwk = await crypto.subtle.exportKey('jwk', paar.publicKey);
   const pub = { kty: 'EC', crv: 'P-256', x: pubJwk.x, y: pubJwk.y };
+  // Hat ein zweiter Tab (erster Start in zwei Tabs) inzwischen einen Ausweis abgelegt, gilt dessen:
+  // Sonst arbeitete einer der beiden mit einer Kennung, die nirgends gespeichert ist.
   try {
-    localStorage.setItem(AUSWEIS_KEY, JSON.stringify({ pub, priv: privJwk }));
+    const jetzt = (() => { try { return JSON.parse(localStorage.getItem(AUSWEIS_KEY) ?? 'null'); } catch { return null; } })();
+    if (!(jetzt && oeffentlichOk(jetzt.pub) && typeof jetzt.priv?.d === 'string')) localStorage.setItem(AUSWEIS_KEY, JSON.stringify({ pub, priv: privJwk }));
   } catch { /* privater Modus: gilt nur für diese Sitzung */ }
+  const schon = await gespeichert();
+  if (schon && schon.tid !== await tidVon(pub)) return schon;
   const priv = await crypto.subtle.importKey('jwk', privJwk, ALG, false, ['sign']);
   return { pub, priv, tid: await tidVon(pub) };
 }

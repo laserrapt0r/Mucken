@@ -88,6 +88,12 @@ ok(doppelt.filter((x) => x[0] === 200).length === 1, `gleichzeitige Antworten: g
 const [tw2, twd2] = await j('POST', `${T}/warten`, { geheim: hg });
 ok(tw2 === 200 && twd2.ereignisse.length === 1 && twd2.ereignisse[0].art === 'antwort' && twd2.ereignisse[0].gast === gA, 'Gastgeber bekommt die Antwort');
 ok((await j('POST', `${T}/abholen`, { gast: gA }))[0] === 404, 'erledigter Beitritt ist weg');
+// Sofort erneut: gilt als dasselbe Klopfen (kein neues Ereignis beim Gastgeber).
+const [k1b, kd1b] = await j('POST', `${T}/klopfen`, { gast: gC, anfrage: 'NAMEC1b' });
+ok(k1b === 200 && kd1b.gast === gC, 'sofortiges erneutes Klopfen: dasselbe Zeichen');
+const [twC, twdC] = await j('POST', `${T}/warten`, { geheim: hg });
+ok(twC === 200 && !twdC.ereignisse.some((e) => e.gast === gC), 'sofortiges erneutes Klopfen erzeugt kein neues Ereignis');
+await warte(3100);
 const [k2, kd2] = await j('POST', `${T}/klopfen`, { gast: gC, anfrage: 'NAMEC2' });
 ok(k2 === 200 && kd2.gast === gC, 'erneutes Klopfen behält das Zeichen');
 // Ein neues Warten löst ein altes ab (Netzwechsel): Die Ereignisse gehen an das neue.
