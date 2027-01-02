@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.6.1 – 02.01.2027
+
+- Im Mehrgerätespiel steht links auf der Tafel, wer am Tisch sitzt (der Gastgeber mit 🔑, Bots als Anzahl), wer zuschaut und – für den Gastgeber – wer im Wartebereich steht. Antippen öffnet die ganze Liste „Leute“. Auf dem Handy bleibt es beim Knopf „Leute“.
+
 ## 0.6.0 – 02.01.2027
 
 - **Ein Link für alle:** Beim Besetzen gibt es nur noch einen Tisch-Link. Wer ihn öffnet, kommt in den **Wartebereich**; der Gastgeber tippt den Namen an und setzt die Person an einen Platz, lässt sie zuschauen oder schickt sie weg. Bis zu 100 Leute einschließlich Zuschauer.

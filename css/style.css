@@ -1213,6 +1213,16 @@ button:disabled { cursor: default; }
 .stand-regeln { margin-top: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
 .stand-regeln summary { cursor: pointer; }
 .stand-regeln ul { margin: 0.2rem 0 0; padding-left: 1rem; }
+/* Leute links auf der Tafel (Mehrgerät); antippen öffnet die ganze Liste */
+.stand-leute { margin-top: 0.5rem; }
+.stand-leute-knopf {
+  display: block; width: 100%; padding: 0.3rem 0 0; border: 0; border-top: 0.0625rem solid rgba(241, 238, 226, 0.2);
+  background: none; color: var(--kreide); font: inherit; font-size: 1rem; line-height: 1.3; text-align: left; cursor: pointer;
+}
+.stand-leute-knopf:focus-visible { outline: 0.125rem solid var(--gold, #e8c66a); outline-offset: 0.125rem; }
+.stand-leute-titel { color: var(--kreide-matt); }
+.stand-leute-zeile { display: block; }
+.stand-leute-zeile.wartet .stand-leute-titel { color: var(--gold-hell); }
 
 /* Papierzettel */
 .zettel {
@@ -1542,6 +1552,7 @@ button:disabled { cursor: default; }
 
 /* Hochkant: Stand oben, Tisch, Hand, Werkzeugleiste. */
 @media (max-width: 860px) and (orientation: portrait) {
+  .stand-leute { display: none; } /* dort reicht der Knopf „Leute“ */
   .stube {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -1629,6 +1640,7 @@ button:disabled { cursor: default; }
 
 /* Handy quer: Startseite zweispaltig, Stand schmaler. */
 @media (max-height: 520px) and (orientation: landscape) {
+  .stand-leute { display: none; } /* dort reicht der Knopf „Leute“ */
   .screen-start {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);

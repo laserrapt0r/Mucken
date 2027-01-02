@@ -11,7 +11,7 @@ import { begriff, berechneTipp } from './ui-einsteiger.js';
 import { chatAktiv, chatAnzeigen } from './ui-gespraech.js';
 import { rerender } from './app.js';
 import { botUebernimmt, restzeit } from './ui-besetzen.js';
-import { leuteKnopf } from './ui-leute.js';
+import { leuteKnopf, leuteTafel } from './ui-leute.js';
 
 // ---------- Darstellung: Tisch ----------
 
@@ -887,6 +887,9 @@ export function renderStand(view, viewer) {
   for (const line of rulesSummary(r)) ul.append(el('li', '', line));
   regeln.append(ul);
   box.append(regeln);
+  box.append(el('div', 'stand-leute'));
+  box.lastChild.id = 'stand-leute';
+  leuteTafel();
 }
 
 export function renderLog(view) {

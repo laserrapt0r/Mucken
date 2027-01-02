@@ -695,6 +695,16 @@ async function wiederverbinden(host, guest, label) {
   await opa.waitForTimeout(500);
   check(await opa.locator('#hand .karte').count() === 0 && /Du schaust zu/.test(await opa.textContent('#hand')), 'Zuschauer sieht keine Handkarten');
   check(!(await visible(opa, '#ansage button')), 'Zuschauer kann nicht ansagen');
+  // Links auf der Tafel: alle am Tisch, Zuschauer; antippen öffnet die Leute-Liste.
+  const tafelH = await host.textContent('#stand-leute');
+  const tafelG = await gast.textContent('#stand-leute');
+  check(/Am Tisch: 🔑 Wirtin, Bärbel \+ 2 Bots/.test(tafelH) && /Zuschauer: Opa/.test(tafelH), `Tafel des Gastgebers listet alle (${tafelH})`);
+  check(/Bärbel \(du\)/.test(tafelG) && /Zuschauer: Opa/.test(tafelG), `Tafel des Gastes listet alle (${tafelG})`);
+  check(await host.evaluate(() => document.querySelector('#stand-leute').getBoundingClientRect().bottom <= document.querySelector('#stand').getBoundingClientRect().bottom + 1), 'Tafel-Liste ist ganz zu sehen (1280×720)');
+  await domClick(gast.locator('#stand-leute button'));
+  check(await visible(gast, '#leute-dialog[open]'), 'Antippen der Tafel-Liste öffnet „Leute“');
+  await shot(host, 'host-tafel-leute');
+  await domClick(gast.locator('#leute-zu'));
   const fertig = await Promise.all([playUntilResult(host, { maxSteps: 1500 }), playUntilResult(gast, { maxSteps: 1500 })]);
   check(fertig[0] && fertig[1], 'Runde mit Zuschauer endet');
   await opa.waitForSelector('#result:not([hidden])', { timeout: 15000 })

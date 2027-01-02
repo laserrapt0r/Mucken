@@ -777,9 +777,58 @@ export function leuteKnopf() {
 
 export function leuteAnzeigen() {
   leuteKnopf();
+  leuteTafel();
   if ($('leute-dialog').open) leuteListe();
   leuteReihen();
   einladungZeigen();
+}
+
+// Kurze Liste links auf der Tafel (Mehrgerät): wer spielt, wer zuschaut, wer wartet.
+// Antippen öffnet „Leute“. Auf kleinen Bildschirmen blendet das CSS sie aus (dort gibt es den Knopf).
+export function leuteTafel() {
+  const box = $('stand-leute');
+  if (!box) return;
+  box.replaceChildren();
+  const host = state.mode === 'host';
+  const tb = state.tischbuch;
+  box.hidden = !(host || (state.mode === 'guest' && tb));
+  if (box.hidden) return;
+  const spieler = [];
+  const zusch = [];
+  let warten = [];
+  if (host) {
+    for (let i = 0; i < 4; i++) {
+      const p = personAufPlatz(i);
+      spieler.push({ n: p ? p.name : state.names[i], g: p?.tid === state.meinTid, bot: !p || state.substituted.has(i), weg: !!p && p.tid !== state.meinTid && !p.da });
+    }
+    for (const p of sortierteLeute()) {
+      if (p.rolle === 'zuschauer') zusch.push({ n: p.name, g: p.tid === state.meinTid, weg: !p.da });
+    }
+    warten = sortierteLeute().filter((p) => p.rolle === 'warten' && p.da);
+  } else {
+    for (let i = 0; i < 4; i++) {
+      const p = tb.leute.find((x) => x.r === 'p' && x.p === i);
+      const b = tb.bots.find((x) => x.p === i);
+      if (p || b) spieler.push({ n: p ? p.n : b.n, g: !!p?.g, bot: !p, weg: !!p?.w, du: p?.t === tb.du?.t });
+    }
+    for (const p of tb.leute) if (p.r === 'z') zusch.push({ n: p.n, g: !!p.g, weg: !!p.w, du: p.t === tb.du?.t });
+  }
+  const knopf = button('stand-leute-knopf', '', leuteOeffnen);
+  knopf.setAttribute('aria-label', tr('Leute am Tisch anzeigen', 'Show people at the table'));
+  const name = (x) => `${x.g ? '🔑 ' : ''}${x.n}${x.du ? tr(' (du)', ' (you)') : ''}${x.weg ? tr(' (weg)', ' (away)') : ''}`;
+  const kurz = (liste) => liste.slice(0, 3).map(name).join(', ') + (liste.length > 3 ? ` +${liste.length - 3}` : '');
+  // Mitspieler in einer Zeile (die Namen stehen ohnehin am Tisch), Bots nur als Anzahl.
+  const menschen = spieler.filter((x) => !x.bot);
+  const bots = spieler.length - menschen.length;
+  const zeile = (titel, text, klasse = '') => {
+    const z = el('span', `stand-leute-zeile${klasse}`);
+    z.append(el('span', 'stand-leute-titel', `${titel}: `), text);
+    return z;
+  };
+  knopf.append(zeile(tr('Am Tisch', 'At the table'), `${menschen.map(name).join(', ')}${bots ? tr(` + ${bots} Bot${bots > 1 ? 's' : ''}`, ` + ${bots} bot${bots > 1 ? 's' : ''}`) : ''}`));
+  if (zusch.length) knopf.append(zeile(tr('Zuschauer', 'Spectators'), kurz(zusch)));
+  if (warten.length) knopf.append(zeile(tr('Wartebereich', 'Waiting area'), kurz(warten.map((p) => ({ n: p.name }))), ' wartet'));
+  box.append(knopf);
 }
 
 let hinweisUhr = null;
