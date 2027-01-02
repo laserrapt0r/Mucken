@@ -5,6 +5,7 @@ import { $, SWEEP_DELAY_MS, button, el, state } from './ui-basis.js';
 import { humanCount } from './ui-spiellauf.js';
 import { rerender } from './app.js';
 import { freigegeben } from './ui-besetzen.js';
+import { tr } from './i18n.js';
 
 // ---------- Sprüche am Tisch ----------
 // Nur feste Sprüche aus sprache.js; über das Netz geht allein die Kennung.
@@ -81,7 +82,7 @@ export function zeigeChat(seat, text) {
   const names = state.mode === 'guest' ? state.guestView?.names : state.game?.names;
   const eigener = seat === eigenerSpruchSitz();
   if (!state.opt.chat && !eigener) return;
-  state.chatLog.push({ seat, name: names?.[seat] ?? `Platz ${seat + 1}`, text });
+  state.chatLog.push({ seat, name: names?.[seat] ?? tr(`Platz ${seat + 1}`, `Seat ${seat + 1}`), text });
   if (state.chatLog.length > CHAT_MAX_ZEILEN) state.chatLog.splice(0, state.chatLog.length - CHAT_MAX_ZEILEN);
   if (!eigener && !$('spruch-menue').open) $('spruch-knopf').classList.add('ungelesen');
   chatAnzeigen();
@@ -92,7 +93,7 @@ export function chatAnzeigen() {
   const an = chatAktiv();
   const zuschauer = state.mode === 'guest' && state.guestView?.seat === null;
   $('chat-teil').hidden = !an;
-  $('spruch-knopf').textContent = zuschauer ? 'Chat' : an ? 'Sagen' : 'Spruch';
+  $('spruch-knopf').textContent = zuschauer ? 'Chat' : an ? tr('Sagen', 'Say') : tr('Spruch', 'Quip');
   $('chat-eingabe').parentElement.hidden = zuschauer; // Zuschauer lesen nur mit
   $('spruch-liste').hidden = zuschauer;
   if (!an) return;

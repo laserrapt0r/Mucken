@@ -175,7 +175,7 @@ async function toSeating(page) {
 
 // ---------- 1. Ein Gerät ----------
 for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy', width: 390, height: 844 }]) {
-  const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.name === 'handy' ? 2 : 1 });
+  const ctx = await browser.newContext({ locale: 'de-DE', viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.name === 'handy' ? 2 : 1 });
   const page = await ctx.newPage();
   // Klänge zählen: jeder erzeugte Ton bzw. jedes Rauschen ist ein Knoten der Web Audio API.
   await page.addInitScript(() => {
@@ -384,11 +384,37 @@ for (const size of [{ name: 'breit', width: 1280, height: 720 }, { name: 'handy'
   await ctx.close();
 }
 
+// ---------- 1b. Sprache ----------
+{
+  const ctx = await browser.newContext({ locale: 'de-DE' });
+  const page = await ctx.newPage();
+  watchErrors(page, 'sprache');
+  await page.goto(URL_APP);
+  await page.waitForSelector('#screen-start:not([hidden])');
+  const fehlt = await page.evaluate(async () => (await import('/js/seite-sprache.js')).fehlendeTexte());
+  check(fehlt.length === 0, `Jeder feste Seitentext hat eine englische Fassung (${fehlt.slice(0, 5).join(' | ')})`);
+  check(!(await visible(page, '#sprach-dialog[open]')), 'Deutscher Browser: keine Sprachabfrage');
+  await domClick(page.locator('#nav-sprache'));
+  check(await page.evaluate(() => document.documentElement.lang) === 'en' && (await page.textContent('#start-neu')).trim() === 'New game', 'Flagge schaltet auf Englisch');
+  await page.reload();
+  await page.waitForSelector('#screen-start:not([hidden])');
+  check((await page.textContent('#start-neu')).trim() === 'New game', 'Englisch bleibt nach dem Neuladen');
+  await domClick(page.locator('#nav-sprache'));
+  check((await page.textContent('#start-neu')).trim() === 'Neues Spiel', 'Flagge schaltet zurück auf Deutsch');
+  await ctx.close();
+  const ctxEn = await browser.newContext({ locale: 'en-GB' });
+  const en = await ctxEn.newPage();
+  watchErrors(en, 'sprache-en');
+  await en.goto(URL_APP);
+  check(await en.waitForSelector('#sprach-dialog[open]', { timeout: 5000 }).then(() => true, () => false), 'Englischer Browser: Sprachabfrage mit Flaggen');
+  await ctxEn.close();
+}
+
 // ---------- 2. Host und Gast über WebRTC ----------
 // Verbindet Gastgeber (Platz 1) und Gast (Platz 2) über Codes und teilt aus.
 async function connectPair({ hostBrowser = browser, guestBrowser = browser, label = '' } = {}) {
-  const hostCtx = await hostBrowser.newContext();
-  const guestCtx = await guestBrowser.newContext();
+  const hostCtx = await hostBrowser.newContext({ locale: 'de-DE' });
+  const guestCtx = await guestBrowser.newContext({ locale: 'de-DE' });
   const host = await hostCtx.newPage();
   const guest = await guestCtx.newPage();
   watchErrors(host, `host${label}`);
@@ -540,7 +566,7 @@ async function wiederverbinden(host, guest, label) {
   const { hostCtx, guestCtx, host, guest } = await connectPair();
   await guest.waitForSelector('#hand .karte-knopf', { timeout: 20000 });
   // Ein fremdes Gerät ohne Schlüssel bekommt den Platz nur mit Zustimmung des Gastgebers.
-  const fremdCtx = await browser.newContext();
+  const fremdCtx = await browser.newContext({ locale: 'de-DE' });
   const fremd = await fremdCtx.newPage();
   watchErrors(fremd, 'fremd');
   await guestCtx.close();
@@ -599,7 +625,7 @@ async function beitreten(page, link, name) {
   return page.inputValue('#guest-answer-out');
 }
 {
-  const ctxs = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext()]);
+  const ctxs = await Promise.all([browser.newContext({ locale: 'de-DE' }), browser.newContext({ locale: 'de-DE' }), browser.newContext({ locale: 'de-DE' })]);
   const [host, gast, opa] = await Promise.all(ctxs.map((c) => c.newPage()));
   watchErrors(host, 'host4');
   watchErrors(gast, 'gast4');
@@ -623,7 +649,7 @@ async function beitreten(page, link, name) {
   // Zuschauer einladen
   check(await visible(host, '#zuschauer-einladen'), 'Gastgeber kann Zuschauer einladen');
   await domClick(host.locator('#zuschauer-einladen'));
-  await host.waitForFunction(() => /Zuschauer/.test(document.querySelector('#einladung-titel').textContent) && document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
+  await host.waitForFunction(() => /Zuschau/.test(document.querySelector('#einladung-titel').textContent) && document.querySelector('#invite-code').value.length > 100, null, { timeout: 20000 });
   const zLink = await host.inputValue('#invite-code');
   const zAntwort = await beitreten(opa, zLink, 'Opa');
   await host.fill('#answer-code', zAntwort);
@@ -652,7 +678,7 @@ async function beitreten(page, link, name) {
 // ---------- 5. Bewegung am Tisch ----------
 {
   const A = '/mess';
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 720 } });
   const page = await ctx.newPage();
   watchErrors(page, 'anim');
   const cdp = await ctx.newCDPSession(page);
@@ -761,7 +787,7 @@ async function beitreten(page, link, name) {
   }
   await ctx.close();
   // Bewegung reduzieren: keine Flug-Kopien, Stich verschwindet trotzdem.
-  const rctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const rctx = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const rp = await rctx.newPage();
   watchErrors(rp, 'anim-reduziert');
   await rp.addInitScript(() => {

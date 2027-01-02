@@ -1,9 +1,10 @@
 // Darstellung des Tisches: Plätze, Stich, Ansage, Hand, Abrechnung, Austeilen, Tastenkürzel. Alle Texte über textContent (kein innerHTML).
-import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, spielErlaubt, isTrump, parseCard, sortHand } from './engine.js';
+import { GAMES, GAME_NAME, KONTRA_NAME, LEVEL_NAME, MAX_MULT, POINTS, SUIT_NAME, announceName, announceRank, followSuit, spielErlaubt, verlaufText, isTrump, parseCard, sortHand } from './engine.js';
 import { cardFace, cardLabel, erstGeladenZeigen } from './cards.js';
 import { Klang } from './klang.js';
 import { sag, spruchText } from './sprache.js';
-import { $, SWEEP_DELAY_MS, ani, button, contractName, el, euro, geldStand, pairNames, setText, state } from './ui-basis.js';
+import { $, SWEEP_DELAY_MS, ani, button, contractName, el, geldStand, pairNames, setText, state } from './ui-basis.js';
+import { euro, tr } from './i18n.js';
 import { rulesSummary } from './ui-regeln.js';
 import { humanCount, nextRound, refresh, sendAction } from './ui-spiellauf.js';
 import { begriff, berechneTipp } from './ui-einsteiger.js';
@@ -56,6 +57,9 @@ function fokusZurueck(m) {
 }
 
 export const rel = (seat, viewer) => (seat - viewer + 4) % 4;
+
+// Vorsatz für ein Pflichtspiel: „Pflicht-Muck“ bzw. „compulsory Muck“.
+const pflichtVor = (c) => (c?.pflicht ? tr('Pflicht-', 'compulsory ') : '');
 
 export function renderTable(view, viewer, showHand) {
   const fokus = fokusMerken();
@@ -238,10 +242,10 @@ export function renderSeat(view, seat, k, viewer) {
 
   const deckel = el('div', 'deckel');
   deckel.append(el('span', 'deckel-name', view.names[seat]));
-  const sub = k === 0 ? (state.mode === 'local' && humanCount() > 1 ? 'am Zug' : 'du') : k === 2 ? 'Partner' : 'Gegner';
+  const sub = k === 0 ? (state.mode === 'local' && humanCount() > 1 ? tr('am Zug', 'to play') : tr('du', 'you')) : k === 2 ? tr('Partner', 'partner') : tr('Gegner', 'opponent');
   const zuschauer = view.seat === null && state.mode === 'guest';
   if (!(k === 0 && state.mode === 'local' && humanCount() > 1) && !zuschauer) deckel.append(el('span', 'deckel-zeile', sub));
-  if (view.dealer === seat) deckel.append(el('span', 'rolle geber', 'gibt'));
+  if (view.dealer === seat) deckel.append(el('span', 'rolle geber', tr('gibt', 'deals')));
   // Wer die erste Karte spielt (Vorhand): während der Ansage und bis die erste Karte liegt.
   const vorDemErstenStich = view.phase === 'ansage'
     || (view.phase === 'spiel' && view.tricks[0] + view.tricks[1] === 0 && view.trick.length === 0);
@@ -256,8 +260,8 @@ export function renderSeat(view, seat, k, viewer) {
   const kw = view.phase !== 'ansage' ? view.kontra.wer.map((x, i) => (x === seat ? KONTRA_NAME[i + 1] : null)).filter(Boolean) : [];
   const kText = kw.length ? ` · ${kw.join(' · ')}` : '';
   if (view.contract && view.phase !== 'ansage') {
-    if (view.contract.seat === seat) deckel.append(el('span', 'rolle', `spielt ${view.contract.pflicht ? 'Pflicht-' : ''}${contractName(view.contract)}${kText}`));
-    else if ((view.contract.seat + 2) % 4 === seat) deckel.append(el('span', 'rolle', `spielt mit${kText}`));
+    if (view.contract.seat === seat) deckel.append(el('span', 'rolle', `${tr('spielt', 'plays')} ${pflichtVor(view.contract)}${contractName(view.contract)}${kText}`));
+    else if ((view.contract.seat + 2) % 4 === seat) deckel.append(el('span', 'rolle', `${tr('spielt mit', 'plays along')}${kText}`));
     else if (kw.length) deckel.append(el('span', 'rolle kontra', kw.join(' · ')));
   }
   box.append(deckel);
@@ -265,14 +269,14 @@ export function renderSeat(view, seat, k, viewer) {
   // Gastgeber: Mitspieler ist weg, sein Platz wird frei gehalten. Knapp, mit zwei Auswegen.
   if (state.mode === 'host' && k !== 0 && state.gehalten[seat]) {
     const schild = el('span', 'weg-schild');
-    const zeile = el('span', 'weg-zeile', 'weg · ');
+    const zeile = el('span', 'weg-zeile', tr('weg · ', 'away · '));
     const zeit = el('span', '', restzeit(seat));
     zeit.dataset.haltePlatz = String(seat);
     zeile.append(zeit);
-    const neu = button('weg-knopf', 'Neu einladen', () => wiedereinladen(seat));
-    neu.setAttribute('aria-label', `${view.names[seat]} neu einladen`);
+    const neu = button('weg-knopf', tr('Neu einladen', 'Re-invite'), () => wiedereinladen(seat));
+    neu.setAttribute('aria-label', tr(`${view.names[seat]} neu einladen`, `Invite ${view.names[seat]} again`));
     const bot = button('weg-knopf', 'Bot', () => botUebernimmt(seat));
-    bot.setAttribute('aria-label', `Bot spielt für ${view.names[seat]}`);
+    bot.setAttribute('aria-label', tr(`Bot spielt für ${view.names[seat]}`, `Bot plays for ${view.names[seat]}`));
     schild.append(zeile, neu, bot);
     box.append(schild);
   }
@@ -282,7 +286,8 @@ export function renderSeat(view, seat, k, viewer) {
     const n = state.geben ? Math.min(view.handCounts[seat], state.geben.dealt[seat]) : view.handCounts[seat];
     for (let i = 0; i < n; i++) backs.append(cardFace(null));
     backs.setAttribute('role', 'img');
-    backs.setAttribute('aria-label', `${view.names[seat]}: ${view.handCounts[seat]} Karten`);
+    const anzahl = view.handCounts[seat];
+    backs.setAttribute('aria-label', `${view.names[seat]}: ${anzahl} ${anzahl === 1 ? tr('Karte', 'card') : tr('Karten', 'cards')}`);
     box.append(backs);
   }
 
@@ -293,7 +298,7 @@ export function renderSeat(view, seat, k, viewer) {
   if (spruch) blase = { art: 'spruch', text: spruch.text ?? spruchText(spruch.id), schluessel: `spruch${spruch.timer}` };
   else if (view.phase === 'ansage' && view.calls?.[seat]) {
     const c = view.calls[seat];
-    blase = c === 'weiter' ? { art: 'weiter', text: 'Weiter!' } : { art: 'spiel', text: `${announceName(c.game, c.level)}!` };
+    blase = c === 'weiter' ? { art: 'weiter', text: tr('Weiter!', 'Pass!') } : { art: 'spiel', text: `${announceName(c.game, c.level)}!` };
   } else if (view.phase === 'spiel' && kv.frage?.art === 'antwort' && kv.wer[kv.wer.length - 1] === seat) {
     // Während eine Antwort auf Kontra aussteht, ruft der Platz, der zuletzt gedoppelt hat.
     blase = { art: 'spiel', text: `${KONTRA_NAME[kv.stufe]}!` };
@@ -498,12 +503,13 @@ export function trickPoints(plays) {
 export function renderStatus(view, viewer, showHand) {
   if (state.mode === 'guest' && state.guestLost) {
     return setStatus(view.seat != null
-      ? 'Verbindung weg – den Gastgeber um einen neuen Link bitten. Dein Platz bleibt kurz frei.'
-      : 'Verbindung zum Gastgeber verloren.');
+      ? tr('Verbindung weg – den Gastgeber um einen neuen Link bitten. Dein Platz bleibt kurz frei.',
+        'Connection lost – ask the host for a new link. Your seat is kept free for a while.')
+      : tr('Verbindung zum Gastgeber verloren.', 'Lost the connection to the host.'));
   }
   const names = view.names;
   if (state.mode === 'host' && view.turn !== null && view.phase !== 'fertig' && state.gehalten[view.turn]) {
-    return setStatus(`Warte auf ${names[view.turn]} – Verbindung weg.`);
+    return setStatus(tr(`Warte auf ${names[view.turn]} – Verbindung weg.`, `Waiting for ${names[view.turn]} – connection lost.`));
   }
   const mine = showHand && view.turn !== null && view.turn === view.seat;
   if (state.geben && view.phase === 'ansage') return setStatus(sag.gibtAus(names[view.dealer]));
@@ -522,7 +528,7 @@ export function renderStatus(view, viewer, showHand) {
     if (mine) return setStatus('');
     const k = view.kontra;
     const next = KONTRA_NAME[k.stufe + 1];
-    const prefix = k.stufe ? `${names[k.wer[k.stufe - 1]]} sagt ${KONTRA_NAME[k.stufe]}! ` : '';
+    const prefix = k.stufe ? `${names[k.wer[k.stufe - 1]]} ${tr('sagt', 'says')} ${KONTRA_NAME[k.stufe]}! ` : '';
     return setStatus(`${prefix}${sag.ueberlegtStufe(names[k.frage.seat], next)}`);
   }
   if (view.phase === 'spiel') {
@@ -593,7 +599,7 @@ export function renderAnsage(view, showHand) {
   const higher = el('details', 'ansage-mehr');
   higher.open = state.ansageMehrOpen;
   higher.addEventListener('toggle', () => { state.ansageMehrOpen = higher.open; });
-  higher.append(el('summary', '', 'Schneider oder Schwarz ansagen …'));
+  higher.append(el('summary', '', tr('Schneider oder Schwarz ansagen …', 'Bid Schneider or Schwarz …')));
   for (let level = 0; level <= 2; level++) {
     if (level === 1 && !r.schneider.enabled) continue;
     if (level === 2 && !r.schwarz.enabled) continue;
@@ -616,7 +622,7 @@ export function renderAnsage(view, showHand) {
       const zahl = (g) => view.hand.filter((c) => isTrump(c, g)).length;
       const text = games.filter((g) => announceRank(r, g, 0) > curRank)
         .map((g) => `${GAME_NAME[g]} ${zahl(g)}`).join(' · ');
-      if (text) box.append(el('p', 'kreide-klein ansage-hinweis', `Deine Trümpfe: ${text} (Knopf berühren zeigt sie)`));
+      if (text) box.append(el('p', 'kreide-klein ansage-hinweis', tr(`Deine Trümpfe: ${text} (Knopf berühren zeigt sie)`, `Your trumps: ${text} (touch a button to see them)`)));
     }
   }
   if (higher.childElementCount > 1) {
@@ -626,18 +632,18 @@ export function renderAnsage(view, showHand) {
   }
   if (muss) return;
   const last = el('div', 'ansage-reihe ansage-weiter');
-  const weiter = button('brett weiter', 'Weiter', () => sendAction({ type: 'ansage', game: null, level: 0 }));
+  const weiter = button('brett weiter', tr('Weiter', 'Pass'), () => sendAction({ type: 'ansage', game: null, level: 0 }));
   if (state.tipp?.art === 'ansage' && state.tipp.game === null) weiter.classList.add('tipp');
   last.append(weiter);
   box.append(last);
   // Hält ein Gegner die höchste Ansage, kurz sagen, wann Kontra möglich ist: erst wenn die Ansage steht.
   if (r.kontra.enabled && cur && cur.seat % 2 !== view.seat % 2) {
     const wann = {
-      'erste-karte': 'vor der ersten Karte wirst du gefragt',
-      'eigene-karte': 'bis zu deiner ersten Karte mit dem Kontra-Knopf',
-      'erster-stich': 'während des ersten Stichs mit dem Kontra-Knopf',
+      'erste-karte': tr('vor der ersten Karte wirst du gefragt', 'you’ll be asked before the first card'),
+      'eigene-karte': tr('bis zu deiner ersten Karte mit dem Kontra-Knopf', 'with the Kontra button until your first card'),
+      'erster-stich': tr('während des ersten Stichs mit dem Kontra-Knopf', 'with the Kontra button during the first trick'),
     }[r.kontra.bis];
-    box.append(el('p', 'kreide-klein ansage-hinweis', `Kontra geht erst, wenn die Ansage steht – ${wann}.`));
+    box.append(el('p', 'kreide-klein ansage-hinweis', tr(`Kontra geht erst, wenn die Ansage steht – ${wann}.`, `Kontra only once bidding is over – ${wann}.`)));
   }
 }
 
@@ -647,13 +653,14 @@ export function renderKontraFrage(view, box) {
   const c = view.contract;
   const next = k.stufe + 1;
   const frage = k.stufe === 0
-    ? sag.gibstKontra(view.names[c.seat], `${c.pflicht ? 'Pflicht-' : ''}${contractName(c)}`)
+    ? sag.gibstKontra(view.names[c.seat], `${pflichtVor(c)}${contractName(c)}`)
     : sag.sagstDu(view.names[k.wer[k.stufe - 1]], KONTRA_NAME[k.stufe], KONTRA_NAME[next]);
   box.append(el('p', 'ansage-frage', frage));
   // Gesamtfaktor samt Einwurf, damit die Zahl zur Abrechnung passt.
   const r = view.rules;
   const ein = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
-  if (k.stufe || ein > 1) box.append(el('p', 'kreide-klein ansage-hinweis', `Das Spiel zählt jetzt ${ein * 2 ** k.stufe}-fach, mit ${KONTRA_NAME[next]} ${ein * 2 ** next}-fach.`));
+  if (k.stufe || ein > 1) box.append(el('p', 'kreide-klein ansage-hinweis', tr(`Das Spiel zählt jetzt ${ein * 2 ** k.stufe}-fach, mit ${KONTRA_NAME[next]} ${ein * 2 ** next}-fach.`,
+    `The game now counts ×${ein * 2 ** k.stufe}, with ${KONTRA_NAME[next]} ×${ein * 2 ** next}.`)));
   const row = el('div', 'ansage-reihe');
   const ja = view.kontra.darf ? button('brett', `${KONTRA_NAME[next]}!`, () => sendAction({ type: 'kontra' })) : null;
   const nein = button('brett weiter', sag.keinKontra(), () => sendAction({ type: 'gut' }));
@@ -686,8 +693,8 @@ export function renderHand(view, showHand) {
   const einsortieren = state.einsortieren && !state.geben;
   state.einsortieren = false;
   if (!showHand || !view.hand) {
-    const text = state.mode === 'local' ? 'Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.'
-      : view.seat === null ? 'Du schaust zu.' : '';
+    const text = state.mode === 'local' ? tr('Die Karten liegen verdeckt. Wer dran ist, bekommt das Gerät.', 'The cards are face down. Whoever’s turn it is gets the device.')
+      : view.seat === null ? tr('Du schaust zu.', 'You’re watching.') : '';
     hand.append(el('p', 'hand-leer', text));
     return;
   }
@@ -712,7 +719,7 @@ export function renderHand(view, showHand) {
     const b = button('karte-knopf');
     b.dataset.karte = id;
     b.append(cardFace(id, { eck: state.opt.eck }));
-    b.setAttribute('aria-label', cardLabel(id) + (ok ? ' – ausspielen' : vor ? ' – vorwerfen' : ''));
+    b.setAttribute('aria-label', cardLabel(id) + (ok ? tr(' – ausspielen', ' – play') : vor ? tr(' – vorwerfen', ' – play early') : ''));
     if (ok) b.classList.add('erlaubt');
     else if (vor) b.classList.add('vorwurf');
     else if (myTurnPlay || vorLegal.size) b.classList.add('gesperrt');
@@ -745,11 +752,13 @@ export function renderHand(view, showHand) {
 export function warumGesperrt(view) {
   const led = view.trick[0] ? parseCard(view.trick[0].id) : null;
   const game = view.contract?.game;
-  if (!led || !game) return 'Diese Karte darf jetzt nicht gespielt werden.';
+  if (!led || !game) return tr('Diese Karte darf jetzt nicht gespielt werden.', 'You can’t play this card now.');
   const farbe = followSuit(led, game);
-  if (farbe === 'T') return 'Trumpf ist ausgespielt – du musst Trumpf zugeben.';
-  const truempfe = { muck: 'Ober und Unter', wenz: 'Unter', geier: 'Ober' }[game];
-  return `${SUIT_NAME[farbe]} ist ausgespielt – du musst ${SUIT_NAME[farbe]} zugeben (${truempfe} sind Trumpf, nicht ${SUIT_NAME[farbe]}).`;
+  if (farbe === 'T') return tr('Trumpf ist ausgespielt – du musst Trumpf zugeben.', 'Trumps were led – you must follow with a trump.');
+  const truempfe = { muck: tr('Ober und Unter', 'Obers and Unters'), wenz: tr('Unter', 'Unters'), geier: tr('Ober', 'Obers') }[game];
+  const f = SUIT_NAME[farbe];
+  return tr(`${f} ist ausgespielt – du musst ${f} zugeben (${truempfe} sind Trumpf, nicht ${f}).`,
+    `${f} were led – you must follow with ${f} (${truempfe} are trumps, not ${f}).`);
 }
 
 // Strichliste wie am Stammtisch: je fünf Striche ein Bündel.
@@ -789,7 +798,7 @@ export function renderStand(view, viewer) {
   const box = $('stand');
   box.replaceChildren();
   const r = view.rules;
-  box.append(el('h2', 'stand-titel', `Bobbl bis ${r.bobbl}`));
+  box.append(el('h2', 'stand-titel', tr(`Bobbl bis ${r.bobbl}`, `Bobbl to ${r.bobbl}`)));
   const myTeam = viewer % 2;
   for (const t of [myTeam, 1 - myTeam]) {
     const pair = el('div', 'stand-paar');
@@ -809,35 +818,48 @@ export function renderStand(view, viewer) {
     if (r.haenger) {
       const h = el('div', 'stand-bobbl');
       h.append(begriff('Hänger', 'haenger'), `: ${view.haengerLost[t] || '–'}`);
-      if (view.haengerBobbl[t]) h.append(` (im Hänger ${view.haengerBobbl[t]} Bobbl gewonnen)`);
+      if (view.haengerBobbl[t]) h.append(tr(` (im Hänger ${view.haengerBobbl[t]} Bobbl gewonnen)`, ` (${view.haengerBobbl[t]} Bobbl won in the Hänger)`));
       pair.append(h);
     }
     box.append(pair);
   }
   const geld = geldStand(view, myTeam);
   if (geld !== null) {
-    const text = geld === 0 ? 'Geld: ausgeglichen'
-      : geld > 0 ? `Geld: ${pairNames(1 - myTeam, view.names)} zahlen ${euro(geld)}`
-        : `Geld: ${pairNames(myTeam, view.names)} zahlen ${euro(-geld)}`;
+    const zahlen = (t, cent) => tr(`Geld: ${pairNames(t, view.names)} zahlen ${euro(cent)}`, `Money: ${pairNames(t, view.names)} pay ${euro(cent)}`);
+    const text = geld === 0 ? tr('Geld: ausgeglichen', 'Money: all square')
+      : geld > 0 ? zahlen(1 - myTeam, geld) : zahlen(myTeam, -geld);
     box.append(el('div', 'stand-geld', text));
   }
 
   const spiel = el('div', 'stand-spiel');
   const mult = r.einwurfVerdoppelt ? Math.min(2 ** view.einwuerfe, MAX_MULT) : 1;
   if (view.phase === 'ansage') {
-    spiel.append('Ansage läuft');
-    if (view.einwuerfe > 0) spiel.append(el('div', '', `Eingeworfen: ${view.einwuerfe}×${mult > 1 ? ` – zählt ${mult}\u2011fach` : ''}`));
+    // Die Ansagen gut sichtbar unter dem Spielstand: wer was gesagt hat, in Sitzreihenfolge ab der Vorhand.
+    const hoechste = view.ansage?.ann;
+    spiel.append(hoechste
+      ? el('strong', '', `${announceName(hoechste.game, hoechste.level)} – ${view.names[hoechste.seat]}`)
+      : tr('Ansage läuft', 'Bidding under way'));
+    const liste = el('ul', 'stand-ansagen');
+    for (let i = 0; i < 4; i++) {
+      const s = (view.vorhand + i) % 4;
+      const c = view.calls[s];
+      if (c === null) continue;
+      const li = el('li', c === 'weiter' ? 'weiter' : '', `${view.names[s]}: ${c === 'weiter' ? tr('weiter', 'pass') : announceName(c.game, c.level)}`);
+      liste.append(li);
+    }
+    if (liste.childElementCount) spiel.append(liste);
+    if (view.einwuerfe > 0) spiel.append(el('div', '', `${tr('Eingeworfen', 'Thrown in')}: ${view.einwuerfe}×${mult > 1 ? tr(` – zählt ${mult}\u2011fach`, ` – counts ×${mult}`) : ''}`));
   } else if (view.contract) {
-    spiel.append(el('strong', '', `${view.contract.pflicht ? 'Pflicht-' : ''}${contractName(view.contract)}`));
+    spiel.append(el('strong', '', `${pflichtVor(view.contract)}${contractName(view.contract)}`));
     spiel.append(` – ${pairNames(view.contract.seat % 2, view.names)}`);
-    if (mult > 1) spiel.append(el('div', '', `zählt ${mult}\u2011fach`));
+    if (mult > 1) spiel.append(el('div', '', tr(`zählt ${mult}\u2011fach`, `counts ×${mult}`)));
     if (view.kontra.stufe) spiel.append(el('div', 'stand-kontra', `${KONTRA_NAME[view.kontra.stufe]} – ×${2 ** view.kontra.stufe}`));
-    spiel.append(el('div', '', `Stiche ${view.tricks[myTeam]} : ${view.tricks[1 - myTeam]}`));
+    spiel.append(el('div', '', `${tr('Stiche', 'Tricks')} ${view.tricks[myTeam]} : ${view.tricks[1 - myTeam]}`));
   }
   box.append(spiel);
 
   const regeln = el('details', 'stand-regeln');
-  regeln.append(el('summary', '', 'Hausregeln'));
+  regeln.append(el('summary', '', tr('Hausregeln', 'House rules')));
   const ul = el('ul');
   for (const line of rulesSummary(r)) ul.append(el('li', '', line));
   regeln.append(ul);
@@ -849,7 +871,8 @@ export function renderLog(view) {
   const log = $('log');
   log.replaceChildren();
   for (const h of view.history.slice().reverse()) {
-    log.append(el('p', h.type === 'ergebnis' ? 'ergebnis' : '', h.text));
+    // In der Sprache des Lesers; ältere oder unbekannte Einträge zeigen ihren mitgeschickten Text.
+    log.append(el('p', h.type === 'ergebnis' ? 'ergebnis' : '', verlaufText(h.d, view.names) ?? h.text));
   }
   log.hidden = !state.logOpen;
 }
@@ -877,39 +900,40 @@ export function renderResult(view, viewer) {
   const d = res.declarerTeam;
 
   let title = neutral ? sag.paarGewinnt(pairNames(res.winner, names)) : weWon ? sag.gewonnen() : sag.verloren();
-  if (res.ungewertet) title = '60:60 – nicht gewertet';
+  if (res.ungewertet) title = tr('60:60 – nicht gewertet', '60:60 – not scored');
   const h = el('h2', neutral || weWon || res.ungewertet ? 'gewonnen' : '', title);
   h.id = 'result-titel';
   box.append(h);
   // Warum gewonnen oder verloren, wo es nicht offensichtlich ist.
   const kontraGanz = res.kontraStufe > 0 && r.kontra.uebernimmt === 'ganz' && res.level > 0;
   let why = '';
-  if (res.ungewertet) why = ' – beim Pflichtspiel zählt das nicht';
+  if (res.ungewertet) why = tr(' – beim Pflichtspiel zählt das nicht', ' – that doesn’t count in a compulsory game');
   else if (kontraGanz) {
     // „Kontra übernimmt“ ganz: Das Kontra-Paar musste das angesagte Ziel selbst schaffen.
-    if (res.level === 2) why = res.declarerWins ? ' – nach Kontra reicht ihnen ein Stich' : ' – nach Kontra ohne einen Stich';
-    else why = res.declarerWins ? ' – nach Kontra reichen ihnen mehr als 30 Augen' : ' – nach Kontra höchstens 30 Augen';
+    if (res.level === 2) why = res.declarerWins ? tr(' – nach Kontra reicht ihnen ein Stich', ' – after Kontra one trick was enough for them') : tr(' – nach Kontra ohne einen Stich', ' – after Kontra without a single trick');
+    else why = res.declarerWins ? tr(' – nach Kontra reichen ihnen mehr als 30 Augen', ' – after Kontra more than 30 points were enough for them') : tr(' – nach Kontra höchstens 30 Augen', ' – after Kontra 30 points at most');
   } else if (!res.declarerWins) {
-    if (res.level === 2) why = ' – die Gegner haben mindestens einen Stich gemacht';
+    if (res.level === 2) why = tr(' – die Gegner haben mindestens einen Stich gemacht', ' – the opponents took at least one trick');
     else if (res.level === 1) {
       why = res.pflicht && r.pflicht.gleichstand === 'spieler'
-        ? ' – die Gegner haben 30 Augen oder mehr (Muss-Spiel: höchstens 29)'
-        : ' – die Gegner haben mehr als 30 Augen';
+        ? tr(' – die Gegner haben 30 Augen oder mehr (Muss-Spiel: höchstens 29)', ' – the opponents have 30 points or more (Muss-Spiel: 29 at most)')
+        : tr(' – die Gegner haben mehr als 30 Augen', ' – the opponents have more than 30 points');
     }
-    else if (res.points[d] === 60) why = ' – 60 Augen reichen nicht';
+    else if (res.points[d] === 60) why = tr(' – 60 Augen reichen nicht', ' – 60 points aren’t enough');
     else {
       const reicht60 = (res.kontraStufe > 0 && r.kontra.uebernimmt !== 'aus') || (res.pflicht && r.pflicht.gleichstand === 'spieler');
-      why = ` – nötig ${reicht60 ? 'waren 60' : 'waren 61'} Augen`;
+      const noetig = reicht60 ? 60 : 61;
+      why = tr(` – nötig waren ${noetig} Augen`, ` – ${noetig} points were needed`);
     }
   } else if (res.level === 0 && res.points[d] === 60) {
-    why = res.kontraStufe && r.kontra.uebernimmt !== 'aus' ? ' – nach Kontra reichen 60 Augen' : ' – beim Muss-Spiel reichen 60 Augen';
+    why = res.kontraStufe && r.kontra.uebernimmt !== 'aus' ? tr(' – nach Kontra reichen 60 Augen', ' – after Kontra 60 points are enough') : tr(' – beim Muss-Spiel reichen 60 Augen', ' – in a Muss-Spiel 60 points are enough');
   }
-  const ausgang = res.ungewertet ? '60:60' : res.declarerWins ? 'gewonnen' : 'verloren';
-  box.append(el('p', '', `${pairNames(d, names)} spielten ${res.pflicht ? 'Pflicht-' : ''}${declName}: ${ausgang}${why}.`));
+  const ausgang = res.ungewertet ? '60:60' : res.declarerWins ? tr('gewonnen', 'won') : tr('verloren', 'lost');
+  box.append(el('p', '', `${pairNames(d, names)} ${tr('spielten', 'played')} ${pflichtVor(res)}${declName}: ${ausgang}${why}.`));
   const order = neutral ? [0, 1] : [myTeam, 1 - myTeam];
   for (const t of order) {
     const zeile = el('p', 'abrechnung-paar', `${pairNames(t, names)}: ${res.points[t]} `);
-    zeile.append(begriff('Augen', 'augen'), `, ${res.tricks[t]} ${res.tricks[t] === 1 ? 'Stich' : 'Stiche'}`);
+    zeile.append(begriff(tr('Augen', 'points'), 'augen'), `, ${res.tricks[t]} ${res.tricks[t] === 1 ? tr('Stich', 'trick') : tr('Stiche', 'tricks')}`);
     box.append(zeile);
   }
 
@@ -923,28 +947,28 @@ export function renderResult(view, viewer) {
   };
   // Reihenfolge wie gerechnet: Wert aus der Tabelle × Einwurf × Kontra
   if (res.ungewertet) {
-    row('Pflichtspiel 60:60', '0', 'summe');
+    row(tr('Pflichtspiel 60:60', 'Compulsory game 60:60'), '0', 'summe');
     box.append(table);
     return renderResultEnd(box, res, names, wasHidden);
   }
-  if (res.einPunkt) row(`Pflicht-${declName}`, '1');
+  if (res.einPunkt) row(tr(`Pflicht-${declName}`, `Compulsory ${declName}`), '1');
   else {
-    const erreicht = res.erreicht > res.wertAngesagt ? `, ${LEVEL_NAME[res.erreicht]} erreicht` : '';
-    const wer = res.winner === d ? '' : 'Gegner: ';
-    row(`${wer}Wert ${announceName(res.game, res.wertAngesagt)}${erreicht}`, String(res.basis));
+    const erreicht = res.erreicht > res.wertAngesagt ? tr(`, ${LEVEL_NAME[res.erreicht]} erreicht`, `, ${LEVEL_NAME[res.erreicht]} made`) : '';
+    const wer = res.winner === d ? '' : tr('Gegner: ', 'Opponents: ');
+    row(`${wer}${tr('Wert', 'Value')} ${announceName(res.game, res.wertAngesagt)}${erreicht}`, String(res.basis));
   }
-  if (res.einwurfMult > 1) row('verdoppelt nach Einwurf', `× ${res.einwurfMult}`, '', 'einwurf');
+  if (res.einwurfMult > 1) row(tr('verdoppelt nach Einwurf', 'doubled after throw-in'), `× ${res.einwurfMult}`, '', 'einwurf');
   if (res.kontraStufe) {
     row(KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', '), `× ${2 ** res.kontraStufe}`, '', 'kontra');
   }
-  row(`für ${pairNames(res.winner, names)}`, String(res.value), 'summe');
+  row(`${tr('für', 'for')} ${pairNames(res.winner, names)}`, String(res.value), 'summe');
   box.append(table);
   // Wie weit ist es noch bis zum Bobbl? Eine knappe Zeile, nur solange keiner voll ist.
   if (!res.bobblEnded) {
     const vorn = view.scores[0] >= view.scores[1] ? 0 : 1;
     const rest = r.bobbl - view.scores[vorn];
     if (view.scores[vorn] > 0) {
-      const zeile = el('p', 'abrechnung-paar', `${pairNames(vorn, names)} fehlen noch ${rest} bis zum `);
+      const zeile = el('p', 'abrechnung-paar', tr(`${pairNames(vorn, names)} fehlen noch ${rest} bis zum `, `${pairNames(vorn, names)} are ${rest} short of the `));
       zeile.append(begriff('Bobbl', 'bobbl'), '.');
       box.append(zeile);
     }
@@ -954,10 +978,10 @@ export function renderResult(view, viewer) {
 
 export function renderResultEnd(box, res, names, wasHidden) {
   if (res.bobblEnded) {
-    let text = `Bobbl voll! ${pairNames(1 - res.winner, names)} bekommen den Bobbl.`;
+    let text = tr(`Bobbl voll! ${pairNames(1 - res.winner, names)} bekommen den Bobbl.`, `Bobbl complete! ${pairNames(1 - res.winner, names)} get the Bobbl.`);
     const view = state.mode === 'guest' ? state.guestView : state.game?.view(null);
-    if (res.haengerEnded) text += ` Damit haben ${pairNames(res.winner, names)} den Hänger gewonnen.`;
-    else if (view?.rules.haenger && view.haengerBobbl[0] === 1 && view.haengerBobbl[1] === 1) text += ' Es geht in den Hänger!';
+    if (res.haengerEnded) text += tr(` Damit haben ${pairNames(res.winner, names)} den Hänger gewonnen.`, ` That wins ${pairNames(res.winner, names)} the Hänger.`);
+    else if (view?.rules.haenger && view.haengerBobbl[0] === 1 && view.haengerBobbl[1] === 1) text += tr(' Es geht in den Hänger!', ' On to the Hänger!');
     box.append(el('p', 'bobbl-meldung', text));
   }
 
@@ -976,6 +1000,6 @@ export function renderResultEnd(box, res, names, wasHidden) {
       }, 1600);
     }
   } else {
-    box.append(el('p', 'kreide-klein', state.guestLost ? 'Die Verbindung zum Gastgeber ist getrennt.' : 'Der Gastgeber gibt gleich neu.'));
+    box.append(el('p', 'kreide-klein', state.guestLost ? tr('Die Verbindung zum Gastgeber ist getrennt.', 'The connection to the host has been lost.') : tr('Der Gastgeber gibt gleich neu.', 'The host will deal again shortly.')));
   }
 }

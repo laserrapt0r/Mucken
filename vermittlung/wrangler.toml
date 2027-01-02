@@ -1,0 +1,26 @@
+# Vermittlungsdienst für Mucken – Einrichtung siehe vermittlung/LIESMICH.md
+name = "mucken-vermittlung"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Seiten, die den Dienst nutzen dürfen (Komma-getrennt, genaue Herkunft ohne Pfad)
+[vars]
+ERLAUBT = "https://laserrapt0r.github.io"
+
+[[durable_objects.bindings]]
+name = "EINLADUNG"
+class_name = "Einladung"
+
+[[durable_objects.bindings]]
+name = "ZAEHLER"
+class_name = "Zaehler"
+
+# Im kostenlosen Tarif gibt es nur SQLite-Durable-Objects
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Einladung", "Zaehler"]
+
+# Geheimnisse (nicht hier eintragen, sondern mit „wrangler secret put“):
+#   TURN_KEY_ID     – Kennung des TURN-Schlüssels (Cloudflare Dashboard → Realtime → TURN)
+#   TURN_API_TOKEN  – zugehöriges API-Token

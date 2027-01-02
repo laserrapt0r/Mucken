@@ -4,6 +4,7 @@ import { cleanName } from './net.js';
 import { $, NAME_KEY, OPT_KEY, button, el, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode, startLocalGame } from './ui-besetzen.js';
 import { confirmLeave, leaveGame } from './app.js';
+import { tr } from './i18n.js';
 
 // ---------- Name beim Spielstart ----------
 // Vor jedem neuen Spiel fragt ein kleiner Dialog nach dem eigenen Namen, vorausgefüllt mit dem
@@ -78,16 +79,40 @@ export function uebungsrunde() {
 // Fachwörter sind dezent gepunktet unterstrichen. Erst ein Antippen zeigt eine kurze Erklärung;
 // das nächste Tippen irgendwo schließt sie wieder. Geübte Spieler sehen davon nichts.
 
-export const BEGRIFFE = {
-  bobbl: 'Ein Bobbl ist eine Partie bis zur eingestellten Punktzahl (21 oder 31). Wer zuerst dort ist, gewinnt; das andere Paar bekommt einen Bobbl angeschrieben.',
-  haenger: 'Ein Hänger geht über mehrere Bobbl: Wer zuerst zwei Bobbl gewinnt, gewinnt den Hänger. Steht es 1:1, „geht es in den Hänger“.',
-  einwurf: 'Sagen alle „weiter“, wird eingeworfen und neu gegeben. Je nach Hausregel zählt das nächste Spiel dann doppelt, nach mehreren Einwürfen in Folge 4-, 8- oder 16-fach.',
-  pflicht: 'Sagen alle „weiter“, muss beim Pflichtspiel spielen, wer den Eichel-Ober hat – zusammen mit seinem Partner.',
-  schneider: 'Schneider: Die Verlierer haben höchstens 30 Augen. Das zählt mehr als ein einfaches Spiel.',
-  schwarz: 'Schwarz: Die Verlierer haben keinen einzigen Stich gemacht.',
-  kontra: 'Kontra verdoppelt das Spiel. Darauf kann Re folgen, dann Hirsch und Supra – jede Stufe verdoppelt noch einmal.',
-  augen: 'Augen sind die Kartenpunkte: Ass 11, Zehn 10, König 4, Ober 3, Unter 2, Neun 0 – zusammen 120. Das Paar mit dem Spiel braucht mehr als 60; bei 60:60 gewinnen meist die Gegner.',
-};
+// Getter: Die Erklärung erscheint immer in der gerade eingestellten Sprache.
+export const BEGRIFFE = Object.freeze({
+  get bobbl() {
+    return tr('Ein Bobbl ist eine Partie bis zur eingestellten Punktzahl (21 oder 31). Wer zuerst dort ist, gewinnt; das andere Paar bekommt einen Bobbl angeschrieben.',
+      'A Bobbl is a game up to the set score (21 or 31). The first pair to get there wins; the other pair gets a Bobbl chalked up against them.');
+  },
+  get haenger() {
+    return tr('Ein Hänger geht über mehrere Bobbl: Wer zuerst zwei Bobbl gewinnt, gewinnt den Hänger. Steht es 1:1, „geht es in den Hänger“.',
+      'A Hänger runs over several Bobbl: the first pair to win two Bobbl wins the Hänger. At 1:1, it ‘goes into the Hänger’.');
+  },
+  get einwurf() {
+    return tr('Sagen alle „weiter“, wird eingeworfen und neu gegeben. Je nach Hausregel zählt das nächste Spiel dann doppelt, nach mehreren Einwürfen in Folge 4-, 8- oder 16-fach.',
+      'If everyone passes, the cards are thrown in and redealt. Depending on house rules, the next game then counts double – after several throw-ins in a row 4, 8 or 16 times.');
+  },
+  get pflicht() {
+    return tr('Sagen alle „weiter“, muss beim Pflichtspiel spielen, wer den Eichel-Ober hat – zusammen mit seinem Partner.',
+      'If everyone passes, a compulsory game is played by whoever holds the Ober of Acorns – together with their partner.');
+  },
+  get schneider() {
+    return tr('Schneider: Die Verlierer haben höchstens 30 Augen. Das zählt mehr als ein einfaches Spiel.',
+      'Schneider: the losers have 30 card points at most. That counts more than a plain win.');
+  },
+  get schwarz() {
+    return tr('Schwarz: Die Verlierer haben keinen einzigen Stich gemacht.', 'Schwarz: the losers didn’t take a single trick.');
+  },
+  get kontra() {
+    return tr('Kontra verdoppelt das Spiel. Darauf kann Re folgen, dann Hirsch und Supra – jede Stufe verdoppelt noch einmal.',
+      'Kontra doubles the game. Re can follow, then Hirsch and Supra – each level doubles again.');
+  },
+  get augen() {
+    return tr('Augen sind die Kartenpunkte: Ass 11, Zehn 10, König 4, Ober 3, Unter 2, Neun 0 – zusammen 120. Das Paar mit dem Spiel braucht mehr als 60; bei 60:60 gewinnen meist die Gegner.',
+      'Card points: Ace 11, Ten 10, King 4, Ober 3, Unter 2, Nine 0 – 120 in all. The pair playing the game needs more than 60; at 60:60 the opponents usually win.');
+  },
+});
 
 export function begriff(wort, schluessel) {
   const b = el('button', 'begriff', wort);
@@ -98,7 +123,7 @@ export function begriff(wort, schluessel) {
 
 export function zeigeBegriff(knopf) {
   const tipp = $('begriff-tipp');
-  const text = BEGRIFFE[knopf.dataset.begriff];
+  const text = Object.hasOwn(BEGRIFFE, knopf.dataset.begriff) ? BEGRIFFE[knopf.dataset.begriff] : null;
   if (!text) return;
   if (!tipp.hidden && state.begriffKnopf === knopf) return schliesseBegriff();
   tipp.textContent = text;
@@ -120,11 +145,19 @@ export function schliesseBegriff() {
   state.begriffKnopf = null;
 }
 
-// Statische Begriffe im HTML (<span data-begriff="…">) werden zu Knöpfen.
+// Statische Begriffe im HTML (<span data-begriff="…">) werden zu Knöpfen. Die Textknoten wandern
+// mit in den Knopf: So übersetzt seite-sprache.js sie weiter, egal ob vorher oder nachher eingesammelt.
+// Mehrfacher Aufruf ist harmlos (Spans gibt es dann keine mehr, die Horcher kommen nur einmal dazu).
+let begriffeHorchen = false;
 export function begriffeAufbauen() {
   for (const span of document.querySelectorAll('span[data-begriff]')) {
-    span.replaceWith(begriff(span.textContent, span.dataset.begriff));
+    const knopf = begriff('', span.dataset.begriff);
+    knopf.replaceChildren(...span.childNodes);
+    span.replaceWith(knopf);
   }
+  schliesseBegriff(); // eine offene Erklärung könnte noch in der alten Sprache stehen
+  if (begriffeHorchen) return;
+  begriffeHorchen = true;
   // Ein Klick im Formular-Label soll nicht nebenbei den Haken umschalten.
   document.addEventListener('click', (e) => {
     const knopf = e.target.closest?.('.begriff');

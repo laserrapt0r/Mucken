@@ -1,13 +1,16 @@
 // Oberfläche und Spielablauf: Einstieg. Alle Texte werden über textContent gesetzt (kein innerHTML).
-import { GAMES, POINTS, TRUMP_ORDER } from './engine.js';
+import { GAMES, POINTS, SUIT_NAME, TRUMP_ORDER } from './engine.js';
 import { BOT_STUFEN } from './bot.js';
 import { cardFace, preloadCards } from './cards.js';
 import { LINK_KEY, cleanName } from './net.js';
 import { Klang } from './klang.js';
-import { setFraenkisch } from './sprache.js';
+import { setMundart } from './sprache.js';
+import { tr } from './i18n.js';
+import { spracheStarten } from './seite-sprache.js';
 import { $, NAME_KEY, OPT_KEY, STANDARD_STUN, STUN_KEY, TURN_KEY, el, partyVisible, setText, showScreen, state, storeGet, storeSet, zurueckZumTisch } from './ui-basis.js';
-import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, refreshRulesForm, rulesNext, writeRulesForm } from './ui-regeln.js';
-import { applyAnswer, copyField, deal, freierZuschauerPlatz, guestAnswer, netzAufraeumen, schliesseQr, setMode, shareField, startInvite, zeigeQr } from './ui-besetzen.js';
+import { VORLAGEN, fillTrumpRows, fillWerteTable, loadRules, markVorlage, readRulesForm, refreshRulesForm, regelKurzZeigen, rulesNext, writeRulesForm } from './ui-regeln.js';
+import { applyAnswer, beitretenAnzeigen, copyField, deal, einladungAusSitzung, einladungUebernehmen, freierZuschauerPlatz, guestAnswer, lobbyMeldung, netzAufraeumen, neuerLink, refreshSeatingScreen, schliesseQr, setMode, shareField, sitzungMerken, startInvite, zeigeQr } from './ui-besetzen.js';
+import { TISCH_KEY } from './vermittlung.js';
 import { apply, partieFortsetzen, renderLocalOrHost } from './ui-spiellauf.js';
 import { begriffeAufbauen, frageName, nameUebernehmen, schnellLosspielen, uebungsrunde } from './ui-einsteiger.js';
 import { chatAnzeigen, chatSenden, fuelleSpruchMenue, loescheSprueche } from './ui-gespraech.js';
@@ -45,15 +48,20 @@ export function leaveGame(goHome = true) {
   $('answer-code').value = '';
   $('beitritt-antwort').hidden = true;
   $('guest-answer-out').value = '';
+  state.gastTisch = null;
+  state.gastAngebot = null;
+  state.gastAusLink = false;
+  state.gastBeantwortet = false;
+  beitretenAnzeigen();
   if (state.mode === 'guest') state.mode = 'local';
   if (goHome) showScreen('start');
 }
 
 export function confirmLeave() {
-  if (partyVisible() && state.mode === 'guest') return window.confirm('Die laufende Partie verlassen?');
-  if (partyVisible()) return window.confirm('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.');
-  if ((state.host?.size ?? 0) > 0) return window.confirm('Die offenen Einladungen und Verbindungen verwerfen?');
-  if (state.mode === 'guest' && state.guest) return window.confirm('Die Verbindung zum Gastgeber beenden?');
+  if (partyVisible() && state.mode === 'guest') return window.confirm(tr('Die laufende Partie verlassen?', 'Leave the current game?'));
+  if (partyVisible()) return window.confirm(tr('Die laufende Partie verlassen? Sie bleibt gespeichert, bis ein neues Spiel beginnt, und lässt sich auf der Startseite fortsetzen.', 'Leave the current game? It stays saved until a new game starts and can be resumed from the start page.'));
+  if ((state.host?.size ?? 0) > 0) return window.confirm(tr('Die offenen Einladungen und Verbindungen verwerfen?', 'Discard the open invitations and connections?'));
+  if (state.mode === 'guest' && state.guest) return window.confirm(tr('Die Verbindung zum Gastgeber beenden?', 'End the connection to the host?'));
   return true;
 }
 
@@ -72,16 +80,16 @@ export function buildStartFan() {
 export function buildHelp() {
   $('hilfe-farben').replaceChildren(...['E', 'G', 'H', 'S'].map((suit) => {
     const f = el('figure');
-    f.append(cardFace(`${suit}A`), el('figcaption', '', { E: 'Eichel', G: 'Grün', H: 'Herz', S: 'Schellen' }[suit]));
+    f.append(cardFace(`${suit}A`), el('figcaption', '', SUIT_NAME[suit]));
     return f;
   }));
-  const augen = $('hilfe-augen');
-  for (const r of ['A', '10', 'K', 'O', 'U', '9']) {
+  const name = { A: tr('Ass', 'Ace'), 10: tr('Zehn', 'Ten'), K: tr('König', 'King'), O: 'Ober', U: 'Unter', 9: tr('Neun', 'Nine') };
+  $('hilfe-augen').replaceChildren(...['A', '10', 'K', 'O', 'U', '9'].map((r) => {
     const f = el('figure');
     f.append(cardFace(`E${r}`));
-    f.append(el('figcaption', '', `${{ A: 'Ass', 10: 'Zehn', K: 'König', O: 'Ober', U: 'Unter', 9: 'Neun' }[r]}: ${POINTS[r]}`));
-    augen.append(f);
-  }
+    f.append(el('figcaption', '', `${name[r]}: ${POINTS[r]}`));
+    return f;
+  }));
   for (const g of GAMES) $(`hilfe-${g}`).replaceChildren(...TRUMP_ORDER[g].map((id) => cardFace(id)));
 }
 
@@ -133,7 +141,7 @@ export function loadOptions() {
   $('opt-trumpf').checked = state.opt.trumpf;
   $('opt-ton').checked = state.opt.ton;
   $('opt-fraenkisch').checked = state.opt.fraenkisch;
-  setFraenkisch(state.opt.fraenkisch);
+  setMundart(state.opt.fraenkisch);
   $('opt-laut').value = String(state.opt.laut);
   $('opt-laut').disabled = !state.opt.ton;
   Klang.setEnabled(state.opt.ton);
@@ -155,12 +163,13 @@ export function eingebettet() {
   if (!fremd) return false;
   const p = document.createElement('p');
   p.className = 'eingebettet';
-  p.append('Mucken läuft nur direkt im Browser, nicht eingebettet in eine andere Seite. ');
+  const en = !/^de\b/i.test(navigator.language ?? '');
+  p.append(en ? 'Mucken only runs directly in the browser, not embedded in another page. ' : 'Mucken läuft nur direkt im Browser, nicht eingebettet in eine andere Seite. ');
   const a = document.createElement('a');
   a.href = location.href;
   a.target = '_blank';
   a.rel = 'noopener';
-  a.textContent = 'Mucken in einem eigenen Fenster öffnen';
+  a.textContent = en ? 'Open Mucken in its own window' : 'Mucken in einem eigenen Fenster öffnen';
   p.append(a);
   document.body.replaceChildren(p);
   return true;
@@ -168,26 +177,32 @@ export function eingebettet() {
 
 // Einladungslink geöffnet: Code übernehmen, auf die Beitreten-Seite gehen und den Code
 // gleich wieder aus der Adresse nehmen (nicht in Lesezeichen oder Verlauf).
+// Zwei Arten: …/#einladung=CODE (Code im Link) und …/#tisch=KENNUNG.SCHLÜSSEL (Vermittlungsdienst).
 export function einladungAusAdresse() {
   const hash = location.hash;
-  if (!hash.startsWith(`#${LINK_KEY}=`)) return;
+  if (!hash.startsWith(`#${LINK_KEY}=`) && !hash.startsWith(`#${TISCH_KEY}=`)) return false;
   history.replaceState(null, '', location.pathname + location.search);
   // Ein Gast, dessen Verbindung abgerissen ist, darf mit dem neuen Link auf seinen Platz zurück.
   const gastOhneVerbindung = state.mode === 'guest' && state.guestLost;
   if (!gastOhneVerbindung && (partyVisible() || (state.host?.size ?? 0) > 0)) {
-    setStatus('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.');
-    return;
+    const text = (state.host?.size ?? 0) > 0 && !partyVisible()
+      ? tr('Das ist ein Einladungslink – den öffnet dein Mitspieler auf seinem Gerät, nicht du hier.', 'That is an invitation link – your player opens it on their device, not you here.')
+      : tr('Einladung erhalten – erst die laufende Partie beenden, dann den Link erneut öffnen.', 'Invitation received – finish the current game first, then open the link again.');
+    if (state.screen === 'besetzen') lobbyMeldung(text);
+    else setStatus(text);
+    return true;
   }
   if (state.guest) {
-    if (!gastOhneVerbindung && !confirmLeave()) return;
+    if (!gastOhneVerbindung && !confirmLeave()) return true;
     leaveGame(false);
   }
-  $('offer-code').value = hash.slice(LINK_KEY.length + 2);
   $('beitritt-antwort').hidden = true;
-  setText('guest-status', 'Einladung übernommen. Namen eintragen (freiwillig) und „Antwortcode erzeugen“ drücken.');
+  setText('guest-status', '');
   setText('guest-error', '');
   showScreen('beitreten');
+  einladungUebernehmen(hash, { ausLink: true });
   $('gast-name').focus();
+  return true;
 }
 
 // Bildschirm wach halten, solange eine Partie läuft oder ein Gast verbunden ist:
@@ -210,8 +225,27 @@ export async function wachHalten() {
   }
 }
 
+// Nach einem Sprachwechsel: alles, was die Skripte mit Text aufgebaut haben, neu aufbauen.
+// Laufende Verbindungen, Eingaben und der Spielstand bleiben dabei erhalten.
+function neuAufbauen() {
+  beitretenAnzeigen();
+  buildHelp();
+  const regeln = readRulesForm();
+  fillWerteTable();
+  writeRulesForm(regeln);
+  if (state.rules) regelKurzZeigen(state.rules);
+  begriffeAufbauen();
+  fuelleSpruchMenue();
+  chatAnzeigen();
+  statistikAnzeigen();
+  if (state.screen === 'start') showScreen('start');
+  if (state.screen === 'besetzen') refreshSeatingScreen();
+  if (partyVisible()) rerender();
+}
+
 export function init() {
   if (eingebettet()) return;
+  spracheStarten(neuAufbauen);
   preloadCards();
   buildStartFan();
   buildHelp();
@@ -295,8 +329,17 @@ export function init() {
   $('besetzen-zurueck').addEventListener('click', () => showScreen('regeln'));
   $('austeilen').addEventListener('click', deal);
   $('answer-apply').addEventListener('click', applyAnswer);
-  $('invite-copy').addEventListener('click', () => copyField('invite-code', 'lobby-error'));
-  $('invite-share').addEventListener('click', () => shareField('invite-code', 'lobby-error'));
+  // Einfügen genügt: Der Antwortcode wird sofort übernommen.
+  $('answer-code').addEventListener('paste', () => setTimeout(applyAnswer, 0));
+  $('invite-copy').addEventListener('click', () => copyField('invite-code', 'invite-rueckmeldung'));
+  $('invite-share').addEventListener('click', () => shareField('invite-code', 'invite-rueckmeldung'));
+  $('invite-neu').addEventListener('click', neuerLink);
+  $('antwort-zeigen').addEventListener('click', () => {
+    state.antwortFeldOffen = true;
+    $('antwort-schritt').hidden = false;
+    $('antwort-zeigen').hidden = true;
+    $('answer-code').focus();
+  });
   $('invite-qr').addEventListener('click', zeigeQr);
   $('zuschauer-einladen').addEventListener('click', () => {
     const platz = freierZuschauerPlatz();
@@ -307,9 +350,23 @@ export function init() {
 
   // Beitreten
   $('guest-answer').addEventListener('click', guestAnswer);
-  $('guest-copy').addEventListener('click', () => copyField('guest-answer-out', 'guest-status'));
-  $('guest-share').addEventListener('click', () => shareField('guest-answer-out', 'guest-error'));
-  $('beitreten-zurueck').addEventListener('click', () => showScreen('start'));
+  $('guest-copy').addEventListener('click', () => copyField('guest-answer-out', 'guest-rueckmeldung'));
+  $('guest-share').addEventListener('click', () => shareField('guest-answer-out', 'guest-rueckmeldung'));
+  $('beitreten-zurueck').addEventListener('click', () => {
+    if (!state.guest) sitzungMerken(null); // bewusst gegangen: nach einem Neuladen nicht zurück zur Einladung
+    showScreen('start');
+  });
+  // Eingefügter Link oder Code: gleich lesen und die Einladung zeigen.
+  let einfuegeUhr = null;
+  $('offer-code').addEventListener('input', () => {
+    clearTimeout(einfuegeUhr);
+    einfuegeUhr = setTimeout(() => { if (!state.guest) einladungUebernehmen($('offer-code').value); }, 250);
+  });
+  $('anderer-link').addEventListener('click', () => {
+    state.gastAusLink = false;
+    beitretenAnzeigen();
+    $('offer-code').focus();
+  });
   const canShare = typeof navigator.share === 'function';
   $('invite-share').hidden = !canShare;
   $('guest-share').hidden = !canShare;
@@ -364,7 +421,7 @@ export function init() {
   $('opt-fraenkisch').addEventListener('change', () => {
     state.opt.fraenkisch = $('opt-fraenkisch').checked;
     storeSet(OPT_KEY, state.opt);
-    setFraenkisch(state.opt.fraenkisch);
+    setMundart(state.opt.fraenkisch);
     fuelleSpruchMenue();
     rerender();
   });
@@ -428,7 +485,8 @@ export function init() {
 
   setMode('local');
   showScreen('start');
-  einladungAusAdresse();
+  beitretenAnzeigen();
+  if (!einladungAusAdresse()) einladungAusSitzung();
   window.addEventListener('hashchange', einladungAusAdresse);
   // Offline spielbar und installierbar (nur über https bzw. localhost möglich).
   if ('serviceWorker' in navigator && window.isSecureContext) {

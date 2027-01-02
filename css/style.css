@@ -122,6 +122,17 @@ button:disabled { cursor: default; }
   font-size: 0.95rem;
 }
 .kopf-link:hover { background: rgba(255, 217, 119, 0.12); }
+.kopf-flagge { display: inline-flex; align-items: center; padding: 0.2rem 0.55rem; }
+.kopf-flagge img { display: block; width: 1.6rem; height: 0.8rem; object-fit: cover; border-radius: 0.125rem; box-shadow: 0 0 0 0.0625rem rgba(0, 0, 0, 0.4); }
+.sprach-dialog { text-align: center; }
+.sprach-wahl { display: flex; justify-content: center; gap: 1.25rem; margin-top: 0.8rem; flex-wrap: wrap; }
+.sprach-knopf {
+  display: flex; flex-direction: column; align-items: center; gap: 0.45rem;
+  padding: 0.7rem 0.9rem; border: 0.125rem solid rgba(255, 217, 119, 0.35); border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.04); color: var(--kreide); font-size: 1.15rem; cursor: pointer;
+}
+.sprach-knopf:hover, .sprach-knopf:focus-visible { background: rgba(255, 217, 119, 0.14); border-color: var(--gold-hell); }
+.sprach-knopf img { width: 6rem; height: 3.6rem; object-fit: cover; border-radius: 0.25rem; box-shadow: 0 0.125rem 0.5rem rgba(0, 0, 0, 0.5); }
 
 .screen {
   flex: 1 1 auto;
@@ -1185,6 +1196,8 @@ button:disabled { cursor: default; }
   line-height: 1.25;
 }
 .stand-spiel strong { color: var(--gold-hell); font-weight: 700; }
+.stand-ansagen { list-style: none; margin: 0.15rem 0 0; padding: 0; font-size: 1.05rem; }
+.stand-ansagen li.weiter { color: var(--kreide-matt); }
 .stand-regeln { margin-top: 0.5rem; font-size: 1rem; color: var(--kreide-matt); }
 .stand-regeln summary { cursor: pointer; }
 .stand-regeln ul { margin: 0.2rem 0 0; padding-left: 1rem; }
@@ -1256,10 +1269,51 @@ button:disabled { cursor: default; }
 }
 .papier-knopf:hover { background: rgba(43, 33, 24, 0.08); }
 
-.beitritt-schritte { padding-left: 1.4rem; }
-.beitritt-schritte li { margin-bottom: 1rem; }
-.beitritt-schritte li > span { display: block; margin-bottom: 0.3rem; }
+.beitritt-schritte { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; margin: 0.6rem 0; }
+.beitritt-schritte > div { width: 100%; }
+.beitritt-schritte > div[hidden] { display: none; }
+.beitritt-schritte span:not(.knopfreihe):not(.rueckmeldung) { display: block; margin-bottom: 0.3rem; }
 .beitritt-schritte textarea { margin-bottom: 0.4rem; }
+.knopf-haupt { font-size: 1.45rem; padding: 0.25rem 1.4rem; border-color: var(--gold-hell); color: var(--gold-hell); }
+.knopf-haupt:disabled { opacity: 0.45; }
+
+/* Vorschau der Einladung beim Gast: wer lädt ein, spielt man mit oder schaut man zu */
+.beitritt-vorschau {
+  display: flex; flex-direction: column; gap: 0.15rem;
+  margin: 0.4rem 0; padding: 0.5rem 0.8rem;
+  border: 0.125rem solid rgba(185, 240, 168, 0.75); border-radius: 0.6rem 0.8rem 0.55rem 0.75rem;
+  background: rgba(185, 240, 168, 0.08);
+}
+.beitritt-vorschau[hidden] { display: none; }
+.beitritt-vorschau strong { font-weight: normal; font-size: 1.35rem; color: var(--gold-hell); }
+.beitritt-vorschau.zuschauen { border-color: rgba(150, 190, 240, 0.8); background: rgba(150, 190, 240, 0.1); }
+.beitritt-vorschau .text-knopf { align-self: flex-start; }
+.guest-uhr { margin: 0.2rem 0 0; }
+.guest-uhr:empty { display: none; }
+
+/* Unauffällige Textknöpfe (Zuschauer einladen, anderen Link einfügen) */
+.text-knopf {
+  background: none; border: none; padding: 0.1rem 0; cursor: pointer;
+  color: var(--kreide-matt); font: inherit; font-size: 1rem; text-decoration: underline dotted; text-underline-offset: 0.2em;
+}
+.text-knopf:hover:not(:disabled) { color: var(--kreide); }
+.text-knopf:disabled { opacity: 0.45; cursor: default; }
+.text-knopf[hidden] { display: none; }
+
+/* Einladungskarte: Rückmeldungen, Warteanzeige, Zuschauerkarte in anderer Farbe */
+.rueckmeldung { align-self: center; font-size: 0.95rem; }
+.papier-leise { font-size: 0.95rem; border-style: dashed; opacity: 0.8; }
+.einladung li[hidden] { display: none; }
+.papier-text-knopf { color: var(--tinte); opacity: 0.75; font-size: 0.95rem; }
+.papier-text-knopf:hover:not(:disabled) { color: var(--tinte); opacity: 1; }
+.einladung-warten { margin: 0.3rem 0 0; font-size: 0.95rem; }
+.einladung-warten:empty { display: none; }
+.einladung-warten.wartet::before { content: '⏳ '; }
+.einladung.einladung-zuschauer { background: #dfe8f1; rotate: -0.5deg; }
+.fehler.ok { color: #b9f0a8; }
+.deckel-status.fehler-status { color: var(--fehler); }
+.deckel-status.wartet { color: var(--gold-hell); }
+.einladen-knopf { border-color: var(--gold-hell); color: var(--gold-hell); }
 
 .tafel-details { margin-top: 0.5rem; font-size: 1.05rem; }
 .tafel-details summary { cursor: pointer; color: var(--kreide-matt); }
@@ -1498,6 +1552,9 @@ button:disabled { cursor: default; }
   .strichliste { height: 0.9375rem; margin-top: 0.1rem; }
   .stand-spiel { grid-column: 1 / 3; margin-top: 0.15rem; padding-top: 0.15rem; border-top-width: 0.0625rem; font-size: 0.95rem; }
   .stand-spiel > div { display: inline; margin-left: 0.4rem; }
+  .stand-ansagen { display: inline; margin-left: 0.4rem; }
+  .stand-ansagen li { display: inline; font-size: 0.9rem; }
+  .stand-ansagen li:not(:last-child)::after { content: ' · '; }
   .stand-regeln { grid-column: 3; grid-row: 2 / 4; margin-top: 0; font-size: 0.85rem; }
   .stand-regeln[open] { grid-column: 1 / -1; grid-row: auto; }
 }
@@ -1572,6 +1629,10 @@ button:disabled { cursor: default; }
   .strichliste { height: 0.8125rem; margin-top: 0; }
   .stand-spiel { margin-top: 0.15rem; padding-top: 0.15rem; font-size: 0.95rem; }
   .stand-regeln { margin-top: 0.2rem; }
+  .stand-ansagen { margin-top: 0; }
+  .stand-ansagen li { display: inline; font-size: 0.82rem; }
+  .stand-ansagen li.weiter { display: none; } /* wenig Platz: nur die Spiele, „weiter“ steht an den Plätzen */
+  .stand-ansagen li:not(.weiter) ~ li:not(.weiter)::before { content: ' · '; }
   .platz .deckel { --dw: clamp(3rem, 13dvh, 5.625rem); }
   .platz.pos-0 .deckel { --dw: clamp(2.75rem, 11dvh, 5rem); }
   .rolle { font-size: 0.74rem; }

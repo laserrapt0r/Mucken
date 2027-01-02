@@ -2,6 +2,33 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.5.0 – 02.01.2027
+
+### Neu
+- **Englisch:** Die ganze Seite gibt es auch auf Englisch. Ist der Browser nicht auf Deutsch eingestellt, fragt die Seite beim ersten Aufruf mit britischer und deutscher Flagge nach der Sprache. Umschalten geht jederzeit über die Flagge oben neben „Spielregeln“. Der Fränkisch-Schalter heißt im Englischen „Talk Yorkshire“ und lässt Sprüche und Tischtexte im Yorkshire-Dialekt erscheinen. Der Verlauf erscheint bei jedem Mitspieler in seiner eigenen Sprache.
+- **Ansage im Blick:** Während der Ansage steht unter dem Spielstand das höchste Gebot und, der Reihe nach, was jeder angesagt hat bzw. ob er weiter gesagt hat.
+- **Einladen ohne Antwortcode (Vermittlungsdienst):** Mit dem Cloudflare Worker aus `vermittlung/` schickt der Gastgeber nur noch einen kurzen Link. Der Gast drückt **Mitspielen** und ist verbunden. Angebot und Antwort laufen AES-GCM-verschlüsselt über den Dienst, der Schlüssel steht nur im Link. Auf Wunsch gibt der Dienst Zugangsdaten für Cloudflares TURN-Server aus, damit die Verbindung auch im Mobilfunk klappt. Einrichtung: `vermittlung/LIESMICH.md`. Ohne Dienst, oder wenn er ausfällt, geht es wie bisher mit Antwortcode.
+
+### Verbessert (Einladungen)
+- Freie Plätze spielen bei „Jeder am eigenen Gerät“ zuerst Bots. Erst **Einladen** macht einen Platz zum Mitspieler-Platz.
+- Der Gast sieht gleich nach dem Öffnen des Links, von wem die Einladung ist und ob er mitspielt oder nur zuschaut. Danach gibt es nur noch einen Knopf.
+- Zuschauer-Einladungen sind deutlich abgesetzt: ein unauffälliger Textknopf und eine Einladungskarte in anderer Farbe.
+- Eine offene Einladung lässt sich mit **Link zeigen** wieder aufrufen. Ein neuer Link entsteht nur nach Rückfrage.
+- Einfügen genügt: Ein Antwortcode wird beim Einfügen sofort übernommen, auch mit Begleittext oder Zeilenumbrüchen aus dem Messenger.
+- Die Bestätigung „✓ … sitzt am Tisch“ kommt mit kurzem Klopfen. Meldungen rollen in Sicht, „Kopiert.“ überschreibt keine Meldung mehr, und veraltete Meldungen verschwinden, wenn ein Platz umgestellt wird.
+- Scheitert die Verbindung, bevor sie je stand, nennt die Meldung zuerst die häufigste Ursache: Der Gast hat die Seite zwischendurch geschlossen oder neu geladen. Mit Vermittlungsdienst bleibt der Link gültig, ohne Dienst steht gleich ein neuer Link bereit. Die Einladungskarte bleibt dabei offen.
+- Nach 30 Sekunden ohne Verbindung trotz Antwort gibt der Gastgeber auf, statt ewig zu warten. Der Gast sieht eine Uhr und nach einer Frist einen klaren Hinweis.
+- Lädt der Gast die Seite neu, bevor er verbunden ist, ist die Einladung noch da. Sein Name wird gemerkt.
+- Derselbe Link auf einem zweiten Gerät wird klar als „schon benutzt“ gemeldet, beim Gastgeber ebenso eine doppelte Antwort.
+- Ein Einladungslink im eigenen Gastgeber-Tab führt zu einem sichtbaren Hinweis.
+- Gastgeber und Gast prüfen die Protokollversion und sagen bei einem Unterschied, wer neu laden muss.
+- Unbeantwortete Einladungen verfallen nach 30 Minuten, mit Restzeit in der Karte.
+- Vor dem Austeilen darf ein Handy 45 statt 15 Sekunden im Hintergrund sein, bevor die Verbindung als verloren gilt.
+- Beim Platztausch wandern Einladung und Verbindungsdiagnose mit.
+- Ein Platz mit abgerissener Verbindung zeigt „Verbindung verloren“ statt „noch nicht eingeladen“.
+- Den STUN-Server aus einer Einladung übernimmt der Gast nur, wenn es ein bekannter öffentlicher Server ist.
+- Der Bereich für STUN und TURN heißt jetzt „Probleme mit der Verbindung? (für Fortgeschrittene)“.
+
 ## 0.4.5 – 30.12.2026
 
 ### Behoben

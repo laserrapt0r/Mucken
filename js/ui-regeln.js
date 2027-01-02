@@ -1,6 +1,7 @@
 // Hausregeln: Formular lesen, schreiben und prüfen. Alle Texte über textContent (kein innerHTML).
 import { DEFAULT_RULES, GAMES, GAME_NAME, KONTRA_NAME, LEVEL_KEYS, TRUMP_ORDER, announceName, orderLabel, orderOptions, sinnvolleRangfolge, tableValue, validateRules } from './engine.js';
 import { cardFace } from './cards.js';
+import { tr } from './i18n.js';
 import { $, KONTRA_BIS_TEXT, STORE_KEY, el, euro, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { setMode } from './ui-besetzen.js';
 
@@ -25,29 +26,29 @@ export const VORLAGEN = {
 
 // Zellen der Werte-Tabelle: [angesagt, erreicht]
 export const WERTE_ZELLEN = [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]];
-export const ERREICHT_TEXT = ['gewonnen', 'Schneider erreicht', 'Schwarz erreicht'];
+export const erreichtText = (e) => [tr('gewonnen', 'won'), tr('Schneider erreicht', 'Schneider made'), tr('Schwarz erreicht', 'Schwarz made')][e];
 export const werteId = (g, a, e) => `w-${g}-${a}${e}`;
 
 // Werte-Tabelle: eine Zeile je Spiel, sechs Zahlenfelder.
 export function fillWerteTable() {
   $('werte-zeilen').replaceChildren(...GAMES.map((g) => {
-    const tr = document.createElement('tr');
-    tr.dataset.spiel = g;
+    const zeile = document.createElement('tr');
+    zeile.dataset.spiel = g;
     const th = el('th', '', GAME_NAME[g]);
     th.scope = 'row';
-    tr.append(th);
+    zeile.append(th);
     for (const [a, e] of WERTE_ZELLEN) {
       const td = document.createElement('td');
       if (e >= 1) td.classList.add('spalte-schneider');
       if (e === 2 || a === 2) td.classList.add('spalte-schwarz');
       const input = document.createElement('input');
       Object.assign(input, { type: 'number', id: werteId(g, a, e), min: '0', max: '50', inputMode: 'numeric' });
-      input.setAttribute('aria-label', `${a ? announceName(g, a) : GAME_NAME[g]} angesagt, ${ERREICHT_TEXT[e]}`);
+      input.setAttribute('aria-label', `${a ? announceName(g, a) : GAME_NAME[g]} ${tr('angesagt', 'bid')}, ${erreichtText(e)}`);
       if (a === 0 && e === 0) input.addEventListener('input', () => shiftWerte(g));
       td.append(input);
-      tr.append(td);
+      zeile.append(td);
     }
-    return tr;
+    return zeile;
   }));
 }
 
@@ -148,7 +149,7 @@ export function refreshRulesForm(r = readRulesForm()) {
   const prevPflicht = $('pflicht').value;
   $('pflicht').replaceChildren(
     ...active.map((g) => new Option(GAME_NAME[g], g)),
-    new Option('ein Spiel nach Wahl', 'frei'),
+    new Option(tr('ein Spiel nach Wahl', 'a game of their choice'), 'frei'),
   );
   if (active.includes(prevPflicht) || prevPflicht === 'frei') $('pflicht').value = prevPflicht;
 
@@ -212,7 +213,7 @@ export function rulesNext() {
   const r = readRulesForm();
   // Leere Felder zählen sonst als 0 und ergäben eine irreführende Meldung.
   const leer = [...document.querySelectorAll('.werte input')].find((i) => !i.disabled && i.value.trim() === '');
-  const errors = leer ? ['Bitte alle Werte in der Tabelle ausfüllen.'] : validateRules(r);
+  const errors = leer ? [tr('Bitte alle Werte in der Tabelle ausfüllen.', 'Please fill in every value in the table.')] : validateRules(r);
   setText('rule-errors', errors.join(' '));
   if (errors.length) {
     $('rule-errors').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -221,9 +222,13 @@ export function rulesNext() {
   }
   state.rules = r;
   storeSet(STORE_KEY, r);
-  setText('regel-kurz', `Hausregeln: ${rulesSummary(r).join(' · ')}`);
+  regelKurzZeigen(r);
   setMode(state.mode === 'host' ? 'host' : 'local');
   showScreen('besetzen');
+}
+
+export function regelKurzZeigen(r) {
+  setText('regel-kurz', `${tr('Hausregeln', 'House rules')}: ${rulesSummary(r).join(' · ')}`);
 }
 
 export function rulesSummary(r) {
@@ -233,23 +238,27 @@ export function rulesSummary(r) {
     .map((g) => `${GAME_NAME[g]} ${levels.map((l) => tableValue(r, g, l, l)).join('/')}`).join(', ');
   const stufen = [r.schneider.enabled && 'Schneider', r.schwarz.enabled && 'Schwarz'].filter(Boolean);
   const p = r.pflicht;
-  const pflicht = `alle weiter: Pflicht-${p.spiel === 'frei' ? 'Spiel nach Wahl' : GAME_NAME[p.spiel]}`
-    + `${p.einPunkt ? ', 1 Punkt' : ''}`
-    + `, 60:60 ${{ gegner: 'Gegner', spieler: 'Pflichtspieler', ungewertet: 'ungewertet' }[p.gleichstand]}`;
+  const pflicht = tr(`alle weiter: Pflicht-${p.spiel === 'frei' ? 'Spiel nach Wahl' : GAME_NAME[p.spiel]}`,
+    `all pass: compulsory ${p.spiel === 'frei' ? 'game of choice' : GAME_NAME[p.spiel]}`)
+    + `${p.einPunkt ? tr(', 1 Punkt', ', 1 point') : ''}`
+    + `, 60:60 ${{ gegner: tr('Gegner', 'opponents'), spieler: tr('Pflichtspieler', 'compulsory player'), ungewertet: tr('ungewertet', 'not scored') }[p.gleichstand]}`;
   return [
-    games + (stufen.length ? ` (angesagt: normal/${stufen.join('/')})` : ''),
-    orderLabel(r.order) + (r.partnerAbnehmen ? '' : ', Partner nimmt nicht ab') + (r.erhoehen === 'eigenes' ? ', erhöhen nur im eigenen Spiel' : ''),
-    stufen.length ? '' : 'ohne Schneider und Schwarz',
-    `verloren: Gegner kriegen ${r.verloren === 'angesagt' ? 'den angesagten Wert' : 'den normalen Wert'}`,
-    `Bobbl bei ${r.bobbl}${r.haenger ? ', mit Hänger' : ''}`,
-    r.geld.art === 'aus' ? '' : `um ${euro(r.geld.cent)} pro ${r.geld.art === 'bobbl' ? 'Bobbl' : 'Hänger'}`,
+    games + (stufen.length ? ` (${tr('angesagt', 'bid')}: normal/${stufen.join('/')})` : ''),
+    orderLabel(r.order) + (r.partnerAbnehmen ? '' : tr(', Partner nimmt nicht ab', ', partner does not outbid'))
+      + (r.erhoehen === 'eigenes' ? tr(', erhöhen nur im eigenen Spiel', ', raise only in your own game') : ''),
+    stufen.length ? '' : tr('ohne Schneider und Schwarz', 'no Schneider or Schwarz'),
+    tr(`verloren: Gegner kriegen ${r.verloren === 'angesagt' ? 'den angesagten Wert' : 'den normalen Wert'}`,
+      `lost: opponents get ${r.verloren === 'angesagt' ? 'the bid value' : 'the normal value'}`),
+    tr(`Bobbl bei ${r.bobbl}`, `Bobbl at ${r.bobbl}`) + (r.haenger ? tr(', mit Hänger', ', with Hänger') : ''),
+    r.geld.art === 'aus' ? '' : tr(`um ${euro(r.geld.cent)} pro ${r.geld.art === 'bobbl' ? 'Bobbl' : 'Hänger'}`,
+      `for ${euro(r.geld.cent)} per ${r.geld.art === 'bobbl' ? 'Bobbl' : 'Hänger'}`),
     r.allPass === 'einwerfen'
-      ? `alle weiter: einwerfen${r.einwurfVerdoppelt ? ' (doppelt)' : ''}`
+      ? tr('alle weiter: einwerfen', 'all pass: throw in') + (r.einwurfVerdoppelt ? tr(' (doppelt)', ' (doubled)') : '')
       : pflicht,
     r.kontra.enabled
       ? `${KONTRA_NAME.slice(1, r.kontra.stufen + 1).join('/')} (${KONTRA_BIS_TEXT[r.kontra.bis]}`
-        + `${{ aus: '', gleichstand: '', ganz: ', übernimmt ganz' }[r.kontra.uebernimmt]})`
-      : 'ohne Kontra',
+        + `${{ aus: '', gleichstand: '', ganz: tr(', übernimmt ganz', ', takes over fully') }[r.kontra.uebernimmt]})`
+      : tr('ohne Kontra', 'no Kontra'),
   ].filter(Boolean);
 }
 

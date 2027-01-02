@@ -1,10 +1,24 @@
 // Spiellogik für Mucken (kurzes bayerisches/fränkisches Blatt, 24 Karten).
 // Reines JavaScript ohne Browser-APIs: wird im Browser und in den Node-Tests genutzt.
+import { tr } from './i18n.js';
 
 export const SUITS = ['E', 'G', 'H', 'S']; // Eichel, Grün (Gras), Herz, Schellen
-export const SUIT_NAME = { E: 'Eichel', G: 'Grün', H: 'Herz', S: 'Schellen' };
+// Namen in der eingestellten Sprache (Getter, damit ein Sprachwechsel sofort wirkt).
+export const SUIT_NAME = Object.freeze({
+  get E() { return tr('Eichel', 'Acorns'); },
+  get G() { return tr('Grün', 'Leaves'); },
+  get H() { return tr('Herz', 'Hearts'); },
+  get S() { return tr('Schellen', 'Bells'); },
+});
 export const RANKS = ['A', '10', 'K', 'O', 'U', '9'];
-export const RANK_NAME = { A: 'Ass', '10': '10', K: 'König', O: 'Ober', U: 'Unter', '9': '9' };
+export const RANK_NAME = Object.freeze({
+  get A() { return tr('Ass', 'Ace'); },
+  '10': '10',
+  get K() { return tr('König', 'King'); },
+  O: 'Ober',
+  U: 'Unter',
+  '9': '9',
+});
 export const POINTS = { A: 11, '10': 10, K: 4, O: 3, U: 2, '9': 0 };
 export const GAMES = ['muck', 'wenz', 'geier'];
 export const GAME_NAME = { muck: 'Muck', wenz: 'Wenz', geier: 'Geier' };
@@ -92,22 +106,22 @@ export const tableValue = (rules, game, a, e) => rules.games[game].werte[LEVEL_K
 
 export function validateRules(rules) {
   const errors = [];
-  if (!rules || typeof rules !== 'object') return ['Regeln fehlen.'];
+  if (!rules || typeof rules !== 'object') return [tr('Regeln fehlen.', 'Rules are missing.')];
   // Jedes Spiel muss vollständig vorhanden sein, auch wenn es deaktiviert ist.
   for (const g of GAMES) {
     if (!rules.games?.[g] || typeof rules.games[g].enabled !== 'boolean') {
-      return ['Die Regeln sind unvollständig.'];
+      return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
     }
   }
   const enabled = GAMES.filter((g) => rules.games[g].enabled);
-  if (enabled.length === 0) errors.push('Mindestens ein Spiel muss aktiv sein.');
+  if (enabled.length === 0) errors.push(tr('Mindestens ein Spiel muss aktiv sein.', 'At least one game must be switched on.'));
   for (const k of ['schneider', 'schwarz']) {
-    if (!rules[k] || typeof rules[k].enabled !== 'boolean') return ['Die Regeln sind unvollständig.'];
+    if (!rules[k] || typeof rules[k].enabled !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
   }
   // Werte-Tabelle: jede Zelle vorhanden; geprüft werden nur Zellen, die vorkommen können.
   for (const g of GAMES) {
     const w = rules.games[g].werte;
-    if (!w || LEVEL_KEYS.some((k, a) => !Array.isArray(w[k]) || w[k].length !== 3 - a)) return ['Die Regeln sind unvollständig.'];
+    if (!w || LEVEL_KEYS.some((k, a) => !Array.isArray(w[k]) || w[k].length !== 3 - a)) return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
   }
   const levels = levelsOf(rules);
   for (const g of enabled) {
@@ -119,7 +133,7 @@ export function validateRules(rules) {
         if (!Number.isInteger(v) || v < 0 || v > MAX_WERT) { bad.push('0–50'); continue; }
       }
     }
-    if (bad.length) { errors.push(`Werte von ${GAME_NAME[g]} müssen ganze Zahlen von 0 bis 50 sein.`); continue; }
+    if (bad.length) { errors.push(tr(`Werte von ${GAME_NAME[g]} müssen ganze Zahlen von 0 bis 50 sein.`, `${GAME_NAME[g]} values must be whole numbers from 0 to 50.`)); continue; }
     // Mehr Leistung darf nie weniger bringen: weiter rechts (mehr erreicht) und weiter unten (mehr angesagt)
     // ist der Wert mindestens so hoch.
     let mono = true;
@@ -133,35 +147,35 @@ export function validateRules(rules) {
         if (prevA !== undefined && tableValue(rules, g, prevA, e) > v) mono = false;
       }
     }
-    if (!mono) errors.push(`${GAME_NAME[g]}: Mehr erreicht oder mehr angesagt darf nie weniger zählen.`);
+    if (!mono) errors.push(tr(`${GAME_NAME[g]}: Mehr erreicht oder mehr angesagt darf nie weniger zählen.`, `${GAME_NAME[g]}: achieving or bidding more must never score less.`));
   }
   const order = Array.isArray(rules.order) ? rules.order : [];
   const sameSet = order.length === enabled.length && enabled.every((g) => order.includes(g));
-  if (!sameSet) errors.push('Die Rangfolge muss genau die aktiven Spiele enthalten.');
-  if (!['grundwert', 'angesagt'].includes(rules.verloren)) errors.push('Ungültige Regel für verlorene Ansagen.');
-  if (typeof rules.partnerAbnehmen !== 'boolean') return ['Die Regeln sind unvollständig.'];
-  if (!ERHOEHEN.includes(rules.erhoehen)) errors.push('Ungültige Regel fürs Erhöhen.');
-  if (![21, 31].includes(rules.bobbl)) errors.push('Bobbl-Limit muss 21 oder 31 sein.');
-  if (!['einwerfen', 'pflicht'].includes(rules.allPass)) errors.push('Ungültige Regel für „alle passen“.');
-  if (typeof rules.einwurfVerdoppelt !== 'boolean') return ['Die Regeln sind unvollständig.'];
+  if (!sameSet) errors.push(tr('Die Rangfolge muss genau die aktiven Spiele enthalten.', 'The ranking must contain exactly the games switched on.'));
+  if (!['grundwert', 'angesagt'].includes(rules.verloren)) errors.push(tr('Ungültige Regel für verlorene Ansagen.', 'Invalid rule for lost bids.'));
+  if (typeof rules.partnerAbnehmen !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
+  if (!ERHOEHEN.includes(rules.erhoehen)) errors.push(tr('Ungültige Regel fürs Erhöhen.', 'Invalid rule for raising.'));
+  if (![21, 31].includes(rules.bobbl)) errors.push(tr('Bobbl-Limit muss 21 oder 31 sein.', 'The Bobbl limit must be 21 or 31.'));
+  if (!['einwerfen', 'pflicht'].includes(rules.allPass)) errors.push(tr('Ungültige Regel für „alle passen“.', 'Invalid rule for “everyone passes”.'));
+  if (typeof rules.einwurfVerdoppelt !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
   const k = rules.kontra;
-  if (!k || typeof k.enabled !== 'boolean') return ['Die Regeln sind unvollständig.'];
-  if (![1, 2, 3, 4].includes(k.stufen)) errors.push('Kontra: Die höchste Stufe muss Kontra, Re, Hirsch oder Supra sein.');
-  if (!KONTRA_BIS.includes(k.bis)) errors.push('Kontra: Ungültiger Zeitpunkt.');
-  if (!UEBERNIMMT.includes(k.uebernimmt)) errors.push('Kontra: Ungültige Regel für „Kontra übernimmt“.');
+  if (!k || typeof k.enabled !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
+  if (![1, 2, 3, 4].includes(k.stufen)) errors.push(tr('Kontra: Die höchste Stufe muss Kontra, Re, Hirsch oder Supra sein.', 'Kontra: the highest level must be Kontra, Re, Hirsch or Supra.'));
+  if (!KONTRA_BIS.includes(k.bis)) errors.push(tr('Kontra: Ungültiger Zeitpunkt.', 'Kontra: invalid timing.'));
+  if (!UEBERNIMMT.includes(k.uebernimmt)) errors.push(tr('Kontra: Ungültige Regel für „Kontra übernimmt“.', 'Kontra: invalid rule for “Kontra takes over”.'));
   const p = rules.pflicht;
-  if (!p || typeof p.einPunkt !== 'boolean') return ['Die Regeln sind unvollständig.'];
-  if (!PFLICHT_SPIELE.includes(p.spiel)) errors.push('Ungültiges Pflichtspiel.');
-  if (!GLEICHSTAND.includes(p.gleichstand)) errors.push('Ungültige Regel für 60:60 beim Pflichtspiel.');
+  if (!p || typeof p.einPunkt !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
+  if (!PFLICHT_SPIELE.includes(p.spiel)) errors.push(tr('Ungültiges Pflichtspiel.', 'Invalid compulsory game.'));
+  if (!GLEICHSTAND.includes(p.gleichstand)) errors.push(tr('Ungültige Regel für 60:60 beim Pflichtspiel.', 'Invalid rule for 60:60 in the compulsory game.'));
   if (rules.allPass === 'pflicht' && p.spiel !== 'frei' && !enabled.includes(p.spiel)) {
-    errors.push('Das Pflichtspiel muss ein aktives Spiel sein.');
+    errors.push(tr('Das Pflichtspiel muss ein aktives Spiel sein.', 'The compulsory game must be a game that is switched on.'));
   }
-  if (typeof rules.haenger !== 'boolean') return ['Die Regeln sind unvollständig.'];
+  if (typeof rules.haenger !== 'boolean') return [tr('Die Regeln sind unvollständig.', 'The rules are incomplete.')];
   const geld = rules.geld;
   if (!geld || !GELD_ARTEN.includes(geld.art) || !Number.isInteger(geld.cent) || geld.cent < 1 || geld.cent > MAX_CENT) {
     errors.push(`Geld: Betrag zwischen 1 und ${MAX_CENT} Cent.`);
   } else if (geld.art === 'haenger' && !rules.haenger) {
-    errors.push('Geld pro Hänger geht nur, wenn mit Hänger gespielt wird.');
+    errors.push(tr('Geld pro Hänger geht nur, wenn mit Hänger gespielt wird.', 'Money per Hänger only works when playing with Hänger.'));
   }
   return errors;
 }
@@ -321,22 +335,22 @@ export class Game {
   }
 
   announce(seat, game = null, level = 0) {
-    if (this.phase !== 'ansage') throw new Error('Gerade ist keine Ansagerunde.');
-    if (seat !== this.turnSeat) throw new Error('Nicht am Zug.');
+    if (this.phase !== 'ansage') throw new Error(tr('Gerade ist keine Ansagerunde.', 'There is no bidding right now.'));
+    if (seat !== this.turnSeat) throw new Error(tr('Nicht am Zug.', 'Not your turn.'));
     if (game !== null) {
       const r = this.rules;
-      if (!GAMES.includes(game) || !r.games[game].enabled) throw new Error('Spiel nicht aktiv.');
-      if (![0, 1, 2].includes(level)) throw new Error('Ungültige Stufe.');
-      if (level === 1 && !r.schneider.enabled) throw new Error('Schneider ist nicht erlaubt.');
-      if (level === 2 && !r.schwarz.enabled) throw new Error('Schwarz ist nicht erlaubt.');
+      if (!GAMES.includes(game) || !r.games[game].enabled) throw new Error(tr('Spiel nicht aktiv.', 'Game not switched on.'));
+      if (![0, 1, 2].includes(level)) throw new Error(tr('Ungültige Stufe.', 'Invalid level.'));
+      if (level === 1 && !r.schneider.enabled) throw new Error(tr('Schneider ist nicht erlaubt.', 'Schneider is not allowed.'));
+      if (level === 2 && !r.schwarz.enabled) throw new Error(tr('Schwarz ist nicht erlaubt.', 'Schwarz is not allowed.'));
     }
     if (this.pflichtWahl !== null) {
       // Freies Pflichtspiel: der Eichel-Ober-Besitzer muss ein Spiel ansagen, „weiter“ gibt es nicht.
-      if (game === null) throw new Error('Du musst ein Spiel ansagen.');
+      if (game === null) throw new Error(tr('Du musst ein Spiel ansagen.', 'You must bid a game.'));
       this.pflichtWahl = null;
       this.contract = { seat, game, level, pflicht: true };
       this.calls[seat] = { game, level };
-      this.history.push({ type: 'pflicht', seat, text: `${this.names[seat]}: Pflicht-${announceName(game, level)}` });
+      this.log({ k: 'pflichtGewaehlt', seat, game, level });
       this.startPlay();
       return;
     }
@@ -344,10 +358,10 @@ export class Game {
       const r = this.rules;
       const rank = announceRank(r, game, level);
       if (this.ann && rank <= announceRank(r, this.ann.game, this.ann.level)) {
-        throw new Error('Ansage muss über der bisherigen liegen.');
+        throw new Error(tr('Ansage muss über der bisherigen liegen.', 'A bid must beat the current one.'));
       }
       if (!spielErlaubt(r, this.eigenes[seat], game)) {
-        throw new Error(`Beim Erhöhen nur das eigene Spiel (${GAME_NAME[this.eigenes[seat]]}).`);
+        throw new Error(tr(`Beim Erhöhen nur das eigene Spiel (${GAME_NAME[this.eigenes[seat]]}).`, `When raising, only your own game (${GAME_NAME[this.eigenes[seat]]}).`));
       }
       this.eigenes[seat] ??= game;
       // Eine bisherige Ansage wurde überboten („abgenommen“). Ob das auch beim eigenen Partner
@@ -360,7 +374,7 @@ export class Game {
       this.calls[seat] = 'weiter';
       this.passesSinceBid++;
     }
-    this.history.push({ type: 'ansage', seat, text: `${this.names[seat]}: ${game === null ? 'weiter' : announceName(game, level)}` });
+    this.log({ k: 'ansage', seat, game, level });
     this.ansageTurn++;
     // Haben die drei anderen nach der höchsten Ansage nacheinander „weiter“ gesagt, steht sie sofort.
     // Wer die höchste Ansage hält, wird also nicht noch einmal gefragt.
@@ -394,15 +408,15 @@ export class Game {
       const spiel = this.rules.pflicht.spiel;
       if (spiel === 'frei') {
         this.pflichtWahl = holder;
-        this.history.push({ type: 'pflicht', text: `Alle weiter – Pflichtspiel: ${this.names[holder]} hat den Eichel-Ober und muss ein Spiel ansagen` });
+        this.log({ k: 'pflichtMuss', seat: holder });
         return;
       }
       this.contract = { seat: holder, game: spiel, level: 0, pflicht: true };
-      this.history.push({ type: 'pflicht', text: `Alle weiter – Pflichtspiel: ${this.names[holder]} hat den Eichel-Ober und spielt ${GAME_NAME[spiel]}` });
+      this.log({ k: 'pflichtFest', seat: holder, game: spiel });
       this.startPlay();
       return;
     }
-    this.history.push({ type: 'einwurf', text: 'Alle weiter – eingeworfen, es wird neu gegeben' });
+    this.log({ k: 'einwurf' });
     this.startRound((this.dealer + 1) % 4, this.einwuerfe + 1);
   }
 
@@ -439,10 +453,10 @@ export class Game {
 
   double(seat) {
     const next = this.canDouble(seat);
-    if (!next) throw new Error(`${KONTRA_NAME[this.kontra.stufe + 1] || 'Kontra'} ist gerade nicht möglich.`);
+    if (!next) throw new Error(tr(`${KONTRA_NAME[this.kontra.stufe + 1] || 'Kontra'} ist gerade nicht möglich.`, `${KONTRA_NAME[this.kontra.stufe + 1] || 'Kontra'} is not possible right now.`));
     this.kontra.stufe = next;
     this.kontra.wer.push(seat);
-    this.history.push({ type: 'kontra', seat, text: `${this.names[seat]}: ${KONTRA_NAME[next]}!` });
+    this.log({ k: 'kontra', seat, stufe: next });
     if (next < this.rules.kontra.stufen) {
       // Die andere Partei darf sofort antworten, der Reihe nach ab dem nächsten Platz.
       const other = 1 - teamOf(seat);
@@ -456,9 +470,9 @@ export class Game {
   // „Gut“: auf eine offene Kontra-Frage nichts weiter sagen.
   kontraGut(seat) {
     const f = this.kontra.frage;
-    if (this.phase !== 'spiel' || !f || f.queue[0] !== seat) throw new Error('Gerade ist keine Kontra-Frage an dich offen.');
+    if (this.phase !== 'spiel' || !f || f.queue[0] !== seat) throw new Error(tr('Gerade ist keine Kontra-Frage an dich offen.', 'No Kontra question is waiting for you.'));
     f.queue.shift();
-    this.history.push({ type: 'kontra', seat, text: `${this.names[seat]}: kein ${KONTRA_NAME[this.kontra.stufe + 1]}` });
+    this.log({ k: 'keinKontra', seat, stufe: this.kontra.stufe + 1 });
     if (f.queue.length === 0) this.kontra.frage = null;
   }
 
@@ -472,7 +486,7 @@ export class Game {
   }
 
   vorwerfen(seat, id) {
-    if (!this.vorLegal(seat).includes(id)) throw new Error('Diese Karte kannst du gerade nicht vorwerfen.');
+    if (!this.vorLegal(seat).includes(id)) throw new Error(tr('Diese Karte kannst du gerade nicht vorwerfen.', 'You cannot play this card ahead right now.'));
     const hand = this.hands[seat];
     const [card] = hand.splice(hand.findIndex((c) => cardId(c) === id), 1);
     this.vor[seat] = card;
@@ -485,10 +499,10 @@ export class Game {
   }
 
   play(seat, id) {
-    if (this.phase !== 'spiel') throw new Error('Gerade wird nicht gespielt.');
-    if (this.kontra.frage) throw new Error('Erst die Kontra-Frage beantworten.');
-    if (this.turnSeat !== seat) throw new Error('Nicht am Zug.');
-    if (!this.legal(seat).includes(id)) throw new Error('Diese Karte darf nicht gespielt werden.');
+    if (this.phase !== 'spiel') throw new Error(tr('Gerade wird nicht gespielt.', 'No cards are being played right now.'));
+    if (this.kontra.frage) throw new Error(tr('Erst die Kontra-Frage beantworten.', 'Answer the Kontra question first.'));
+    if (this.turnSeat !== seat) throw new Error(tr('Nicht am Zug.', 'Not your turn.'));
+    if (!this.legal(seat).includes(id)) throw new Error(tr('Diese Karte darf nicht gespielt werden.', 'This card may not be played.'));
     const hand = this.hands[seat];
     const idx = hand.findIndex((c) => cardId(c) === id);
     const [card] = hand.splice(idx, 1);
@@ -610,33 +624,29 @@ export class Game {
       declarerWins: declWins,
     };
     this.phase = 'fertig';
-    this.history.push({ type: 'ergebnis', text: this.describeResult() });
+    const e = this.result;
+    this.log({
+      k: 'ergebnis',
+      res: {
+        declarerTeam: e.declarerTeam, winner: e.winner, game: e.game, level: e.level, pflicht: e.pflicht,
+        ungewertet: e.ungewertet, declarerWins: e.declarerWins, kontraStufe: e.kontraStufe, points: e.points.slice(),
+        basis: e.basis, einwurfMult: e.einwurfMult, value: e.value, haengerEnded: e.haengerEnded, bobblEnded: e.bobblEnded,
+        inHaenger: e.bobblEnded && !e.haengerEnded && this.haengerBobbl[0] === 1 && this.haengerBobbl[1] === 1,
+      },
+    });
+  }
+
+  // Verlaufseintrag: Daten (d) für die Anzeige in der Sprache des Lesers, dazu ein Text als Rückfall.
+  log(d) {
+    this.history.push({ type: d.k, text: verlaufText(d, this.names), d });
   }
 
   describeResult() {
-    const res = this.result;
-    const who = (t) => `${this.names[t]} & ${this.names[t + 2]}`;
-    const what = announceName(res.game, res.level);
-    let s = res.pflicht
-      ? `${who(res.declarerTeam)} spielten Pflicht-${what}: `
-      : `${who(res.declarerTeam)} sagten ${what} an: `;
-    s += res.ungewertet ? '60:60. ' : `${res.declarerWins ? 'gewonnen' : 'verloren'}. `;
-    if (res.kontraStufe) s += `${KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', ')}. `;
-    s += `Augen ${res.points[0]}:${res.points[1]}. `;
-    if (res.ungewertet) return s + 'Das Pflichtspiel wird nicht gewertet.';
-    // Rechnung so, wie sie gezählt wird: Wert × Einwurf × Kontra
-    const parts = [String(res.basis)];
-    if (res.einwurfMult > 1) parts.push(String(res.einwurfMult));
-    if (res.kontraStufe) parts.push(String(2 ** res.kontraStufe));
-    const rechnung = parts.length > 1 ? `${parts.join(' × ')} = ` : '';
-    s += `${who(res.winner)} erhalten ${rechnung}${res.value} Punkte.`;
-    if (res.haengerEnded) s += ' Bobbl und Hänger entschieden.';
-    else if (res.bobblEnded) s += this.haengerBobbl[0] === 1 && this.haengerBobbl[1] === 1 ? ' Bobbl entschieden – es geht in den Hänger.' : ' Bobbl entschieden.';
-    return s;
+    return this.history.findLast((h) => h.d?.k === 'ergebnis')?.text ?? '';
   }
 
   nextRound() {
-    if (this.phase !== 'fertig') throw new Error('Runde läuft noch.');
+    if (this.phase !== 'fertig') throw new Error(tr('Runde läuft noch.', 'The round is still going.'));
     this.startRound((this.dealer + 1) % 4, 0);
   }
 
@@ -651,12 +661,12 @@ export class Game {
   // Baut eine Partie aus gespeicherten Daten wieder auf und prüft sie gründlich: Alle 24 Karten genau
   // einmal, Regeln gültig, und jede Sicht besteht checkView. Bei Fehlern: Ausnahme.
   static fromJSON(daten, rng = secureRng) {
-    if (!daten || typeof daten !== 'object' || daten.v !== SPEICHER_VERSION) throw new Error('Spielstand passt nicht.');
+    if (!daten || typeof daten !== 'object' || daten.v !== SPEICHER_VERSION) throw new Error(tr('Spielstand passt nicht.', 'Saved game does not fit.'));
     const { v, ...felder } = structuredClone(daten);
     // Spielstände von vor 0.4.4 kennen die Regel „erhoehen“ noch nicht: Sie spielten mit „jedes“.
     if (felder.rules && typeof felder.rules === 'object' && !('erhoehen' in felder.rules)) felder.rules.erhoehen = 'jedes';
     if (!('eigenes' in felder)) felder.eigenes = [null, null, null, null];
-    if (validateRules(felder.rules).length) throw new Error('Spielstand: Regeln ungültig.');
+    if (validateRules(felder.rules).length) throw new Error(tr('Spielstand: Regeln ungültig.', 'Saved game: invalid rules.'));
     const g = Object.assign(Object.create(Game.prototype), felder, { rng });
     const karten = [
       ...g.hands.flat(),
@@ -666,7 +676,7 @@ export class Game {
     ];
     const ids = karten.map(cardId);
     if (ids.length !== 24 || new Set(ids).size !== 24 || !karten.every((c) => SUITS.includes(c?.s) && RANKS.includes(c?.r))) {
-      throw new Error('Spielstand: Karten passen nicht.');
+      throw new Error(tr('Spielstand: Karten passen nicht.', 'Saved game: cards do not add up.'));
     }
     for (const seat of [0, 1, 2, 3]) checkView(JSON.parse(JSON.stringify(g.view(seat))));
     return g;
@@ -763,7 +773,81 @@ export function sinnvolleRangfolge(games, bisher = '') {
 
 export const announceName = (game, level) => `${LEVEL_NAME[level] ? LEVEL_NAME[level] + '-' : ''}${GAME_NAME[game]}`;
 
-export const orderLabel = (order) => order.slice().reverse().map((g) => GAME_NAME[g]).join(' über ');
+// Text eines Verlaufseintrags in der eingestellten Sprache. d stammt beim Gast vom Gastgeber:
+// Alles wird geprüft; passt etwas nicht, liefert die Funktion null (dann zeigt die Anzeige den Rückfalltext).
+export function verlaufText(d, names) {
+  if (!d || typeof d !== 'object') return null;
+  const seatOk = (x) => Number.isInteger(x) && x >= 0 && x < 4;
+  const gameOk = (g) => GAMES.includes(g);
+  const levelOk = (l) => l === 0 || l === 1 || l === 2;
+  const name = (x) => (seatOk(x) && typeof names?.[x] === 'string' ? names[x] : '?');
+  switch (d.k) {
+    case 'ansage':
+      if (!seatOk(d.seat) || !(d.game === null || (gameOk(d.game) && levelOk(d.level)))) return null;
+      return `${name(d.seat)}: ${d.game === null ? tr('weiter', 'pass') : announceName(d.game, d.level)}`;
+    case 'pflichtGewaehlt':
+      if (!seatOk(d.seat) || !gameOk(d.game) || !levelOk(d.level)) return null;
+      return `${name(d.seat)}: ${tr('Pflicht-', 'compulsory ')}${announceName(d.game, d.level)}`;
+    case 'pflichtMuss':
+      if (!seatOk(d.seat)) return null;
+      return tr(`Alle weiter – Pflichtspiel: ${name(d.seat)} hat den Eichel-Ober und muss ein Spiel ansagen`,
+        `Everyone passed – compulsory game: ${name(d.seat)} holds the Ober of Acorns and must bid a game`);
+    case 'pflichtFest':
+      if (!seatOk(d.seat) || !gameOk(d.game)) return null;
+      return tr(`Alle weiter – Pflichtspiel: ${name(d.seat)} hat den Eichel-Ober und spielt ${GAME_NAME[d.game]}`,
+        `Everyone passed – compulsory game: ${name(d.seat)} holds the Ober of Acorns and plays ${GAME_NAME[d.game]}`);
+    case 'einwurf':
+      return tr('Alle weiter – eingeworfen, es wird neu gegeben', 'Everyone passed – thrown in, redealing');
+    case 'kontra':
+    case 'keinKontra':
+      if (!seatOk(d.seat) || !Number.isInteger(d.stufe) || d.stufe < 1 || d.stufe > 4) return null;
+      return d.k === 'kontra' ? `${name(d.seat)}: ${KONTRA_NAME[d.stufe]}!` : `${name(d.seat)}: ${tr('kein', 'no')} ${KONTRA_NAME[d.stufe]}`;
+    case 'ergebnis':
+      return ergebnisText(d.res, name);
+    case 'wieder':
+      if (!seatOk(d.seat)) return null;
+      return tr(`${name(d.seat)} ist wieder da.`, `${name(d.seat)} is back.`);
+    case 'weg':
+      if (!seatOk(d.seat) || !Number.isInteger(d.min) || d.min < 1 || d.min > 60) return null;
+      return tr(`${name(d.seat)} ist weg. Der Platz bleibt ${d.min} Minuten frei.`, `${name(d.seat)} has left. The seat is kept free for ${d.min} minutes.`);
+    case 'bot':
+      if (!seatOk(d.seat)) return null;
+      return tr(`Ein Bot übernimmt den Platz von ${name(d.seat)}.`, `A bot takes over ${name(d.seat)}’s seat.`);
+    case 'fortgesetzt':
+      return tr('Partie fortgesetzt. Bots halten die Plätze der Mitspieler frei – über „Mitspieler“ neu einladen.',
+        'Game resumed. Bots keep the other players’ seats free – invite them again via “Players”.');
+    default:
+      return null;
+  }
+}
+
+function ergebnisText(res, name) {
+  const int = (n, max) => Number.isInteger(n) && n >= 0 && n <= max;
+  if (!res || typeof res !== 'object' || !int(res.declarerTeam, 1) || !int(res.winner, 1) || !GAMES.includes(res.game)
+    || !int(res.level, 2) || !int(res.kontraStufe, 4) || !Array.isArray(res.points) || res.points.length !== 2
+    || !res.points.every((p) => int(p, 120)) || !int(res.basis, MAX_WERT) || ![1, 2, 4, 8, 16].includes(res.einwurfMult)
+    || !int(res.value, MAX_WERT * MAX_MULT * 16)) return null;
+  const who = (t) => `${name(t)} & ${name(t + 2)}`;
+  const what = announceName(res.game, res.level);
+  let s = res.pflicht
+    ? tr(`${who(res.declarerTeam)} spielten Pflicht-${what}: `, `${who(res.declarerTeam)} played compulsory ${what}: `)
+    : tr(`${who(res.declarerTeam)} sagten ${what} an: `, `${who(res.declarerTeam)} bid ${what}: `);
+  s += res.ungewertet ? '60:60. ' : `${res.declarerWins ? tr('gewonnen', 'won') : tr('verloren', 'lost')}. `;
+  if (res.kontraStufe) s += `${KONTRA_NAME.slice(1, res.kontraStufe + 1).join(', ')}. `;
+  s += `${tr('Augen', 'Points')} ${res.points[0]}:${res.points[1]}. `;
+  if (res.ungewertet) return s + tr('Das Pflichtspiel wird nicht gewertet.', 'The compulsory game is not scored.');
+  // Rechnung so, wie sie gezählt wird: Wert × Einwurf × Kontra
+  const parts = [String(res.basis)];
+  if (res.einwurfMult > 1) parts.push(String(res.einwurfMult));
+  if (res.kontraStufe) parts.push(String(2 ** res.kontraStufe));
+  const rechnung = parts.length > 1 ? `${parts.join(' × ')} = ` : '';
+  s += tr(`${who(res.winner)} erhalten ${rechnung}${res.value} Punkte.`, `${who(res.winner)} get ${rechnung}${res.value} points.`);
+  if (res.haengerEnded) s += tr(' Bobbl und Hänger entschieden.', ' Bobbl and Hänger decided.');
+  else if (res.bobblEnded) s += res.inHaenger ? tr(' Bobbl entschieden – es geht in den Hänger.', ' Bobbl decided – on to the Hänger.') : tr(' Bobbl entschieden.', ' Bobbl decided.');
+  return s;
+}
+
+export const orderLabel = (order) => order.slice().reverse().map((g) => GAME_NAME[g]).join(tr(' über ', ' over '));
 
 // Prüft eine vom Host empfangene Sicht streng, bevor sie angezeigt wird.
 // Wirft bei jeder Abweichung; so kann ein fremder Host den Gast nicht mit Unsinn lahmlegen.
@@ -847,6 +931,7 @@ export function checkView(v) {
     || (k.frage && (k.stufe >= v.rules.kontra.stufen || v.phase !== 'spiel' || k.frage.seat !== v.turn))
     || !Array.isArray(k.wer) || k.wer.length !== k.stufe || k.wer.some((x) => !isSeat(x)) || !isInt(k.darf, 4)
     || (k.frage !== null && (!k.frage || typeof k.frage !== 'object' || !isSeat(k.frage.seat) || !['runde', 'antwort'].includes(k.frage.art)))) bad('Kontra');
-  if (!Array.isArray(v.history) || v.history.length > 50 || v.history.some((h) => typeof h?.text !== 'string' || h.text.length > 400)) bad('Verlauf');
+  if (!Array.isArray(v.history) || v.history.length > 50 || v.history.some((h) => typeof h?.text !== 'string' || h.text.length > 400
+    || (h.d !== undefined && (!h.d || typeof h.d !== 'object' || JSON.stringify(h.d).length > 600)))) bad('Verlauf');
   return v;
 }

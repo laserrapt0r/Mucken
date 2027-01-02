@@ -27,7 +27,8 @@ Die Seite ist rein statisch und braucht keinen Server, kein Konto und keine Inst
   - Vorwerfen (Karte legen, bevor man dran ist; hier als Hausregel immer erlaubt, in vielen Wirtshäusern ein Regelverstoß).
   - Anzeige des letzten Stichs.
   - Bierdeckel mit Strichliste und Bobbln.
-  - Texte auf Hochdeutsch oder Fränkisch, dazu feste Sprüche am Tisch als Sprechblasen.
+  - Deutsch oder Englisch: Ist der Browser nicht auf Deutsch eingestellt, fragt die Seite beim ersten Aufruf per Flagge nach der Sprache; umschalten geht jederzeit über die Flagge oben.
+  - Texte auf Hochdeutsch oder Fränkisch, im Englischen wahlweise mit Yorkshire-Einschlag, dazu feste Sprüche am Tisch als Sprechblasen.
   - Namensdialog beim Spielstart und „Schnell losspielen“ gegen drei Bots.
   - Die Partie wird im Browser gespeichert und lässt sich nach dem Schließen fortsetzen.
   - Kleine Statistik in der Hilfe (Reiter „Statistik“): Runden, gewonnene eigene Ansagen je Spiel, Schneider/Schwarz, Kontra, Bobbl, Hänger und Geld. Gezählt wird nur, wenn am Gerät genau ein Mensch mitspielt (gegen Bots, als Gastgeber oder Gast), nicht beim gemeinsamen Gerät oder als Zuschauer. Sie bleibt im Browser und wird nie übertragen.
@@ -54,22 +55,27 @@ Danach `http://localhost:8000` öffnen. Ein Doppelklick auf `index.html` reicht 
 
 ### Mehrere Geräte
 
-GitHub Pages liefert nur Dateien aus und kann keine Spieler miteinander verbinden. Die Geräte verbinden sich deshalb direkt (WebRTC, DTLS-verschlüsselt):
+Die Geräte verbinden sich direkt miteinander (WebRTC, DTLS-verschlüsselt). GitHub Pages liefert nur Dateien aus und kann keine Spieler verbinden. Den Verbindungsaufbau übernimmt deshalb entweder ein kleiner Vermittlungsdienst (siehe unten) oder die Spieler tauschen zwei Codes von Hand aus.
 
-1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“ und drückt für einen Platz **Einladen**.
-2. Den angezeigten **Einladungslink** schickt er dem Mitspieler, zum Beispiel per Messenger, oder lässt ihn den **QR-Code** scannen. Der Verbindungscode steht gepackt hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen.
-3. Der Mitspieler öffnet den Link, trägt auf Wunsch seinen Namen ein und drückt **Antwortcode erzeugen**. Den Antwortcode schickt er zurück.
-4. Der Gastgeber fügt den Antwortcode ein. Damit ist der Platz besetzt, und der Name des Mitspielers steht am Tisch.
+1. Der Gastgeber wählt beim Besetzen „Jeder am eigenen Gerät“. Freie Plätze spielen Bots. Für jeden Platz, auf dem ein Mensch sitzen soll, drückt er **Einladen**.
+2. Den angezeigten **Einladungslink** schickt er genau diesem Mitspieler, zum Beispiel per Messenger, oder lässt ihn den **QR-Code** scannen. Jeder Platz hat seinen eigenen Link. Zuschauer lädt man getrennt ein; sie sehen den Tisch ohne Handkarten.
+3. Der Mitspieler öffnet den Link und sieht sofort, von wem die Einladung ist und ob er mitspielt oder zuschaut.
+   - **Mit Vermittlungsdienst:** Er drückt **Mitspielen**, und die Verbindung steht, ohne weiteren Austausch. Scheitert ein Versuch, etwa weil die Seite zwischendurch neu geladen wurde, bleibt der Link gültig und kann einfach noch einmal geöffnet werden.
+   - **Ohne Dienst:** Er drückt **Antwort erzeugen** und schickt den Antwortcode zurück. Der Gastgeber fügt ihn in die Einladungskarte ein, und schon das Einfügen verbindet. Begleittext aus dem Messenger stört dabei nicht.
+
+Der Verbindungscode bzw. der Schlüssel steht hinter dem `#` des Links und wird deshalb nicht an GitHub übertragen. Unbeantwortete Einladungen verfallen nach 30 Minuten. Gastgeber und Gast prüfen, ob sie dieselbe Protokollversion haben, und melden sonst klar, wer die Seite neu laden muss.
+
+**Vermittlungsdienst:** Der Ordner `vermittlung/` enthält einen Cloudflare Worker, der Angebot und Antwort verschlüsselt weiterreicht und auf Wunsch Zugangsdaten für den TURN-Server von Cloudflare ausgibt. Mit TURN klappt die Verbindung auch dort, wo eine Direktverbindung scheitert, etwa wenn beide im Mobilfunk sind. Einrichtung, Datenschutz und Kosten stehen in [`vermittlung/LIESMICH.md`](vermittlung/LIESMICH.md). Solange in `js/konfig.js` keine Adresse eingetragen ist, läuft alles über den Austausch von Hand. Das gilt auch, wenn der Dienst einmal nicht erreichbar ist.
 
 Während einer Partie hält die Seite den Bildschirm wach, damit sich das Handy nicht sperrt und die Verbindung abreißt (wo der Browser das unterstützt).
 
 **Wiedereinstieg:** Reißt die Verbindung eines Mitspielers während der Partie ab (WLAN-Wechsel, Handy gesperrt, Seite neu geladen), hält der Gastgeber den Platz drei Minuten frei; das Spiel wartet an diesem Platz. Bei kurzen Aussetzern versucht der Gastgeber zuerst einen ICE-Neustart über die bestehende Verbindung, ganz ohne neue Codes. Klappt das nicht, drückt er am Bierdeckel **Neu einladen** und schickt den neuen Link; der Mitspieler kommt mit seiner Hand zurück. Alternativ übernimmt auf Knopfdruck oder nach Ablauf der Frist ein Bot.
 
-Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server von Cloudflare (`stun:stun.cloudflare.com:3478`) voreingestellt. Er nennt jedem Gerät seine öffentliche Adresse und sieht dabei die IP-Adressen der Spieler; die Spieldaten selbst laufen direkt zwischen den Geräten. Gäste übernehmen den Eintrag automatisch aus der Einladung. Der Gastgeber kann ihn ändern oder leeren. Ohne STUN-Server klappt die Verbindung nur im selben Netz, und auch dort nicht immer: Die Browser tauschen ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus, und manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Für schwierige Netze, etwa wenn beide im Mobilfunk sind, lässt sich unter „Verbindung über das Internet“ ein eigener TURN-Server (Relay) mit Benutzer und Passwort eintragen; voreingestellt ist keiner. Die Zugangsdaten reisen nicht in der Einladung mit (Gäste haben bei Bedarf ein eigenes Feld), und das Passwort wird nicht gespeichert.
+Damit sich Geräte über das Internet finden, ist der frei nutzbare STUN-Server von Cloudflare (`stun:stun.cloudflare.com:3478`) voreingestellt. Er nennt jedem Gerät seine öffentliche Adresse und sieht dabei die IP-Adressen der Spieler; die Spieldaten selbst laufen direkt zwischen den Geräten. Gäste übernehmen den Eintrag automatisch aus der Einladung, allerdings nur bekannte öffentliche STUN-Server; bei anderen nehmen sie den voreingestellten. Der Gastgeber kann ihn ändern oder leeren. Ohne STUN-Server klappt die Verbindung nur im selben Netz, und auch dort nicht immer: Die Browser tauschen ihre lokalen Adressen nur verdeckt als mDNS-Namen (`….local`) aus, und manche Router (Mesh, Gastnetz, abgeschirmte Geräte) lassen das nicht durch. Für schwierige Netze, etwa wenn beide im Mobilfunk sind, lässt sich unter „Probleme mit der Verbindung?“ auch ein eigener TURN-Server (Relay) mit Benutzer und Passwort eintragen; voreingestellt ist keiner. Die Zugangsdaten reisen nicht in der Einladung mit (Gäste haben bei Bedarf ein eigenes Feld), und das Passwort wird nicht gespeichert.
 
 ## Sicherheit
 
-- Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern, der STUN-Server (voreingestellt Cloudflare, abschaltbar) und ein selbst eingetragener TURN-Server.
+- Keine externen Skripte, Schriften oder Bilder. Die Content-Security-Policy erlaubt nur Dateien vom selben Ort und keine Netzwerkabfragen aus dem Skript. Ausgenommen sind nur die direkten WebRTC-Verbindungen zwischen den Spielern, der STUN-Server (voreingestellt Cloudflare, abschaltbar), TURN-Server und, falls eingerichtet, der Vermittlungsdienst. Nur dessen Adresse steht dann in `connect-src`. Er bekommt Angebot und Antwort nur AES-GCM-verschlüsselt; der Schlüssel reist im Link hinter dem `#`.
 - Kein `innerHTML`, kein `eval`. Alle Texte werden per `textContent` gesetzt.
 - Mehrgerätespiel: Der Gastgeber führt die Partie und prüft jeden Zug. Gäste können nur für ihren eigenen Platz spielen und erhalten nie die Handkarten der anderen. Gäste prüfen jede Nachricht des Gastgebers, bevor sie angezeigt wird. Zuschauer bekommen den Tisch ohne Handkarten.
 - Wiedereinstieg: Jeder Mitspieler bekommt beim Beitritt über die verschlüsselte Verbindung einen zufälligen Platz-Schlüssel (128 Bit), den sein Browser einen Tag lang speichert. Er schickt ihn nur an denselben Gastgeber zurück (erkannt am DTLS-Fingerabdruck). Ein Gerät ohne passenden Schlüssel kommt nur mit Zustimmung des Gastgebers auf einen vergebenen Platz. Schlüssel stehen nie in den kopierten Codes oder Links.
@@ -92,6 +98,8 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
   'mkdir -p /tmp/pw && cd /tmp/pw && npm i --silent playwright-core@1.66.1 && cp /app/tests/browser-smoke.mjs . && node browser-smoke.mjs'
 ```
 
+`tests/vermittlung-e2e.mjs` prüft den Weg über den Vermittlungsdienst mit einem lokal gestarteten Worker (`wrangler dev`): automatisches Verbinden, zweites Gerät mit demselben Link, gescheiterter Versuch mit Erneuern des Links, Neuladen beim Gast, Zuschauer und den Rückfall ohne Dienst. Aufruf siehe Kopf der Datei.
+
 ### Aufbau
 
 | Pfad | Inhalt |
@@ -104,7 +112,10 @@ docker run --rm --shm-size 1g -v "$PWD":/app:ro mcr.microsoft.com/playwright:v1.
 | `js/net.js` | WebRTC-Verbindung über gepackte Codes |
 | `js/qr.js` | QR-Code-Erzeuger für den Einladungslink (selbst geschrieben) |
 | `js/klang.js` | Klangeffekte per Web Audio |
-| `js/sprache.js` | Sprüche am Tisch, Hochdeutsch oder Fränkisch |
+| `js/sprache.js` | Sprüche am Tisch: Hochdeutsch, Fränkisch, Englisch, Yorkshire |
+| `js/i18n.js`, `js/seite-sprache.js`, `js/text-en.js` | Sprachwahl; englische Fassung der festen Seitentexte (Wortliste), Texte im Code über `tr(deutsch, englisch)` |
+| `js/vermittlung.js`, `js/konfig.js` | Anbindung an den Vermittlungsdienst (verschlüsselt), dessen Adresse |
+| `vermittlung/` | Cloudflare Worker für Vermittlung und TURN-Zugangsdaten, siehe `vermittlung/LIESMICH.md` |
 | `js/app.js` | Einstieg der Oberfläche: Start, Hilfe, Optionen, Verlassen |
 | `js/ui-basis.js` | gemeinsamer Zustand, Speicher, DOM-Hilfen |
 | `js/ui-regeln.js` | Hausregel-Formular |

@@ -37,7 +37,7 @@ test('SDP-Kürzung: TCP-Kandidaten und Zusätze entfallen, UDP bleibt', () => {
 test('STUN-Eintrag in der Einladung: gültige Adresse bleibt, alles andere fällt weg', async () => {
   const { fromCode } = await import('../js/net.js');
   const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  const basis = { t: 'offer', v: 2, seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
   assert.equal((await fromCode(code({ ...basis, stun: 'stun:stun.cloudflare.com:3478' }), 'offer')).stun, 'stun:stun.cloudflare.com:3478');
   for (const boese of ['turn:evil.example:3478', 'stun:a b', 'javascript:alert(1)', 42, `stun:${'a'.repeat(200)}`]) {
     assert.equal((await fromCode(code({ ...basis, stun: boese }), 'offer')).stun, undefined, String(boese));
@@ -104,7 +104,7 @@ test('Relay-Erkennung für den TURN-Hinweis', async () => {
 test('Einladung: TURN-Adresse wird nie als STUN-Eintrag übernommen', async () => {
   const { fromCode } = await import('../js/net.js');
   const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  const basis = { t: 'offer', v: 2, seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
   const obj = await fromCode(code({ ...basis, stun: 'turn:relay.example.org:3478', turn: { urls: 'turn:x', username: 'u', credential: 'p' } }), 'offer');
   assert.equal(obj.stun, undefined);
 });
@@ -136,4 +136,45 @@ test('Chat: Emoji-Verbinder bleiben, Leerbuchstaben fallen weg', () => {
   assert.equal(cleanChat('👨\u200D👩\u200D👧'), '👨\u200D👩\u200D👧');
   assert.equal(cleanName('\u3164\u3164'), '');
   assert.equal(cleanName('Ba\u2800bett'), 'Babett');
+});
+
+test('Einfügen: Link oder Code auch mit Text drumherum und Zeilenumbrüchen', async () => {
+  const { codeFromInput } = await import('../js/net.js');
+  const code = 'z' + 'AbC-_9'.repeat(20);
+  assert.equal(codeFromInput(code), code);
+  assert.equal(codeFromInput(`Komm spielen: https://x.example/Mucken/#einladung=${code} bis gleich!`), code);
+  assert.equal(codeFromInput(`Hier meine Antwort:\n${code.slice(0, 50)}\n${code.slice(50)}.`), code);
+  assert.equal(codeFromInput('  '), '');
+});
+
+test('Versionsabgleich: Einladung und Antwort einer anderen Version werden klar abgelehnt', async () => {
+  const { fromCode, PROTOKOLL } = await import('../js/net.js');
+  const code = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const basis = { t: 'offer', seat: 1, inv: '0123456789abcdef', sdp: 'v=0\r\n' };
+  await assert.rejects(fromCode(code({ ...basis, v: PROTOKOLL + 1 }), 'offer'), /neuere Mucken-Version/);
+  await assert.rejects(fromCode(code(basis), 'offer'), /ältere Mucken-Version/);
+  await assert.rejects(fromCode(code({ ...basis, t: 'answer' }), 'answer'), /ältere Mucken-Version/);
+  await assert.rejects(fromCode(code({ ...basis, v: PROTOKOLL }), 'answer'), /Einladungslink, kein Antwortcode/);
+  assert.equal((await fromCode(code({ ...basis, v: PROTOKOLL, host: ' Toni\u0007 ' }), 'offer')).host, 'Toni');
+});
+
+test('Vermittlung: Link-Erkennung und Verschlüsselung hin und zurück', async () => {
+  const v = await import('../js/vermittlung.js');
+  const e = v.neueEinladung();
+  assert.match(e.id, /^[A-Za-z0-9_-]{22}$/);
+  assert.match(e.geheim, /^[0-9a-f]{32}$/);
+  assert.deepEqual(v.tischAusText(`schau: https://x.example/#tisch=${e.id}.${e.schluessel} !`), { id: e.id, schluessel: e.schluessel });
+  assert.equal(v.tischAusText(`#tisch=${e.id}.${e.schluessel}x`), null);
+  const geheim = await v.verschluesseln(e.schluessel, 'Angebot äöü');
+  assert.equal(await v.entschluesseln(e.schluessel, geheim), 'Angebot äöü');
+  await assert.rejects(v.entschluesseln(v.neueEinladung().schluessel, geheim));
+  assert.equal(v.vermittlungAn(), false);
+});
+
+test('Konfiguration: Adresse des Vermittlungsdienstes steht auch in der CSP', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { VERMITTLUNG } = await import('../js/konfig.js');
+  const csp = /connect-src ([^;]+);/.exec(readFileSync(new URL('../index.html', import.meta.url), 'utf8'))[1].trim();
+  if (VERMITTLUNG) assert.ok(csp.split(/\s+/).includes(VERMITTLUNG), `CSP connect-src ohne ${VERMITTLUNG}`);
+  else assert.equal(csp, "'none'");
 });

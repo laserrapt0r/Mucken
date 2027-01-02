@@ -1,5 +1,6 @@
 // Gemeinsame Grundlage der Oberfläche: Zustand, Speicher, DOM-Hilfen. Alle Texte über textContent (kein innerHTML).
 import { announceName } from './engine.js';
+import { euro as euroSprache, tr } from './i18n.js';
 import { Host } from './net.js';
 import { refreshSeatingScreen, setMode } from './ui-besetzen.js';
 import { gespeichertePartie, refresh } from './ui-spiellauf.js';
@@ -16,11 +17,11 @@ export const TURN_KEY = 'mucken.turn.v1'; // TURN-Adresse und Benutzer des Gastg
 export const PLATZ_KEY = 'mucken.platz.v1'; // Gast: Platz-Schlüssel { fp, schluessel, zeit } für den Wiedereinstieg
 export const SCREENS = ['start', 'regeln', 'besetzen', 'beitreten', 'tisch', 'hilfe'];
 export const BOT_DELAY = { ansage: 900, karte: 750, nachStich: 1900, kontra: 1100 };
-export const KONTRA_BIS_TEXT = {
-  'erste-karte': 'vor der ersten Karte',
-  'eigene-karte': 'bis zur eigenen ersten Karte',
-  'erster-stich': 'während des ersten Stichs',
-};
+export const KONTRA_BIS_TEXT = Object.freeze({
+  get 'erste-karte'() { return tr('vor der ersten Karte', 'before the first card'); },
+  get 'eigene-karte'() { return tr('bis zur eigenen ersten Karte', 'until your own first card'); },
+  get 'erster-stich'() { return tr('während des ersten Stichs', 'during the first trick'); },
+});
 export const SWEEP_DELAY_MS = 1300;
 
 export const state = {
@@ -30,7 +31,7 @@ export const state = {
   game: null, // Partie bei Ein-Gerät und Host
   // Sitzarten je Modus: Ein-Gerät human|bot, Host self|remote|bot
   localTypes: ['human', 'bot', 'bot', 'bot'],
-  hostTypes: ['self', 'remote', 'remote', 'remote'],
+  hostTypes: ['self', 'bot', 'bot', 'bot'], // „Einladen“ macht aus einem Bot-Platz einen Mitspieler-Platz
   seatTypes: null, // zeigt auf localTypes oder hostTypes, siehe setMode
   substituted: new Set(), // Plätze, die nach einem Abbruch auf Bot gestellt wurden
   gehalten: {}, // Gastgeber: Platz -> Zeitpunkt, bis zu dem er nach einem Abbruch frei bleibt
@@ -50,6 +51,15 @@ export const state = {
   opt: { eck: true, trumpf: true, ton: true, laut: 100, fraenkisch: true, chat: true, tipps: false, bots: 'stammtisch' },
   chatLog: [], // letzte Chat-Zeilen { seat, name, text }
   zuschauer: {}, // Gastgeber: Zuschauerplatz -> { name, verbunden }
+  einladungen: {}, // Gastgeber: Platz -> { link, code, einl (Vermittlung) | null, manuell, ab, hinweis }
+  verloren: new Set(), // Gastgeber: Plätze, deren Verbindung in der Vorbereitung abgerissen ist
+  beantwortet: new Set(), // Gastgeber: Plätze mit übernommener Antwort, noch nicht verbunden
+  nurMdns: {}, // Gastgeber: Platz -> nur mDNS-Adressen ausgetauscht (für die Fehlermeldung)
+  ohneRelay: {}, // Gastgeber: Platz -> ohne Relay-Kandidaten (für den TURN-Hinweis)
+  gastTisch: null, // Gast: { id, schluessel } einer Einladung über den Vermittlungsdienst
+  gastAngebot: null, // Gast: { code, host, seat, zuschauer } der geöffneten Einladung
+  gastAusLink: false, // Gast: Einladung kam über die Adresse (Einfügefeld ausgeblendet)
+  gastBeantwortet: false, // Gast: Einladung beim Dienst schon beantwortet
   klangVorher: null, // letzter Tischzustand, aus dem Klänge abgeleitet werden
   geben: null, // läuft das Austeilen? { viewer, dealt: Karten je Sitz, timers }
   logOpen: false,
@@ -83,7 +93,7 @@ export function showScreen(name) {
   const preparing = !atTable && state.mode === 'host' && (state.host?.size ?? 0) > 0;
   $('nav-tisch').hidden = !atTable || name === 'tisch';
   $('start-tisch').hidden = !atTable && !preparing;
-  $('start-tisch').textContent = atTable ? 'Zurück an den Tisch' : 'Zurück zur Einladung';
+  $('start-tisch').textContent = atTable ? tr('Zurück an den Tisch', 'Back to the table') : tr('Zurück zur Einladung', 'Back to the invitation');
   $('start-fortsetzen').hidden = atTable || preparing || !gespeichertePartie();
   if (name === 'besetzen') refreshSeatingScreen();
   wachHalten();
@@ -121,7 +131,7 @@ export function button(className, text, onClick) {
 }
 
 export const pairNames = (t, names) => `${names[t]} & ${names[t + 2]}`;
-export const euro = (cent) => (cent / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+export const euro = euroSprache;
 
 // Geldstand aus Sicht eines Paares: positiv = das andere Paar schuldet ihm Geld.
 export function geldStand(view, team) {

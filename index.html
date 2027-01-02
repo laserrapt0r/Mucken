@@ -21,6 +21,7 @@
     <nav class="kopf-nav">
       <button type="button" id="nav-tisch" class="kopf-link" hidden>Zum Tisch</button>
       <button type="button" id="nav-hilfe" class="kopf-link">Spielregeln</button>
+      <button type="button" id="nav-sprache" class="kopf-link kopf-flagge" data-ziel="en" aria-label="English" data-nicht-uebersetzen><img src="img/flagge-gb.svg" alt="" width="30" height="15"></button>
     </nav>
   </header>
 
@@ -239,33 +240,37 @@
       </div>
 
       <p class="zuschauer-teil" id="zuschauer-teil" hidden>
+        <button type="button" id="zuschauer-einladen" class="text-knopf">+ Zuschauer einladen (spielt nicht mit)</button>
         <span class="kreide-klein" id="zuschauer-liste"></span>
-        <button type="button" id="zuschauer-einladen" class="kreide-knopf">Zuschauer einladen</button>
       </p>
 
       <div id="einladung" class="zettel einladung" hidden>
         <h3 id="einladung-titel"></h3>
         <ol class="einladung-schritte">
           <li>
-            <span>Diesen Einladungslink nur an diesen einen Mitspieler schicken (Messenger, E-Mail …). Jeder Platz bekommt einen eigenen Link.</span>
+            <span id="einladung-text1"></span>
             <textarea id="invite-code" readonly rows="2" aria-label="Einladungslink"></textarea>
             <span class="kreide-klein" id="invite-hinweis" hidden></span>
             <span class="knopfreihe">
-              <button type="button" id="invite-copy" class="papier-knopf">Kopieren</button>
               <button type="button" id="invite-share" class="papier-knopf" hidden>Teilen …</button>
+              <button type="button" id="invite-copy" class="papier-knopf">Kopieren</button>
               <button type="button" id="invite-qr" class="papier-knopf">QR-Code</button>
+              <button type="button" id="invite-neu" class="papier-knopf papier-leise">Neuer Link</button>
+              <span class="rueckmeldung" id="invite-rueckmeldung" aria-live="polite"></span>
             </span>
           </li>
-          <li>
-            <span>Der Mitspieler schickt einen Antwortcode zurück. Hier einfügen:</span>
+          <li id="antwort-schritt">
+            <span id="einladung-text2"></span>
             <textarea id="answer-code" rows="2" placeholder="Antwortcode einfügen" aria-label="Antwortcode"></textarea>
             <span class="knopfreihe"><button type="button" id="answer-apply" class="papier-knopf">Verbinden</button></span>
           </li>
         </ol>
+        <button type="button" id="antwort-zeigen" class="text-knopf papier-text-knopf" hidden>Antwortcode bekommen? Hier einfügen</button>
+        <p class="einladung-warten" id="invite-warten"></p>
       </div>
 
       <details class="tafel-details" id="stun-details">
-        <summary>Verbindung über das Internet (STUN/TURN)</summary>
+        <summary>Probleme mit der Verbindung? (STUN/TURN, für Fortgeschrittene)</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun" placeholder="leer = nur im selben WLAN" autocomplete="off" spellcheck="false"></label>
         <p class="kreide-klein">Damit Mitspieler sich über das Internet verbinden können, nennt ein STUN-Server jedem Gerät seine öffentliche Adresse. Voreingestellt ist der frei nutzbare Server von Cloudflare; er sieht dabei die IP-Adressen der Mitspieler, mehr nicht. Die Gäste übernehmen den Eintrag automatisch aus der Einladung. Leer lassen: ohne fremden Server, dann klappt es nur im selben WLAN – und auch dort nicht in jedem.</p>
         <label class="zeile">TURN-Server <input type="text" id="turn" placeholder="freiwillig, z. B. turn:relay.example.org:3478" autocomplete="off" spellcheck="false"></label>
@@ -295,23 +300,30 @@
   <main id="screen-beitreten" class="screen screen-form" hidden>
     <section class="tafel tafel-form tafel-schmal">
       <h2 class="tafel-titel">Einem Spiel beitreten</h2>
-      <ol class="beitritt-schritte">
-        <li>
+      <div id="beitritt-vorschau" class="beitritt-vorschau" hidden>
+        <strong id="vorschau-von"></strong>
+        <span id="vorschau-rolle"></span>
+        <button type="button" id="anderer-link" class="text-knopf">anderen Link einfügen</button>
+      </div>
+      <div class="beitritt-schritte">
+        <div id="beitritt-code">
           <span>Den Einladungslink vom Gastgeber öffnen oder hier einfügen:</span>
           <textarea id="offer-code" rows="3" placeholder="Einladungslink oder -code einfügen" aria-label="Einladungslink oder -code"></textarea>
-          <label class="zeile">Dein Name <input type="text" id="gast-name" maxlength="20" placeholder="freiwillig" autocomplete="off" spellcheck="false"></label>
-          <button type="button" id="guest-answer" class="kreide-knopf">Antwortcode erzeugen</button>
-        </li>
-        <li id="beitritt-antwort" hidden>
-          <span>Diesen Antwortcode an den Gastgeber zurückschicken – und danach zu dieser Seite zurückkehren und sie offen lassen, bis der Tisch erscheint:</span>
+        </div>
+        <label class="zeile">Dein Name <input type="text" id="gast-name" maxlength="20" placeholder="freiwillig" autocomplete="off" spellcheck="false"></label>
+        <button type="button" id="guest-answer" class="kreide-knopf knopf-haupt" data-nicht-uebersetzen>Antwortcode erzeugen</button>
+        <div id="beitritt-antwort" hidden>
+          <span id="beitritt-antwort-text"></span>
           <textarea id="guest-answer-out" readonly rows="3" aria-label="Antwortcode"></textarea>
           <span class="knopfreihe">
-            <button type="button" id="guest-copy" class="kreide-knopf">Kopieren</button>
             <button type="button" id="guest-share" class="kreide-knopf" hidden>Teilen …</button>
+            <button type="button" id="guest-copy" class="kreide-knopf">Kopieren</button>
+            <span class="rueckmeldung" id="guest-rueckmeldung" aria-live="polite"></span>
           </span>
-        </li>
-      </ol>
+        </div>
+      </div>
       <p id="guest-status" class="kreide-status" aria-live="polite"></p>
+      <p id="guest-uhr" class="kreide-klein guest-uhr"></p>
       <details class="tafel-details">
         <summary>Eigener STUN-/TURN-Server (meist nicht nötig)</summary>
         <label class="zeile">STUN-Server <input type="text" id="stun-gast" placeholder="wie beim Gastgeber" autocomplete="off" spellcheck="false"></label>
@@ -397,6 +409,15 @@
     <div class="name-knoepfe">
       <button type="button" id="name-zurueck" class="brett brett-klein">Zurück</button>
       <button type="button" id="name-ok" class="brett">Weiter</button>
+    </div>
+  </dialog>
+
+  <!-- Sprachwahl beim ersten Aufruf, nur wenn der Browser nicht auf Deutsch eingestellt ist -->
+  <dialog id="sprach-dialog" class="name-dialog sprach-dialog" aria-labelledby="sprach-titel" data-nicht-uebersetzen>
+    <h2 id="sprach-titel" class="tafel-titel"><span lang="en">Choose your language</span> · <span lang="de">Sprache wählen</span></h2>
+    <div class="sprach-wahl">
+      <button type="button" class="sprach-knopf" data-sprache="en" lang="en"><img src="img/flagge-gb.svg" alt="" width="120" height="60"><span>English</span></button>
+      <button type="button" class="sprach-knopf" data-sprache="de" lang="de"><img src="img/flagge-de.svg" alt="" width="100" height="60"><span>Deutsch</span></button>
     </div>
   </dialog>
 

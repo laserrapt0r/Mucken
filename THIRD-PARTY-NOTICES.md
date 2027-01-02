@@ -57,6 +57,7 @@ SOFTWARE.
 
 - `img/holz.webp` (Holzmaserung): programmgesteuert erzeugt, keine fremde Vorlage.
 - `img/symbole/` (App-Symbole und Favicon): selbst gezeichnet.
+- `img/flagge-gb.svg`, `img/flagge-de.svg` (Flaggen für die Sprachwahl): selbst als SVG gezeichnet nach den amtlichen Proportionen; Staatsflaggen sind als Symbole nicht urheberrechtlich geschützt.
 
 Sie stehen unter der MIT-Lizenz des Projekts. Der QR-Code-Erzeuger (`js/qr.js`) ist ebenfalls selbst geschrieben.
 

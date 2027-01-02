@@ -2,6 +2,7 @@
 import { Game, KONTRA_NAME } from './engine.js';
 import { botAnnounce, botDouble, botPflicht, botPlay } from './bot.js';
 import { Klang } from './klang.js';
+import { tr } from './i18n.js';
 import { sag } from './sprache.js';
 import { $, BOT_DELAY, PARTIE_KEY, button, setText, showScreen, state, storeGet, storeSet } from './ui-basis.js';
 import { freigegeben, setMode, substituteDisconnected } from './ui-besetzen.js';
@@ -15,26 +16,26 @@ import { leaveGame } from './app.js';
 
 // Wendet eine Aktion für einen Sitz an. Gibt eine Fehlermeldung zurück oder null.
 export function apply(seat, action) {
-  if (!state.game) return 'Kein Spiel aktiv.';
+  if (!state.game) return tr('Kein Spiel aktiv.', 'No game running.');
   const vorher = state.game.phase;
   try {
     if (action?.type === 'ansage') {
       const game = action.game ?? null;
       const level = action.level ?? 0;
-      if (game !== null && typeof game !== 'string') throw new Error('Ungültige Ansage.');
+      if (game !== null && typeof game !== 'string') throw new Error(tr('Ungültige Ansage.', 'Invalid bid.'));
       state.game.announce(seat, game, level);
     } else if (action?.type === 'karte') {
-      if (typeof action.id !== 'string') throw new Error('Ungültige Karte.');
+      if (typeof action.id !== 'string') throw new Error(tr('Ungültige Karte.', 'Invalid card.'));
       state.game.play(seat, action.id);
     } else if (action?.type === 'vor') {
-      if (typeof action.id !== 'string') throw new Error('Ungültige Karte.');
+      if (typeof action.id !== 'string') throw new Error(tr('Ungültige Karte.', 'Invalid card.'));
       state.game.vorwerfen(seat, action.id);
     } else if (action?.type === 'kontra') {
       state.game.double(seat);
     } else if (action?.type === 'gut') {
       state.game.kontraGut(seat);
     } else {
-      throw new Error('Unbekannte Aktion.');
+      throw new Error(tr('Unbekannte Aktion.', 'Unknown action.'));
     }
   } catch (e) {
     return e.message;
@@ -170,7 +171,7 @@ export function fillCoverKontra(seat) {
 // Sendet eine eigene Aktion (Sitz des Betrachters).
 export function sendAction(action) {
   if (state.mode === 'guest') {
-    if (!state.guest?.isOpen()) return setStatus('Verbindung zum Gastgeber verloren – die Partie ist für dich unterbrochen.');
+    if (!state.guest?.isOpen()) return setStatus(tr('Verbindung zum Gastgeber verloren – die Partie ist für dich unterbrochen.', 'Connection to the host lost – the game is on hold for you.'));
     state.guest.send({ type: 'action', action });
     return;
   }
@@ -243,7 +244,7 @@ export function partieFortsetzen() {
       }
     }
     if (state.substituted.size) {
-      d.game.history.push({ type: 'info', text: 'Partie fortgesetzt. Bots halten die Plätze der Mitspieler frei – über „Mitspieler“ neu einladen.' });
+      d.game.log({ k: 'fortgesetzt' });
     }
   } else {
     state.localTypes = d.types.slice();

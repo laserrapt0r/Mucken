@@ -1,11 +1,21 @@
-// Mehrspieler ohne eigenen Server: WebRTC-Direktverbindung (DTLS-verschlüsselt).
-// Der Verbindungsaufbau erfolgt über Codes, die die Spieler selbst kopieren (z. B. per Chat).
+// Mehrspieler: WebRTC-Direktverbindung (DTLS-verschlüsselt).
+// Den Verbindungsaufbau vermittelt, falls eingerichtet, ein kleiner Dienst (js/vermittlung.js);
+// sonst tauschen die Spieler die Codes selbst aus (z. B. per Chat).
 // Der Host führt die Partie; Gäste erhalten nur ihre eigene Hand.
+import { tr } from './i18n.js';
 
 const CHANNEL = 'mucken';
 const MAX_CODE = 60000; // Zeichen
 const MAX_MSG = 16384; // Bytes pro Nachricht
 const ICE_TIMEOUT = 10000;
+// Protokollversion der Codes: Gastgeber und Gast müssen dieselbe haben. Erhöhen, sobald sich
+// Nachrichten oder Ansichten so ändern, dass eine ältere Seite sie nicht mehr versteht.
+export const PROTOKOLL = 2;
+// STUN-Server, die ein Gast aus einer Einladung übernimmt; bei anderen nimmt er den voreingestellten.
+// (Ein fremder Server sähe sonst die IP-Adresse des Gastes.)
+export const STUN_VORGABE = 'stun:stun.cloudflare.com:3478';
+const STUN_ERLAUBT = /^stuns?:(stun\.cloudflare\.com|stun[0-4]?\.l\.google\.com|global\.stun\.twilio\.com|stun\.nextcloud\.com)(:\d{1,5})?$/;
+export const stunErlaubt = (url) => typeof url === 'string' && STUN_ERLAUBT.test(url);
 
 // Zufallszahlen nur aus crypto.getRandomValues, als Hex-Text.
 function zufallsHex(bytes) {
@@ -66,11 +76,11 @@ const ZUGANG_MUSTER = /^[\x21-\x7e]{1,256}$/; // Benutzer und Passwort: druckbar
 export function turnEintrag(url, username, credential) {
   url = String(url ?? '').trim();
   if (!url) return null;
-  if (!TURN_MUSTER.test(url)) throw new Error('Die TURN-Adresse ist ungültig (Form: turn:server.example:3478).');
+  if (!TURN_MUSTER.test(url)) throw new Error(tr('Die TURN-Adresse ist ungültig (Form: turn:server.example:3478).', 'The TURN address is invalid (form: turn:server.example:3478).'));
   username = String(username ?? '').trim();
   credential = String(credential ?? '');
   if (!ZUGANG_MUSTER.test(username) || !ZUGANG_MUSTER.test(credential)) {
-    throw new Error('Für den TURN-Server bitte Benutzer und Passwort eintragen.');
+    throw new Error(tr('Für den TURN-Server bitte Benutzer und Passwort eintragen.', 'Please enter a user name and password for the TURN server.'));
   }
   return { urls: url, username, credential };
 }
@@ -167,17 +177,45 @@ export function cleanChat(text) {
 }
 
 // Einladungen werden als Link verschickt (…/#einladung=CODE); Eingabefelder nehmen Link oder Code.
+// Großzügig beim Einfügen: Messenger setzen gern Text davor oder dahinter, brechen Zeilen um oder
+// hängen Satzzeichen an. Es zählt das längste zusammenhängende Stück aus base64url-Zeichen.
 export const LINK_KEY = 'einladung';
 export function codeFromInput(text) {
-  const t = String(text ?? '').trim();
+  let t = String(text ?? '');
   const i = t.indexOf(`#${LINK_KEY}=`);
-  return i >= 0 ? t.slice(i + LINK_KEY.length + 2).trim() : t;
+  if (i >= 0) t = t.slice(i + LINK_KEY.length + 2);
+  // Zeilenumbrüche mitten im Code (Messenger, E-Mail) entfernen
+  t = t.replace(/([A-Za-z0-9_-])[ \t]*\r?\n[ \t]*(?=[A-Za-z0-9_-])/g, '$1');
+  let best = '';
+  for (const m of t.matchAll(/[A-Za-z0-9_-]+/g)) if (m[0].length > best.length) best = m[0];
+  return best.length >= 20 ? best : t.trim();
 }
+
+// Fehler wegen unterschiedlicher Versionen von Gastgeber und Gast.
+function versionsFehler(code, expectType) {
+  const v = Number.isInteger(code.v) ? code.v : 1;
+  if (v === PROTOKOLL) return null;
+  const neuer = v > PROTOKOLL;
+  const text = expectType === 'offer'
+    ? (neuer
+      ? tr('Der Gastgeber hat eine neuere Mucken-Version. Bitte diese Seite neu laden (notfalls zweimal) und den Link erneut öffnen.', 'The host has a newer version of Mucken. Please reload this page (twice if needed) and open the link again.')
+      : tr('Der Gastgeber hat eine ältere Mucken-Version. Er soll seine Seite neu laden (notfalls zweimal) und dich neu einladen.', 'The host has an older version of Mucken. Ask them to reload their page (twice if needed) and invite you again.'))
+    : (neuer
+      ? tr('Dein Gast hat eine neuere Mucken-Version. Bitte deine Seite neu laden (notfalls zweimal) und neu einladen.', 'Your guest has a newer version of Mucken. Please reload your page (twice if needed) and invite again.')
+      : tr('Dein Gast hat eine ältere Mucken-Version. Er soll seine Seite neu laden (notfalls zweimal) und den Link erneut öffnen.', 'Your guest has an older version of Mucken. Ask them to reload their page (twice if needed) and open the link again.'));
+  const e = new Error(text);
+  e.version = true;
+  return e;
+}
+
+const ungueltig = (expectType) => (expectType === 'offer'
+  ? tr('Das ist kein gültiger Einladungslink. Bitte den ganzen Link kopieren, nicht nur einen Teil.', 'That is not a valid invitation link. Please copy the whole link, not just part of it.')
+  : tr('Das ist kein gültiger Antwortcode. Bitte den ganzen Text kopieren, nicht nur einen Teil.', 'That is not a valid reply code. Please copy the whole text, not just part of it.'));
 
 export async function fromCode(code, expectType) {
   code = codeFromInput(code);
   if (typeof code !== 'string' || code.length === 0 || code.length > MAX_CODE) {
-    throw new Error('Der Code ist ungültig.');
+    throw new Error(ungueltig(expectType));
   }
   let obj;
   try {
@@ -189,19 +227,26 @@ export async function fromCode(code, expectType) {
     if (gepackt) bytes = await entpacken(bytes);
     obj = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
-    throw new Error('Der Code ist ungültig.');
+    throw new Error(ungueltig(expectType));
   }
   if (!obj || obj.t !== expectType || typeof obj.sdp !== 'string' || !obj.sdp.startsWith('v=0')) {
-    throw new Error(expectType === 'offer' ? 'Das ist kein Einladungscode.' : 'Das ist kein Antwortcode.');
+    throw new Error(obj?.t === 'answer' && expectType === 'offer'
+      ? tr('Das ist ein Antwortcode – der gehört zum Gastgeber, nicht hierher.', 'That is a reply code – it belongs to the host, not here.')
+      : obj?.t === 'offer' && expectType === 'answer'
+        ? tr('Das ist ein Einladungslink, kein Antwortcode. Den bekommt dein Mitspieler, die Antwort kommt von ihm zurück.', 'That is an invitation link, not a reply code. Send it to your player; the reply comes back from them.')
+        : ungueltig(expectType));
   }
+  const vf = versionsFehler(obj, expectType);
+  if (vf) throw vf;
   // Jeder Code gehört zu einem Platz (1–3) oder einem Zuschauerplatz (4–6).
   if (!Number.isInteger(obj.seat) || obj.seat < 1 || obj.seat > MAX_PLATZ) {
-    throw new Error('Der Code gehört zu keinem Platz.');
+    throw new Error(tr('Der Code gehört zu keinem Platz.', 'The code does not belong to any seat.'));
   }
   if (typeof obj.inv !== 'string' || !/^[0-9a-f]{16}$/.test(obj.inv)) {
-    throw new Error('Der Code ist unvollständig.');
+    throw new Error(tr('Der Code ist unvollständig. Bitte den ganzen Text kopieren.', 'The code is incomplete. Please copy the whole text.'));
   }
   obj.name = cleanName(obj.name);
+  obj.host = cleanName(obj.host);
   if (typeof obj.stun !== 'string' || !STUN_MUSTER.test(obj.stun)) delete obj.stun;
   return obj;
 }
@@ -233,8 +278,17 @@ export function ohneRelay(...sdps) {
 // Verbindungsabbruch erkennen (Channel schließt nicht immer sauber).
 // „disconnected“ kann sich von selbst erholen (Netzaussetzer); erst nach einer Karenzzeit als verloren werten.
 // Nach WACKEL_MS ohne Erholung meldet onWackelt (Gastgeber startet dann einen ICE-Neustart).
+// In der Vorbereitung (vor dem Austeilen) darf ein Handy länger im Hintergrund sein.
 const RECOVER_MS = 15000;
+const RECOVER_LOBBY_MS = 45000;
+let recoverMs = RECOVER_MS;
+export function nachsicht(vorbereitung) {
+  recoverMs = vorbereitung ? RECOVER_LOBBY_MS : RECOVER_MS;
+}
 const WACKEL_MS = 2000;
+// Nach dem Eintreffen der Antwort muss die Verbindung in dieser Zeit stehen. Sonst hängt sie womöglich
+// ewig in „connecting“ (etwa wenn der Gast gar keine erreichbare Adresse hat oder seine Seite zu ist).
+const VERBINDUNGS_FRIST_MS = 30000;
 // Gibt eine Funktion zurück, die die Überwachung beendet (Timer und Handler).
 function watchConnection(pc, onLost, onWackelt) {
   let timer = null;
@@ -252,7 +306,7 @@ function watchConnection(pc, onLost, onWackelt) {
       // auch „connecting“ nach einem ICE-Neustart darf nicht ewig hängen
       timer = setTimeout(() => {
         if (pc.connectionState !== 'connected') onLost();
-      }, RECOVER_MS);
+      }, recoverMs);
       if (z === 'disconnected' && onWackelt) {
         wackel = setTimeout(() => {
           if (pc.connectionState === 'disconnected') onWackelt();
@@ -361,16 +415,17 @@ export class Host {
     return this.zertP;
   }
 
-  async createInvite(seat) {
+  // extraIce: zusätzliche Server nur für diese Einladung (TURN vom Vermittlungsdienst).
+  async createInvite(seat, { hostName = '', extraIce = [] } = {}) {
     this.closeSeat(seat);
     const zert = await this.zertifikat();
-    const pc = new RTCPeerConnection({ iceServers: this.iceServers, ...(zert ? { certificates: [zert] } : {}) });
+    const pc = new RTCPeerConnection({ iceServers: [...this.iceServers, ...extraIce], ...(zert ? { certificates: [zert] } : {}) });
     const channel = pc.createDataChannel(CHANNEL, { ordered: true });
     const peer = { pc, channel, open: false, inv: newInviteId(), seat };
     this.peers.set(seat, peer);
     this.wire(seat, peer);
     const stale = () => {
-      const e = new Error('Einladung wurde inzwischen ersetzt.');
+      const e = new Error(tr('Einladung wurde inzwischen ersetzt.', 'The invitation has been replaced in the meantime.'));
       e.stale = true;
       return e;
     };
@@ -381,14 +436,16 @@ export class Host {
     } catch {
       if (this.peers.get(seat) !== peer) throw stale();
       this.closeSeat(seat);
-      throw new Error('Einladung konnte nicht erzeugt werden. Bitte erneut versuchen.');
+      throw new Error(tr('Einladung konnte nicht erzeugt werden. Bitte erneut versuchen.', 'Could not create the invitation. Please try again.'));
     }
     // Während des Wartens neu eingeladen oder geschlossen: dieser Code ist nicht mehr gültig.
     if (this.peers.get(seat) !== peer) throw stale();
     // Der STUN-Server des Gastgebers reist mit, damit Gäste nichts eintragen müssen.
     // TURN-Zugangsdaten bleiben dagegen auf diesem Gerät.
     const stun = this.iceServers.find((s) => typeof s.urls === 'string' && STUN_MUSTER.test(s.urls))?.urls;
-    return toCode({ t: 'offer', seat, inv: peer.inv, sdp: pc.localDescription.sdp, ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
+    peer.erstellt = Date.now();
+    const host = cleanName(hostName);
+    return toCode({ t: 'offer', v: PROTOKOLL, seat, inv: peer.inv, sdp: pc.localDescription.sdp, ...(host ? { host } : {}), ...(STUN_MUSTER.test(stun ?? '') ? { stun } : {}) });
   }
 
   // Die Zuordnung läuft über die Einladungskennung: Wurden die Plätze inzwischen getauscht,
@@ -396,15 +453,23 @@ export class Host {
   async acceptAnswer(code) {
     const obj = await fromCode(code, 'answer');
     const peer = [...this.peers.values()].find((p) => p.inv === obj.inv);
-    if (!peer) throw new Error('Zu diesem Antwortcode gibt es keine offene Einladung.');
+    if (!peer) {
+      throw new Error(tr('Dieser Antwortcode gehört zu einem Link, der nicht mehr gilt (ersetzt oder abgelaufen). Schick deinem Mitspieler den aktuellen Link.', 'This reply code belongs to a link that is no longer valid (replaced or expired). Send your player the current link.'));
+    }
+    if (peer.open) {
+      const e = new Error(tr('Dieser Link wurde schon benutzt, der Platz ist verbunden. Für ein weiteres Gerät bitte einen eigenen Platz oder einen Zuschauer einladen.', 'This link has already been used and the seat is connected. For another device, invite it to its own seat or as a spectator.'));
+      e.doppelt = true;
+      throw e;
+    }
     if (peer.pc.signalingState !== 'have-local-offer') {
-      throw new Error('Diese Einladung wurde schon beantwortet. Bitte eine neue Einladung erzeugen.');
+      throw new Error(tr('Für diesen Link ist schon eine Antwort eingetroffen, die Verbindung wird gerade aufgebaut. Einen Moment warten.', 'A reply for this link has already arrived and the connection is being set up. Please wait a moment.'));
     }
     try {
       await peer.pc.setRemoteDescription({ type: 'answer', sdp: obj.sdp });
     } catch {
-      throw new Error('Verbindung konnte nicht aufgebaut werden. Bitte eine neue Einladung erzeugen.');
+      throw new Error(tr('Verbindung konnte nicht aufgebaut werden. Bitte neu einladen.', 'Could not set up the connection. Please invite again.'));
     }
+    setTimeout(() => { if (!peer.open) peer.aufgeben?.(); }, VERBINDUNGS_FRIST_MS);
     const eigene = peer.pc.localDescription?.sdp ?? '';
     return { seat: peer.seat, name: obj.name, nurMdns: nurMdnsAdressen(obj.sdp) && nurMdnsAdressen(eigene), ohneRelay: ohneRelay(obj.sdp, eigene) };
   }
@@ -422,6 +487,7 @@ export class Host {
       if (this.peers.get(peer.seat) === peer) this.peers.delete(peer.seat);
       this.onStatus?.(peer.seat, 'getrennt');
     };
+    peer.aufgeben = lost;
     peer.unwatch = watchConnection(peer.pc, lost, () => this.iceNeustart(peer.seat));
     peer.channel.onopen = () => {
       peer.open = true;
@@ -495,6 +561,12 @@ export class Host {
     return !!this.peers.get(seat)?.open;
   }
 
+  // Seit wann die (unbeantwortete) Einladung dieses Platzes besteht; null, wenn keine.
+  einladungSeit(seat) {
+    const peer = this.peers.get(seat);
+    return peer && !peer.open && peer.pc.signalingState === 'have-local-offer' ? peer.erstellt ?? null : null;
+  }
+
   // Einladung erzeugt, aber noch nicht verbunden.
   isPending(seat) {
     const peer = this.peers.get(seat);
@@ -538,15 +610,18 @@ export class Guest {
     this.channel = null;
   }
 
-  async answer(code, name = '') {
-    const { sdp, seat, inv, stun } = await fromCode(code, 'offer');
+  // extraIce: zusätzliche Server für diese Verbindung (TURN vom Vermittlungsdienst).
+  async answer(code, name = '', extraIce = []) {
+    const { sdp, seat, inv, stun, host } = await fromCode(code, 'offer');
     this.angebotNurMdns = nurMdnsAdressen(sdp);
     this.close();
     this.hostFp = fingerabdruck(sdp); // für den Platz-Schlüssel: nur an denselben Gastgeber
     this.zuschauer = seat >= ERSTER_ZUSCHAUER; // nur für die Anzeige; die Rechte vergibt der Gastgeber
-    // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung.
-    const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stun }] : [];
-    this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers] });
+    this.hostName = host;
+    // Ohne eigenen Eintrag nimmt der Gast den STUN-Server aus der Einladung, aber nur einen bekannten.
+    // Ein Gastgeber ohne STUN (nur im selben WLAN) bleibt so.
+    const stunListe = this.iceServers.length ? this.iceServers : stun ? [{ urls: stunErlaubt(stun) ? stun : STUN_VORGABE }] : [];
+    this.pc = new RTCPeerConnection({ iceServers: [...stunListe, ...this.turnServers, ...extraIce] });
     const pc = this.pc;
     let done = false;
     const lost = () => {
@@ -574,9 +649,9 @@ export class Guest {
       await this.pc.setLocalDescription(answer);
       await waitIce(this.pc);
     } catch {
-      throw new Error('Antwortcode konnte nicht erzeugt werden. Bitte den Einladungscode prüfen.');
+      throw new Error(tr('Die Verbindung konnte nicht vorbereitet werden. Bitte den Link prüfen oder die Seite neu laden.', 'Could not prepare the connection. Please check the link or reload the page.'));
     }
-    const obj = { t: 'answer', seat, inv, sdp: this.pc.localDescription.sdp };
+    const obj = { t: 'answer', v: PROTOKOLL, seat, inv, sdp: this.pc.localDescription.sdp };
     this.ohneRelay = ohneRelay(sdp, obj.sdp);
     if (cleanName(name)) obj.name = cleanName(name);
     return toCode(obj);
