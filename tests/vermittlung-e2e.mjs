@@ -77,13 +77,18 @@ async function zumTisch(page, link, name) {
   await domClick(page.locator('#guest-answer'));
 }
 
-const { page: host } = await seite('host');
+const { page: host, ctx: hostCtx } = await seite('host');
+// Teilen-Menü des Systems nachstellen (headless gibt es keins): merkt sich, was geteilt wird.
+await hostCtx.addInitScript(() => { navigator.share = async (d) => { window.__geteilt = d; }; });
 await gastgeberAuf(host, 'Anna');
 check(await host.getAttribute('#modus-host', 'aria-pressed') === 'true', 'Vorgabe: jeder am eigenen Gerät');
 await host.waitForFunction(() => /#t=/.test(document.querySelector('#tisch-link').value), null, { timeout: 20000 });
 const link = await host.inputValue('#tisch-link');
 check(/#t=[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{22}$/.test(link), `Ein Tisch-Link für alle (${link.length} Zeichen)`);
 check(await host.locator('#einladung').isHidden(), 'Keine Einladungskarte von Hand, solange der Dienst läuft');
+await domClick(host.locator('#tisch-teilen'));
+const geteilt = await host.evaluate(() => window.__geteilt?.text ?? '');
+check(geteilt.includes('Anna lädt dich zum Mucken ein') && geteilt.endsWith(link), `Teilen: kurzer Text mit Link (${JSON.stringify(geteilt)})`);
 
 // Ben öffnet den Link: Vorschau, ein Knopf, Wartebereich.
 const { page: ben, ctx: benCtx } = await seite('ben');
@@ -138,6 +143,9 @@ check(await z1.locator('#screen-tisch').isHidden() && /Wartebereich/.test(await 
 // Mitten in der Runde: Zora bekommt den Bot-Platz links.
 await domClick(host.locator('#zeige-leute'));
 await host.waitForSelector('#leute-dialog[open]');
+await host.evaluate(() => { window.__geteilt = null; });
+await domClick(host.locator('#leute-link-teilen'));
+check(await host.locator('#leute-link-teilen').isVisible() && (await host.evaluate(() => window.__geteilt?.text ?? '')).endsWith(link), 'Teilen auch in der Liste „Leute“');
 check(/Wartebereich \(2\)/.test(await text(host, '#leute-liste')), `Leute-Liste zeigt den Wartebereich: ${(await text(host, '#leute-liste')).slice(0, 120)}`);
 await waehle(host, host.locator('#leute-liste .leute-knopf', { hasText: 'Zora' }), 'Platz links');
 await domClick(host.locator('#leute-zu'));

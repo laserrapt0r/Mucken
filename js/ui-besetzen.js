@@ -274,8 +274,15 @@ export async function shareField(id, errTarget) {
   try {
     const wert = $(id).value;
     const von = cleanName(state.mode === 'host' ? (state.meinPlatz !== null ? state.names[state.meinPlatz] : '') : '');
-    if (id === 'tisch-link' || id === 'invite-code') {
+    if (id === 'invite-code') {
+      // Einladung von Hand: Der Gast schickt danach einen Antwortcode zurück.
       await navigator.share({ title: 'Mucken', text: von ? tr(`${von} lädt dich an den Mucken-Tisch ein:`, `${von} invites you to the Mucken table:`) : tr('Einladung an den Mucken-Tisch:', 'Invitation to the Mucken table:'), url: wert });
+    } else if (id === 'tisch-link' || id === 'leute-link') {
+      // Der Link steht im Text selbst: Manche Apps (etwa Messenger) übergehen sonst entweder den Text oder den Link.
+      const gruss = von
+        ? tr(`${von} lädt dich zum Mucken ein! Einfach den Link öffnen und deinen Namen eingeben:`, `${von} invites you to play Mucken! Just open the link and enter your name:`)
+        : tr('Komm zum Mucken! Einfach den Link öffnen und deinen Namen eingeben:', 'Come and play Mucken! Just open the link and enter your name:');
+      await navigator.share({ title: 'Mucken', text: `${gruss}\n${wert}` });
     } else {
       await navigator.share({ text: `${tr('Meine Antwort für Mucken (bei „Antwortcode“ einfügen):', 'My reply for Mucken (paste it as the “reply code”):')}\n${wert}` });
     }

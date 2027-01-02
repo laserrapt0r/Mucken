@@ -1082,6 +1082,7 @@ export function leuteListe() {
     $('leute-link').value = t?.offen ? tischLink(t.id, t.schluessel) : '';
     $('leute-link').hidden = !t?.offen;
     $('leute-link-kopieren').hidden = !t?.offen;
+    $('leute-link-teilen').hidden = !t?.offen || typeof navigator.share !== 'function';
     $('leute-hand').hidden = !!t?.offen;
     setText('leute-link-text', t?.offen
       ? tr('Tisch-Link (Neue warten im Wartebereich):', 'Table link (newcomers wait in the waiting area):')

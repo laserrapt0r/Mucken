@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an Mucken. Die Versionsnummern folgen grob [Semantic Versioning](https://semver.org/lang/de/).
 
+## 0.7.6 – 02.01.2027
+
+- **Teilen:** „Teilen …“ gibt es jetzt auch in der Liste „Leute“, also mitten in der Partie. Auf dem Handy öffnet es das Teilen-Menü (etwa WhatsApp) mit einem kurzen Einladungstext samt Tisch-Link: „Anna lädt dich zum Mucken ein! Einfach den Link öffnen und deinen Namen eingeben:“. Der Link steht im Text selbst, damit ihn auch Apps mitnehmen, die sonst nur Text oder nur Link übernehmen.
+
 ## 0.7.5 – 02.01.2027
 
 - **Große Bildschirme:** Auf 4K-, QHD- und großen Full-HD-Bildschirmen nutzt der Spieltisch die ganze Breite. Handkarten, Stichkarten, Bierdeckel, Rückseiten und die kleinen Schriften (Statuszeile, Schilder, Sprechblasen, Ansage, Spielstand) sind größer. Auch Startseite und „Tisch besetzen“ zeigen größere Karten, Knöpfe und Bierdeckel. Handy, Tablet und übliche Laptops bleiben unverändert.

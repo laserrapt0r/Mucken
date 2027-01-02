@@ -372,6 +372,7 @@ export function init() {
   $('hand-einladen').addEventListener('click', handEinladen);
   $('leute-zu').addEventListener('click', () => $('leute-dialog').close());
   $('leute-link-kopieren').addEventListener('click', () => copyField('leute-link', 'leute-hinweis'));
+  $('leute-link-teilen').addEventListener('click', () => shareField('leute-link', 'leute-hinweis'));
   // Ohne Dienst: zum Einladen von Hand auf die Besetzen-Seite (die Partie läuft weiter).
   $('leute-hand').addEventListener('click', () => {
     $('leute-dialog').close();
